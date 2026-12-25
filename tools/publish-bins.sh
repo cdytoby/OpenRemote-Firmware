@@ -77,11 +77,11 @@ mirror() {                        # mirror <local dir> <nas dir>
 }
 
 echo "Archiving builds:"
-archive "$ROOT/remote/.pio/build/openremote_rev5/firmware.bin" \
-        "$ROOT/remote/OpenRemote_1.0.ino" OPENREMOTE_VERSION_STRING \
+archive "$ROOT/src/remote/.pio/build/openremote_rev5/firmware.bin" \
+        "$ROOT/src/remote/OpenRemote_1.0.ino" OPENREMOTE_VERSION_STRING \
         "$ROOT/releases/remote-bin" "OpenRemote_"
-archive "$ROOT/dock/firmware/.pio/build/openremote_dock/firmware.bin" \
-        "$ROOT/dock/firmware/OpenRemote_Dock.ino" OPENREMOTE_DOCK_VERSION_STRING \
+archive "$ROOT/src/dock/.pio/build/openremote_dock/firmware.bin" \
+        "$ROOT/src/dock/OpenRemote_Dock.ino" OPENREMOTE_DOCK_VERSION_STRING \
         "$ROOT/releases/dock-bin" "OpenRemote_Dock_"
 
 echo "Mirroring to the NAS:"

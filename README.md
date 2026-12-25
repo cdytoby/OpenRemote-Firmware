@@ -90,7 +90,7 @@ Sets up a new remote from a blank board, builds the infrared database, and
 repairs a remote that will not start. This is the tool that turns a bare
 circuit board into a working remote.
 
-[Read more →](studio/README.md)
+[Read more →](src/studio/README.md)
 
 ### WebConfig — configure from any screen
 
@@ -115,7 +115,7 @@ by the remote itself and restored the same way, and a one-file export for any
 single device — infrared, RF433, Homebridge, MQTT or Bluetooth — that can be
 imported into another remote.
 
-[Read more →](webconfig/README.md)
+[Read more →](src/webconfig/README.md)
 
 ### Remote firmware — on-device control
 
@@ -203,7 +203,7 @@ If the screen is readable, **Settings > Display > LCD** is the better route. It
 sets a whole matched configuration for Adafruit, BuyDisplay-ILI9341 or
 BuyDisplay-ST7789V and asks before restarting, and cancelling changes nothing.
 
-[Read more →](remote/README.md)
+[Read more →](src/remote/README.md)
 
 ### Dock firmware — reach the rooms the remote cannot
 
@@ -234,7 +234,7 @@ LED's **brightness** is set from WebConfig.
 Update it whichever way suits: **wirelessly from WebConfig**, or **over USB
 from Studio**.
 
-[Read more →](dock/README.md)
+[Read more →](src/dock/README.md)
 
 ---
 
@@ -320,23 +320,28 @@ infrared database. **WebConfig** does everything else, wirelessly. The
 
 | Component | Version | Source |
 |---|---|---|
-| Remote firmware — ESP32-S3 | 6.12 | [`remote/`](remote/) |
-| Dock firmware — ESP32-C3 | 1.84 | [`dock/`](dock/) |
-| WebConfig | 3.50 | [`webconfig/`](webconfig/) |
-| OpenRemote Studio | 2.88 | [`studio/`](studio/) |
+| Remote firmware — ESP32-S3 | 6.12 | [`src/remote/`](src/remote/) |
+| Dock firmware — ESP32-C3 | 1.84 | [`src/dock/`](src/dock/) |
+| WebConfig | 3.50 | [`src/webconfig/`](src/webconfig/) |
+| OpenRemote Studio | 2.88 | [`src/studio/`](src/studio/) |
 
-    remote/       ESP32-S3 remote firmware (PlatformIO)
-    dock/         ESP32-C3 dock firmware (PlatformIO)
-    webconfig/    single-file HTML configurator
-    studio/       desktop app sources (Mac, Windows, Linux)
-    sd-card/      template of the remote's SD card
-    tools/ docs/  build helpers and notes
-    releases/     archived builds, one per version (not in git)
+    src/remote/       ESP32-S3 remote firmware (PlatformIO)
+    src/dock/         ESP32-C3 dock firmware (PlatformIO)
+    src/shared/       code compiled into both firmwares
+    src/sensor-test/  hardware self-test firmware that Studio installs
+    src/webconfig/    single-file HTML configurator
+    src/studio/       desktop app (Mac, Windows, Linux)
+    src/sd-card/      template of the remote's SD card
+    docs/             pictures and notes
+    tools/            scripts that publish all components together
+    releases/         finished builds, one folder per version (not in git)
+
+Each component's folder holds its own build script and instructions.
 
 Both firmwares build with [PlatformIO](https://platformio.org/):
 
-    cd remote && pio run -t upload
-    cd dock/firmware && pio run -t upload
+    cd src/remote && pio run -t upload
+    cd src/dock && pio run -t upload
 
 The remote and dock share an ESP-NOW wire format whose every struct is pinned
 by `static_assert` in **both** firmwares, which is why they live in one

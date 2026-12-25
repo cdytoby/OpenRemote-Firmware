@@ -15,12 +15,12 @@ REPO="LORDSn1per/OpenRemote-Firmware"
 TAG="latest-builds"
 
 ver_of() { grep -o "$2\"[0-9.]*\"" "$1" | grep -oE '[0-9]+\.[0-9]+'; }
-RV=$(ver_of remote/OpenRemote_1.0.ino 'OPENREMOTE_VERSION_STRING ')
-DV=$(ver_of dock/firmware/OpenRemote_Dock.ino 'OPENREMOTE_DOCK_VERSION_STRING ')
-WV=$(tr -d '[:space:]' < webconfig/version.txt)
-SMAC=$(ls -d "studio/Mac/OpenRemote Studio "*.app | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
-SWIN=$(ls "studio/Windows/OpenRemote Studio "*.exe | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
-SLIN=$(ls "studio/Linux/"*.AppImage | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
+RV=$(ver_of src/remote/OpenRemote_1.0.ino 'OPENREMOTE_VERSION_STRING ')
+DV=$(ver_of src/dock/OpenRemote_Dock.ino 'OPENREMOTE_DOCK_VERSION_STRING ')
+WV=$(tr -d '[:space:]' < src/webconfig/version.txt)
+SMAC=$(ls -d releases/studio/*/"OpenRemote Studio "*.app | sed "s#.*/##" | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
+SWIN=$(ls releases/studio/*/OpenRemote-Studio-*-Windows.zip | sed "s#.*/##" | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
+SLIN=$(ls releases/studio/*/*.AppImage | sed "s#.*/##" | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
 
 A_MAC="OpenRemote-Studio-$SMAC-macOS.zip"
 A_WIN="OpenRemote-Studio-$SWIN-Windows.zip"
@@ -32,23 +32,17 @@ A_WEB="OpenRemote-WebConfig-$WV.html"
 echo "remote $RV | dock $DV | webconfig $WV | studio mac $SMAC win $SWIN linux $SLIN"
 
 WEB="releases/webconfig/$WV/OpenRemote_WebConfig_$WV.html"
-[ -f "$WEB" ] || { echo "!! $WEB is missing - run tools/release-webconfig.ps1 first"; exit 1; }
+[ -f "$WEB" ] || { echo "!! $WEB is missing - run src/webconfig/release-webconfig.ps1 first"; exit 1; }
 
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
 cp "releases/remote-bin/OpenRemote_$RV.bin"            "$STAGE/$A_REM"
 cp "releases/dock-bin/OpenRemote_Dock_$DV.bin"         "$STAGE/$A_DOK"
 cp "$WEB"                                              "$STAGE/$A_WEB"
-cp "studio/Linux/OpenRemote Studio $SLIN x86_64.AppImage" "$STAGE/$A_LIN"
+cp "releases/studio/$SLIN/OpenRemote Studio $SLIN x86_64.AppImage" "$STAGE/$A_LIN"
 # A .app is a bundle: ditto keeps the resource forks that plain zip drops.
-ditto -c -k --sequesterRsrc --keepParent "studio/Mac/OpenRemote Studio $SMAC.app" "$STAGE/$A_MAC"
-# The Windows .exe is a ~2MB launcher and is useless on its own - it needs the
-# app and runtime folders beside it, so the whole folder ships.
-WSTAGE="$STAGE/win/OpenRemote-Studio-$SWIN-Windows"; mkdir -p "$WSTAGE"
-cp "studio/Windows/OpenRemote Studio $SWIN.exe" "$WSTAGE/"
-cp studio/Windows/README.txt "$WSTAGE/" 2>/dev/null || true
-cp -R studio/Windows/app studio/Windows/runtime "$WSTAGE/"
-(cd "$STAGE/win" && zip -qr "$STAGE/$A_WIN" .)
-rm -rf "$STAGE/win"
+ditto -c -k --sequesterRsrc --keepParent "releases/studio/$SMAC/OpenRemote Studio $SMAC.app" "$STAGE/$A_MAC"
+# Made by src/studio/build-studio-windows.ps1.
+cp "releases/studio/$SWIN/$A_WIN"                      "$STAGE/$A_WIN"
 
 # Fail loudly rather than shipping a firmware image for the wrong chip.
 python3 - "$STAGE/$A_REM" "$STAGE/$A_DOK" "$RV" "$DV" <<'PY'
@@ -74,7 +68,7 @@ pats = [(r"OpenRemote-Studio-[0-9.]+-macOS\.zip", mac),
         (r"OpenRemote-Remote-Firmware-[0-9.]+\.bin", rem),
         (r"OpenRemote-Dock-Firmware-[0-9.]+\.bin", dok),
         (r"OpenRemote-WebConfig-[0-9.]+\.html", web)]
-for f in ["README.md","studio/README.md","webconfig/README.md","dock/README.md"]:
+for f in ["README.md","src/studio/README.md","src/webconfig/README.md","src/dock/README.md"]:
     p = pathlib.Path(f); s = p.read_text(encoding="utf-8"); o = s
     for pat, new in pats:
         s = re.sub(pat, new, s)
