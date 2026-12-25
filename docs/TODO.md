@@ -1,29 +1,55 @@
 # To do
 
-## Studio should not depend on bundled firmware images
+## Remove the firmware update from WebConfig
 
-`src/studio/app/factory/` holds three `.bin` files copied from the released
-Studio 2.88. Nothing in this repository rebuilds them, so they can go out of
-step with the sources. Remove each one:
+The remote's firmware should only be updated over USB, with Studio's
+*Recovery > Update Firmware*. Updating WebConfig's own `.html` from WebConfig
+stays.
 
-- **`OpenRemote_2.03_factory.bin`** (Setup New Remote). Studio only uses its
-  first 64 KB, the bootloader and partition table, and only when the user
-  chooses an application-only `.bin`. It already installs a complete image
-  without it, and PlatformIO already makes one with every remote build:
-  `src/remote/.pio/build/openremote_rev5/firmware.factory.bin`. Idea: have
-  `build-remote.ps1` release that file too, and have Setup New Remote ask for
-  it. Used in `selected_factory_image()`.
-- **`OpenRemote_Sensor_Test_2.10_factory.bin`** (Install Sensor Test). Built from
-  `src/sensor-test/`. Idea: let the user choose the file, as for the firmware, or
-  have the build scripts take it from a sensor test build. Used in
-  `flash_sensor_test_board()`.
-- **`OpenRemote_Dock_bootstrap.bin`** (Set Up a New Dock). The dock's source was
-  removed from this repository. Decide whether Studio keeps dock support; if
-  not, remove it together with the "Set Up a New Dock" page.
+- **WebConfig**: remove the firmware card (`firmwareUpdateFile`,
+  `firmwareUpdateBtn`, `firmwareInstallBtn`) and its code. Raise its version.
+- **Remote**: remove `/api/firmware`, `/api/firmware/stage` and
+  `/api/firmware/install` with their handlers, and the `firmware` target of
+  `/api/upload/*`. Without this, an older WebConfig can still update the remote.
+  Also check the USB upload path that accepts `/firmware/*.bin`. Raise the
+  version.
+- **Texts**: "Updating" in `src/webconfig/README.md`, "Which firmware file" in
+  `src/studio/README.md`, the main `README.md`, and the release notes in
+  `tools/publish-release.sh`.
+- **To decide**: WebConfig also updates the dock (`dockUpdateFile`,
+  `/api/dock/firmware`). Is that removed too, or only the remote's own update?
 
-Afterwards, also remove their entries in `app/factory/manifest.json` (it holds
-flash settings that are still needed), the exception in `.gitignore`, and the
-section in `src/studio/BUILD-Windows.md`.
+## Release only the factory file for the remote
+
+`build-remote.ps1` releases a plain `.bin` and a `_factory.bin`. Only the factory
+one is needed once WebConfig no longer updates the firmware, which is the only
+thing that needs the plain one; do that first.
+
+Studio's *Update Firmware* already accepts the factory file: it takes out the
+application and writes only that, so settings are kept. Test this on a real
+remote before dropping the plain file.
+
+- `src/remote/build-remote.ps1`: release only the factory file, and decide
+  whether it keeps `_factory` in its name.
+- `tools/publish-bins.sh` and `tools/publish-release.sh`: publish only that file.
+  The download link in the main `README.md` points to the plain one.
+- Studio: *Update Firmware* and the messages in `require_complete_image()` tell
+  the two files apart; simplify them. Keep refusing application-only files in
+  *Setup New Remote*, because older releases have them.
+- `src/studio/README.md`: the section "Which firmware file".
+
+## Build scripts for the remote on Windows and Linux
+
+Windows has `src/remote/build-remote.ps1`. Linux has none.
+
+- Add `src/remote/build-remote.sh` with the same behaviour: its own PlatformIO
+  tools folder, the same checks on the result, and the same files in
+  `releases/remote/<version>/`.
+- Consider moving the version from `OPENREMOTE_VERSION_STRING` in
+  `OpenRemote_1.0.ino` to `src/remote/version.txt`, as in Studio and WebConfig,
+  so both scripts read it the same way.
+- Describe both in `src/remote/BUILDING.md`.
+- Build once on Linux; WSL works, in a clone of its own.
 
 ## The sensor test should have its own ESP32 tools folder
 

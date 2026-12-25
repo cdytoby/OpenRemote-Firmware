@@ -4,7 +4,6 @@ import contextlib, datetime as dt, glob, hashlib, io, json, os, re, select, shut
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-APP_VERSION="2.88"
 SERIAL_BAUD=460800
 IS_WINDOWS=os.name=="nt"
 IS_LINUX=sys.platform.startswith("linux")
@@ -16,6 +15,8 @@ if IS_LINUX and getattr(sys,"frozen",False):
     if "LD_LIBRARY_PATH_ORIG" in os.environ: os.environ["LD_LIBRARY_PATH"]=os.environ["LD_LIBRARY_PATH_ORIG"]
     else: os.environ.pop("LD_LIBRARY_PATH",None)
 APP_DIR=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent))
+# version.txt sits in src/studio, and beside studio.html in a package.
+APP_VERSION=((APP_DIR if getattr(sys,"frozen",False) else APP_DIR.parent)/"version.txt").read_text(encoding="utf-8").strip()
 FACTORY_DIR=APP_DIR/"factory"
 FACTORY_MANIFEST_PATH=FACTORY_DIR/"manifest.json"
 FACTORY_SD_TEMPLATE=FACTORY_DIR/"sd_template"
@@ -63,7 +64,7 @@ FACTORY_STATE={"running":False,"operation":"","view":"setup","progress":0,"statu
 FACTORY_THREAD=None
 WEBCONFIG_STATE={"running":False,"done":False,"error":"","sent":0,"total":0,"status":"Ready."}
 SETUP_SELECTION={"boardDetected":False,"detectedPort":"","firmwareInstalled":False,
-                 "firmware":None,"webConfig":None}
+                 "firmware":None,"webConfig":None,"sensorTest":None}
 USB_LOCK=threading.Lock()
 INSTANCE_LOCK=None
 APP_SERVER=None
@@ -100,7 +101,16 @@ def factory_manifest():
         raise RuntimeError("The bundled OpenRemote factory manifest is missing.")
     return json.loads(FACTORY_MANIFEST_PATH.read_text(encoding="utf-8"))
 
-def inspect_firmware_file(path):
+# Text only the Sensor Test firmware contains; see src/sensor-test.
+SENSOR_TEST_MARKER=b"openremote-selftest"
+
+def read_firmware_image(path):
+    """Returns the path, its bytes, where the application starts, and the chip.
+
+    The application starts at 0x10000 in a complete image, one that also
+    carries the bootloader and partition table, and at 0 in an
+    application-only file.
+    """
     path=Path(path).expanduser().resolve()
     if path.suffix.lower()!=".bin" or not path.is_file():
         raise RuntimeError("Choose an OpenRemote .bin firmware file.")
@@ -110,6 +120,13 @@ def inspect_firmware_file(path):
     app_offset=0x10000 if merged else 0
     if len(data)<app_offset+24 or data[app_offset]!=0xE9:
         raise RuntimeError("The selected file is not an ESP32 firmware image.")
+    chip_id=int.from_bytes(data[app_offset+12:app_offset+14],"little")
+    return path,data,app_offset,chip_id
+
+def inspect_firmware_file(path):
+    path,data,app_offset,chip_id=read_firmware_image(path)
+    if SENSOR_TEST_MARKER in data:
+        raise RuntimeError("This is the Sensor Test, not OpenRemote firmware. Use Install Sensor Test for it.")
     # Which device this image is for, decided from the image itself rather than
     # its filename. Two independent signals have to agree: the chip the image
     # was built for, which is in the ESP32 header, and the version marker the
@@ -118,7 +135,6 @@ def inspect_firmware_file(path):
     # OPENREMOTE_DOCK_VERSION=. Neither can be faked by renaming a file, which
     # is the point: writing remote firmware into a dock would brick it until it
     # was re-flashed over USB.
-    chip_id=int.from_bytes(data[app_offset+12:app_offset+14],"little")
     dock_marker=re.search(rb"OPENREMOTE_DOCK_VERSION=([0-9]+(?:\.[0-9]+)+)",data)
     remote_marker=re.search(rb"OPENREMOTE_FIRMWARE_VERSION=([0-9]+(?:\.[0-9]+)+)",data)
     if dock_marker and remote_marker:
@@ -145,9 +161,30 @@ def inspect_firmware_file(path):
     if not version:
         raise RuntimeError("Studio could not find an OpenRemote version inside this firmware file.")
     return {"path":str(path),"name":path.name,"version":version,
-            "kind":"factory" if merged else "application","bytes":len(data),
+            "kind":"factory" if app_offset else "application","bytes":len(data),
             "appBytes":app_size,"sha256":hashlib.sha256(data).hexdigest(),"bundled":False,
             "device":device,"deviceLabel":spec["label"],"chip":spec["chip"]}
+
+def require_complete_image(info):
+    """A blank board also needs a bootloader and partition table, which only a
+    complete image has."""
+    if info["kind"]=="factory": return
+    advice=("Choose the dock's complete image; its name ends in factory.bin."
+            if info["device"]=="dock" else
+            "Choose the complete image; its name ends in factory.bin. To update a remote "
+            "that already works, use Recovery > Update Firmware instead.")
+    raise RuntimeError(info["name"]+" holds only the application, without the bootloader and "
+                       "partition table a new board needs. "+advice)
+
+def inspect_sensor_test_file(path):
+    path,data,app_offset,chip_id=read_firmware_image(path)
+    if SENSOR_TEST_MARKER not in data or chip_id!=CHIP_ID_S3:
+        raise RuntimeError("This is not the OpenRemote Sensor Test.")
+    if not app_offset:
+        raise RuntimeError("This Sensor Test file holds only the application. Choose the complete "
+                           "image; its name ends in factory.bin.")
+    return {"path":str(path),"name":path.name,"bytes":len(data),
+            "sha256":hashlib.sha256(data).hexdigest()}
 
 def inspect_webconfig_file(path):
     path=Path(path).expanduser().resolve()
@@ -185,27 +222,18 @@ def selected_application_bytes():
 def selected_factory_image():
     require_setup_files()
     info=inspect_firmware_file(SETUP_SELECTION["firmware"]["path"])
-    expected=SETUP_SELECTION["firmware"].get("sha256","")
-    if info["sha256"]!=expected:
+    if info["sha256"]!=SETUP_SELECTION["firmware"].get("sha256",""):
         raise RuntimeError("The selected firmware changed after it was chosen. Choose it again.")
-    if info["kind"]=="factory": return info,Path(info["path"]),"0x0"
-    # Each device gets its OWN bootstrap. The remote's is an ESP32-S3
-    # bootloader with a 16MB partition map; prepending that to a dock image
-    # would produce an ESP32-C3 that does not boot at all.
-    if info.get("device")=="dock":
-        _,dock_bootstrap=verify_dock_bootstrap()
-        prefix=dock_bootstrap.read_bytes()[:0x10000]
-        image_path=CACHE_DIR/("OpenRemote_Dock_"+re.sub(r"[^0-9A-Za-z._-]","_",info["version"])+"_factory.bin")
-        image_path.parent.mkdir(parents=True,exist_ok=True)
-        image_path.write_bytes(prefix+Path(info["path"]).read_bytes())
-        return info,image_path,"0x0"
-    _,bootstrap=verify_factory_image()
-    prefix=bootstrap.read_bytes()[:0x10000]
-    image_path=CACHE_DIR/("OpenRemote_"+re.sub(r"[^0-9A-Za-z._-]","_",info["version"])+"_factory.bin")
-    image_path.parent.mkdir(parents=True,exist_ok=True)
-    image_path.write_bytes(prefix+Path(info["path"]).read_bytes())
-    # Bootstrap prepended, so this one starts at 0x0 like a factory image.
-    return info,image_path,"0x0"
+    require_complete_image(info)
+    return info,Path(info["path"])
+
+def selected_sensor_test_image():
+    if not SETUP_SELECTION.get("sensorTest"):
+        raise RuntimeError("Choose the Sensor Test .bin file first.")
+    info=inspect_sensor_test_file(SETUP_SELECTION["sensorTest"]["path"])
+    if info["sha256"]!=SETUP_SELECTION["sensorTest"]["sha256"]:
+        raise RuntimeError("The Sensor Test file changed after it was chosen. Choose it again.")
+    return Path(info["path"])
 
 def factory_job_running():
     """True only if a setup job is genuinely still executing.
@@ -313,47 +341,6 @@ def identify_chip(esptool_output):
     name=found.group(1) if found else "an unrecognised chip"
     raise RuntimeError("Studio found "+name+" on this port. It flashes the OpenRemote "
                        "remote (ESP32-S3) and dock (ESP32-C3) only.")
-
-def verify_factory_image():
-    manifest=factory_manifest()
-    image=FACTORY_DIR/str(manifest.get("factoryImage", ""))
-    if not image.is_file(): raise RuntimeError("The bundled OpenRemote factory image is missing.")
-    expected=str(manifest.get("factoryImageSha256","")).lower()
-    actual=hash_file(image,"sha256")
-    if not expected or actual!=expected:
-        raise RuntimeError("The bundled firmware failed its safety checksum and will not be flashed.")
-    return manifest,image
-
-def verify_dock_bootstrap():
-    """The bootloader, partition table and boot_app0 a blank ESP32-C3 needs.
-
-    Held separately so the dock, like the remote, ships as a single
-    application-only .bin. Studio prepends this for a USB install, which sets
-    up a blank board; the same file sent over ESP-NOW goes into the dock's OTA
-    partition and keeps its pairing. One file, two outcomes - exactly how the
-    remote already behaves."""
-    manifest=factory_manifest()
-    image=FACTORY_DIR/str(manifest.get("dockBootstrapImage",""))
-    if not image.is_file(): raise RuntimeError("The bundled dock bootstrap is missing.")
-    expected=str(manifest.get("dockBootstrapSha256","")).lower()
-    actual=hash_file(image,"sha256")
-    if not expected or actual!=expected:
-        raise RuntimeError("The bundled dock bootstrap failed its safety checksum and will not be flashed.")
-    return manifest,image
-
-def verify_sensor_test_image():
-    manifest=factory_manifest()
-    image=FACTORY_DIR/str(manifest.get("sensorTestImage", ""))
-    if not image.is_file():
-        raise RuntimeError("The bundled Sensor Test image is missing.")
-    expected=str(manifest.get("sensorTestImageSha256","")).lower()
-    actual=hash_file(image,"sha256")
-    if not expected or actual!=expected:
-        raise RuntimeError("The bundled Sensor Test failed its safety checksum and will not be flashed.")
-    expected_bytes=int(manifest.get("sensorTestImageBytes",0) or 0)
-    if expected_bytes and image.stat().st_size!=expected_bytes:
-        raise RuntimeError("The bundled Sensor Test size does not match its manifest.")
-    return manifest,image
 
 def detect_factory_board(port):
     port=(port or "").strip()
@@ -465,7 +452,7 @@ def flash_factory_board(port):
     if not port: raise RuntimeError("Choose the ESP32 USB serial port first.")
     if not SETUP_SELECTION.get("boardDetected") or SETUP_SELECTION.get("detectedPort","")!=port:
         raise RuntimeError("Check this board before installing firmware.")
-    firmware,image,offset=selected_factory_image()
+    firmware,image=selected_factory_image()
     # The check the whole exercise exists for. Both halves were established
     # independently - the board said what chip it is, the image says what it is
     # built for - so a mismatch is refused before a single byte is written.
@@ -487,12 +474,6 @@ def flash_factory_board(port):
     FACTORY_STATE["progress"]=2
     try:
         manifest=factory_manifest()
-        # The offset comes from selected_factory_image(), which is the only
-        # place that knows what it actually built: 0x0 for anything carrying a
-        # bootloader, 0x10000 for a bare dock application image. That one goes
-        # above the bootloader and partition table and therefore above NVS at
-        # 0x9000, so an update keeps the dock's pairing - which matters now that
-        # pairing is a precondition of updating over the air.
         flash_size="4MB" if board_device=="dock" else str(manifest.get("flashSize","16MB"))
         flash_freq="80m" if board_device=="dock" else str(manifest.get("flashFrequency","80m"))
         with USB_LOCK:
@@ -502,7 +483,7 @@ def flash_factory_board(port):
                 "--flash_mode",str(manifest.get("flashMode","dio")),
                 "--flash_freq",flash_freq,
                 "--flash_size",flash_size,
-                offset,str(image)
+                "0x0",str(image)
             ])
         FACTORY_STATE.update({"running":False,"done":True,"progress":100,
             "status":spec["label"].capitalize()+" firmware "+str(firmware.get("version"))
@@ -527,7 +508,8 @@ def flash_sensor_test_board(port):
     reset_factory_state("sensor","Connecting to the ESP32-S3 bootloader...","setup")
     FACTORY_STATE["progress"]=2
     try:
-        manifest,image=verify_sensor_test_image()
+        image=selected_sensor_test_image()
+        manifest=factory_manifest()
         with USB_LOCK:
             run_esptool([
                 "--chip","esp32s3","--port",port,"--baud",str(SERIAL_BAUD),
@@ -878,16 +860,18 @@ def choose_folder():
     return linux_dialog("Choose where to save the OpenRemote.irdb release folder",directory=True)
 
 def choose_setup_file(kind):
-    if kind not in ("firmware","webconfig"): raise RuntimeError("Unknown setup file type.")
-    title="Choose OpenRemote Firmware" if kind=="firmware" else "Choose OpenRemote WebConfig"
+    titles={"firmware":"Choose OpenRemote Firmware","sensor":"Choose OpenRemote Sensor Test",
+            "webconfig":"Choose OpenRemote WebConfig"}
+    if kind not in titles: raise RuntimeError("Unknown setup file type.")
+    title=titles[kind]
     if os.name=="nt":
-        file_filter=("ESP32 firmware (*.bin)|*.bin" if kind=="firmware" else
+        file_filter=("ESP32 firmware (*.bin)|*.bin" if kind!="webconfig" else
                      "OpenRemote WebConfig (*.html;*.htm)|*.html;*.htm")
         return windows_dialog(
             "$dialog=New-Object System.Windows.Forms.OpenFileDialog; "
             "$dialog.Title='"+title+"'; $dialog.Filter='"+file_filter+"';",
             "FileName")
-    return linux_dialog(title,file_filter=("*.bin" if kind=="firmware" else "*.html *.htm"))
+    return linux_dialog(title,file_filter=("*.bin" if kind!="webconfig" else "*.html *.htm"))
 
 def choose_sd_folder():
     if os.name=="nt":
@@ -2347,6 +2331,7 @@ def idle_server_watchdog(server):
     while APP_SERVER is server:
         time.sleep(1.0)
         if CLIENT_SEEN and time.monotonic()-CLIENT_LAST_SEEN>15.0 and not server_is_busy():
+            print("No Studio page is open in the browser any more. Stopping.",flush=True)
             server.shutdown()
             return
 
@@ -2366,7 +2351,7 @@ class Handler(BaseHTTPRequestHandler):
         # picked in a previous one so they are not silently reused. Skipped
         # while a job is running so a mid-run refresh cannot clear them.
         if self.path in ("/","/index.html") and not server_is_busy():
-            SETUP_SELECTION.update({"firmware":None,"webConfig":None,
+            SETUP_SELECTION.update({"firmware":None,"webConfig":None,"sensorTest":None,
                                     "boardDetected":False,"detectedPort":"",
                                     "firmwareInstalled":False})
         if self.path.startswith("/app/ping"): self.send_data(json.dumps({"ok":True,"version":APP_VERSION}),"application/json")
@@ -2448,7 +2433,8 @@ class Handler(BaseHTTPRequestHandler):
                 path=choose_setup_file("firmware")
                 if not path:
                     self.send_data(json.dumps({"ok":False,"cancelled":True}),"application/json"); return
-                info=inspect_firmware_file(path); SETUP_SELECTION["firmware"]=info
+                info=inspect_firmware_file(path); require_complete_image(info)
+                SETUP_SELECTION["firmware"]=info
                 SETUP_SELECTION["firmwareInstalled"]=False
                 self.send_data(json.dumps({"ok":True,"selection":SETUP_SELECTION}),"application/json")
             except Exception as e:
@@ -2462,13 +2448,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_data(json.dumps({"ok":True,"selection":SETUP_SELECTION}),"application/json")
             except Exception as e:
                 self.send_data(json.dumps({"ok":False,"error":str(e)}),"application/json",400)
+        elif self.path.startswith("/setup/choose-sensor"):
+            try:
+                path=choose_setup_file("sensor")
+                if not path:
+                    self.send_data(json.dumps({"ok":False,"cancelled":True}),"application/json"); return
+                SETUP_SELECTION["sensorTest"]=inspect_sensor_test_file(path)
+                self.send_data(json.dumps({"ok":True,"selection":SETUP_SELECTION}),"application/json")
+            except Exception as e:
+                self.send_data(json.dumps({"ok":False,"error":str(e)}),"application/json",400)
         elif self.path.startswith("/setup/flash-sensor"):
             if factory_job_running():
                 self.send_data(json.dumps({"ok":False,"error":"Another setup operation is already running."}),"application/json",409); return
             try:
                 request=self.read_json(); port=(request.get("port") or "").strip()
                 if not port: raise RuntimeError("Choose the ESP32 USB serial port first.")
-                verify_sensor_test_image()
+                selected_sensor_test_image()
                 start_factory_job(flash_sensor_test_board,(port,))
                 self.send_data(json.dumps({"ok":True}),"application/json")
             except Exception as e:
@@ -2692,15 +2687,36 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/"):
             self.send_data(json.dumps({"ok":False,"error":"This WebConfig action requires the remote Wi-Fi connection."}),"application/json",501)
         else: self.send_data("Not found",code=404)
+def prepare_console():
+    """Names the console window, and returns True if it is Studio's own and
+    so disappears with it, rather than a terminal it was started from."""
+    if sys.stdout: sys.stdout.reconfigure(errors="replace")
+    if not IS_WINDOWS or not getattr(sys,"frozen",False): return False
+    import ctypes
+    kernel32=ctypes.WinDLL("kernel32")
+    if kernel32.GetConsoleProcessList((ctypes.c_uint32*2)(),2)!=1: return False
+    kernel32.SetConsoleTitleW("OpenRemote Studio "+APP_VERSION)
+    # Without this, a click in the window selects text, and Studio then hangs
+    # at its next message until the selection is cleared.
+    kernel32.GetStdHandle.restype=ctypes.c_void_p
+    stdin=ctypes.c_void_p(kernel32.GetStdHandle(-10))
+    mode=ctypes.c_uint32()
+    if kernel32.GetConsoleMode(stdin,ctypes.byref(mode)):
+        kernel32.SetConsoleMode(stdin,(mode.value&~0x40)|0x80)  # quick edit off
+    return True
+
 def main():
     global APP_SERVER
+    print("OpenRemote Studio "+APP_VERSION,flush=True)
     if not acquire_instance_lock():
         # Another instance already owns the server - open a tab onto it
         # rather than starting a second server. Closing that tab does
         # not touch the other process; that one keeps running exactly as it
         # was.
         url=existing_instance_url()
-        if url: webbrowser.open(url)
+        if not url: raise RuntimeError("Studio is already running but does not answer. Close its window, then start it again.")
+        print("Studio is already running. Opening "+url,flush=True)
+        webbrowser.open(url)
         return
     server=None
     serverThread=None
@@ -2713,10 +2729,22 @@ def main():
         # On its own thread, so it already answers when the browser opens.
         serverThread=threading.Thread(target=server.serve_forever,daemon=True)
         serverThread.start()
-        webbrowser.open(f"http://127.0.0.1:{port}/")
+        url=f"http://127.0.0.1:{port}/"
+        print(f"""
+Studio is running and opens in your browser: {url}
+
+It stops by itself shortly after you close the page in the browser. You can
+also close this window or press Ctrl+C, but not while Studio is writing to a
+remote, a dock or an SD card.
+""",flush=True)
+        webbrowser.open(url)
         # The browser tab is the app: idle_server_watchdog shuts the server
-        # down once the tab stops making requests.
-        serverThread.join()
+        # down once the tab stops making requests. Waiting in short steps lets
+        # Ctrl+C through on Windows.
+        while serverThread.is_alive(): serverThread.join(0.5)
+    except KeyboardInterrupt:
+        print("Stopping.",flush=True)
+        server.shutdown()
     finally:
         APP_SERVER=None
         if server:
@@ -2728,4 +2756,12 @@ def main():
         except Exception:
             pass
         release_instance_lock()
-if __name__=="__main__": main()
+if __name__=="__main__":
+    own_console=prepare_console()
+    try: main()
+    except Exception as error:
+        if not own_console: raise
+        # The window would close before anyone could read this.
+        print("\nStudio could not run: "+str(error),flush=True)
+        input("Press Enter to close this window.")
+        sys.exit(1)

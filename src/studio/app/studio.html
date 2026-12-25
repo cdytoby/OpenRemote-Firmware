@@ -301,7 +301,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <div id="setupChoices" class="setupChoices" hidden>
                 <div class="setupChoice"><button class="secondary setupAction" onclick="chooseSetupFirmware()">Choose Firmware</button><span id="setupFirmwareChoice"></span></div>
                 <div class="setupChoice"><button class="secondary setupAction" onclick="chooseSetupWebConfig()">Choose WebConfig</button><span id="setupWebConfigChoice"></span></div>
-                <div class="setupChoice setupSensorChoice"><button id="setupSensorInstall" class="secondary setupAction" onclick="flashSensorTest()" disabled>Install Sensor Test</button><span>Install the included Rev 5 hardware diagnostic instead. You can install OpenRemote afterwards.</span></div>
+                <div class="setupChoice setupSensorChoice"><button id="setupSensorInstall" class="secondary setupAction" onclick="flashSensorTest()" disabled>Install Sensor Test…</button><span>Choose a Sensor Test .bin and install that instead, to check the hardware. You can install OpenRemote afterwards.</span></div>
               </div>
               <div class="setupStep locked" id="setupStep2"><span class="stepNumber">2</span><div><b>Install OpenRemote</b><small id="setupFirmwareText">Installs the firmware, waits for the remote to restart, then prepares the SD card inside it.</small></div><button id="setupInstall" class="primary setupAction" style="padding:12px 16px" onclick="installEverything()" disabled>Install</button></div>
             </div>
@@ -335,7 +335,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <div class="progress"><div id="dockBar" class="bar"></div></div>
               <pre id="dockLog" class="setupLog"></pre>
             </div>
-            <p class="formatNote"><b>One file does both jobs.</b> Choose the dock <i>.bin</i>; Studio adds the bootloader and partition table a blank ESP32-C3 needs, so this sets the board up from nothing. The very same file sent from WebConfig over ESP-NOW goes into the dock's spare firmware slot instead and keeps its pairing - exactly how the remote's own .bin behaves in Studio versus WebConfig. Pair the dock once over USB and later updates need no cable at all.</p>
+            <p class="formatNote"><b>Choose the complete image.</b> A blank ESP32-C3 needs the bootloader and partition table as well as the firmware; PlatformIO builds a file with all three as <i>firmware.factory.bin</i>. An application-only <i>.bin</i> is for updates: sent from WebConfig over ESP-NOW it goes into the dock's spare firmware slot and keeps its pairing. Pair the dock once over USB and later updates need no cable at all.</p>
           </div>
         </section>
         <section id="recovery" class="view">
@@ -440,7 +440,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
         </section>
       </main>
     </div>
-    <footer class="footer"><div><span class="statusDot"></span><span id="footerStatus">Ready</span></div><div>Version 2.45</div></footer>
+    <footer class="footer"><div><span class="statusDot"></span><span id="footerStatus">Ready</span></div><div id="footerVersion"></div></footer>
   </div>
 </div>
 
@@ -483,7 +483,7 @@ function renderSetupSelection(){
      aborting renderSetupSelection() - which is why step 2 never un-greyed. */
   let readyToInstall=boardReady&&firmware&&web&&setupPortValue();
   let firmwareChoice=document.getElementById('setupFirmwareChoice');
-  if(firmwareChoice)firmwareChoice.innerHTML=firmware?`<strong>Firmware ${esc(firmware.version)}</strong>${esc(firmware.name)}${firmware.bundled?' · included':''}`:'No firmware selected';
+  if(firmwareChoice)firmwareChoice.innerHTML=firmware?`<strong>Firmware ${esc(firmware.version)}</strong>${esc(firmware.name)}${firmware.bundled?' · included':''}`:'No firmware selected - choose the complete image, its name ends in factory.bin';
   let webChoice=document.getElementById('setupWebConfigChoice');
   if(webChoice)webChoice.innerHTML=web?`<strong>WebConfig ${esc(web.version)}</strong>${esc(web.name)}${web.bundled?' · included':''}`:'No WebConfig selected';
   let install=document.getElementById('setupInstall');if(install)install.disabled=setupBusy||!readyToInstall;
@@ -546,7 +546,7 @@ function renderDockSelection(){
   let firmware=setupSelection.firmware;
   let firmwareIsDock=!!firmware&&firmware.device==='dock';
   let choice=document.getElementById('dockFirmwareChoice');
-  if(choice)choice.innerHTML=firmware?`<strong>${firmwareIsDock?'Dock firmware':'NOT dock firmware'} ${esc(firmware.version)}</strong>${esc(firmware.name)}`:'No dock firmware selected';
+  if(choice)choice.innerHTML=firmware?`<strong>${firmwareIsDock?'Dock firmware':'NOT dock firmware'} ${esc(firmware.version)}</strong>${esc(firmware.name)}`:'No dock firmware selected - choose the complete image, its name ends in factory.bin';
   let install=document.getElementById('dockInstall');
   let ready=!setupBusy&&isDock&&firmwareIsDock&&!!dockPortValue();
   if(install)install.disabled=!ready;
@@ -560,7 +560,7 @@ function renderDockSelection(){
     let blockers=[];
     if(!boardReady)blockers.push('detect the board');
     else if(!isDock)blockers.push('plug in a dock - the board found is '+(detected==='remote'?'an OpenRemote remote (ESP32-S3)':'not a dock'));
-    if(isDock&&!firmware)blockers.push('choose a dock .bin');
+    if(isDock&&!firmware)blockers.push('choose a complete dock .bin');
     if(isDock&&firmware&&!firmwareIsDock)blockers.push('choose DOCK firmware - the selected file is for the remote');
     text.textContent=blockers.length?('Still to do: '+blockers.join(', ')+'.'):'Writes the firmware to the dock and restarts it.';
   }
@@ -606,7 +606,7 @@ async function chooseDockFirmware(){
 async function installDock(){
   let port=dockPortValue(); if(!port){setDockMessage('Plug the dock in and choose its USB serial port.','err');return;}
   let fw=setupSelection.firmware?.version||'selected';
-  if(!confirm('Install OpenRemote Dock firmware '+fw+'?\n\nThis writes the bootloader, partition table and firmware, setting the dock up from scratch. Any existing pairing is erased, so you will pair it with the remote again afterwards.\n\nTo update a dock that is already paired, send this same .bin from WebConfig instead - that keeps the pairing.'))return;
+  if(!confirm('Install OpenRemote Dock firmware '+fw+'?\n\nThis writes the bootloader, partition table and firmware, setting the dock up from scratch. Any existing pairing is erased, so you will pair it with the remote again afterwards.\n\nTo update a dock that is already paired, send its application .bin from WebConfig instead - that keeps the pairing.'))return;
   setupBusy=false; setupSummaryShown=false;
   renderJobProgress('dock',{progress:0,status:'Installing dock firmware…',log:[]});
   try{ setSetupBusy(true); }catch(e){ setupBusy=true; }
@@ -697,7 +697,14 @@ async function flashSetupBoard(){
 }
 async function flashSensorTest(){
   let port=setupPortValue();if(!port){setSetupMessage('Plug in the remote and choose its USB serial port.','err');return;}
-  if(!confirm('Install the bundled Sensor Test on this ESP32-S3? This temporarily replaces OpenRemote in internal flash. Your SD card is not changed.'))return;
+  setSetupBusy(true);setSetupMessage('Choose a Sensor Test .bin file…');
+  try{
+    let data=await setupPost('/setup/choose-sensor');
+    if(data.selection)setupSelection=data.selection;
+    if(data.error||data.cancelled){setSetupMessage(data.error||'Sensor Test selection cancelled.',data.error?'err':'');setSetupBusy(false);return;}
+  }catch(error){setSetupMessage(error.message,'err');setSetupBusy(false);return;}
+  setSetupBusy(false);setSetupMessage(setupSelection.sensorTest.name+' selected.');
+  if(!confirm('Install '+setupSelection.sensorTest.name+' on this ESP32-S3? This temporarily replaces OpenRemote in internal flash. Your SD card is not changed.'))return;
   setSetupBusy(true);setSetupMessage('Starting Sensor Test installation…');
   try{
     let data=await setupPost('/setup/flash-sensor',{port});
@@ -1049,6 +1056,7 @@ async function factoryResetOverUsb(){
 fetch('/app/ping').then(r=>r.json()).then(d=>{
   var el=document.getElementById('sidebarVersion');
   if(el && d && d.version) el.textContent='v'+d.version;
+  if(d && d.version) document.getElementById('footerVersion').textContent='Version '+d.version;
 }).catch(()=>{});
 
 async function prepareRemoteSdCard(port,fromRecovery){

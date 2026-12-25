@@ -67,7 +67,8 @@ an individual versioned file.
 
 ### Firmware and configurator
 
-Studio installs these for you, so you only need them for a manual update.
+Studio and WebConfig ask for these files when they install them. To set up a new
+remote, use the complete firmware image, whose name ends in `factory.bin`.
 
 | | Download |
 |---|---|

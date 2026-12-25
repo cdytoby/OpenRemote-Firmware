@@ -12,7 +12,7 @@ Results go to releases\studio\<version>\ at the top of the repository:
   OpenRemote-Studio-<version>-Windows\      ready to run
   OpenRemote-Studio-<version>-Windows.zip   the same folder, for a release
 
-The version is APP_VERSION in app\openremote_studio.py. Packaging the same
+The version comes from src\studio\version.txt. Packaging the same
 version again replaces these files.
 
 .EXAMPLE
@@ -27,10 +27,8 @@ $venv   = Join-Path $PSScriptRoot '.venv'
 $python = Join-Path $venv 'Scripts\python.exe'
 $root   = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
-$match = Select-String -LiteralPath (Join-Path $PSScriptRoot 'app\openremote_studio.py') -Pattern '^APP_VERSION="([0-9]+\.[0-9]+)"' |
-    Select-Object -First 1
-if (-not $match) { throw 'APP_VERSION not found in app\openremote_studio.py' }
-$version = $match.Matches[0].Groups[1].Value
+$version = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'version.txt')).Trim()
+if ($version -notmatch '^\d+\.\d+$') { throw "src\studio\version.txt must hold a version such as 2.89, not '$version'" }
 
 if (Test-Path -LiteralPath (Join-Path $venv 'bin')) { throw 'src\studio\.venv was made by Linux. Delete it, or build from a separate clone.' }
 if (-not (Test-Path -LiteralPath (Join-Path $venv 'Scripts\pip.exe'))) {
@@ -61,8 +59,7 @@ finally {
     if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
 }
 
-$readme = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'README-Windows.txt'))
-[IO.File]::WriteAllText((Join-Path $package 'README.txt'), $readme.Replace('{VERSION}', $version))
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination $package
 & $python -m zipfile -c $zip $package
 if ($LASTEXITCODE -ne 0) { throw 'Creating the zip failed' }
 

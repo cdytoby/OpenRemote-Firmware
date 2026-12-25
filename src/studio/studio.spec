@@ -8,6 +8,7 @@ app = Path(SPECPATH) / "app"
 a = Analysis(
     [str(app / "openremote_studio.py")],
     datas=[
+        (str(Path(SPECPATH) / "version.txt"), "."),
         (str(app / "studio.html"), "."),
         (str(app / "OpenRemote.png"), "."),
         (str(app / "openremote_product.png"), "."),
@@ -22,6 +23,7 @@ exe = EXE(
     exclude_binaries=True,
     name="OpenRemote Studio",
     icon=str(app / "OpenRemoteIcon.png"),
-    console=False,
+    # The window shows that Studio is running, and closing it stops Studio.
+    console=True,
 )
 COLLECT(exe, a.binaries, a.datas, name="OpenRemote Studio")

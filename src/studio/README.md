@@ -7,9 +7,11 @@
   for your equipment, and rescues a remote that will not start.
 
   <a href="#download">Download</a> ·
+  <a href="#running-studio">Running it</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="#setting-up-a-brand-new-remote">First-time setup</a> ·
-  <a href="#recovery">Recovery</a>
+  <a href="#recovery">Recovery</a> ·
+  <a href="#for-developers">Developers</a>
 </div>
 
 ---
@@ -21,28 +23,74 @@
 > giving 271,761 devices in one 129 MB file, and the remote searches it
 > straight from WebConfig.
 >
-> **You need the latest Studio (2.88) and WebConfig (3.45 or newer)**, plus remote
+> **You need the latest Studio (2.88 or newer) and WebConfig (3.45 or newer)**, plus remote
 > firmware 5.86 or newer. Older versions cannot read the new database format.
 
 ## Download
 
-No installation, no accounts, and nothing to compile. Always the newest build:
+Always the newest build:
 
 | Platform | Download |
 |---|---|
 | **Windows** — 10 and 11, 64-bit | [**Download for Windows**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Windows.zip) |
 | **Linux** — x86_64 | [**Download for Linux**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Linux.AppImage) |
 
-**Windows** — unzip the **whole folder** and run `OpenRemote Studio.exe` from
-inside it. The folders next to the `.exe` must stay there. Python
-is bundled; you do not need to install it.
+There is nothing to install and no account to make. Python and everything else
+Studio needs is included. Only *IRDB Builder* needs internet access.
 
-**Linux** — extract the `.tar.gz` and run `OpenRemote Studio` inside it. Up to
-2.88 the download is an AppImage instead: mark it executable (`chmod +x`) and
-run it.
+---
 
-Studio opens in your default browser but runs entirely on your own machine.
-Nothing is sent anywhere.
+## Running Studio
+
+1. Extract the **whole folder**. The `_internal` folder must stay beside the
+   program.
+2. Start `OpenRemote Studio.exe` on Windows, or `OpenRemote Studio` on Linux.
+
+Studio opens in your default browser but runs entirely on your own computer.
+Nothing you load into it is sent anywhere.
+
+**Stopping it.** Studio stops by itself shortly after you close its page in the
+browser. On Windows it also has a console window, and runs for as long as that
+window is there; closing the window stops Studio too. On Linux, start it from a
+terminal to see the same messages. Ctrl+C works on both. Don't stop Studio while
+it is writing to a remote, a dock or an SD card.
+
+Starting Studio again while it is running only opens its page.
+
+**Removing it.** Delete the folder. Settings and the infrared database are kept
+separately; delete these as well to remove every trace:
+
+| Windows | Linux |
+|---|---|
+| `%APPDATA%\OpenRemote Studio` | `~/.local/share/OpenRemoteStudio` |
+| `%LOCALAPPDATA%\OpenRemote Studio` | `~/.cache/OpenRemoteStudio` |
+
+### Linux notes
+
+Up to 2.88 the download is an AppImage: mark it executable (`chmod +x`) and run
+it. Later versions are a `.tar.gz` to extract.
+
+- **Nothing happens on a double-click.** Some file managers do not start
+  programs. Open a terminal in the folder and type `./"OpenRemote Studio"`. If
+  that says "Permission denied", run `chmod +x "OpenRemote Studio"` once.
+- **A message about GLIBC** means the system is too old for this package.
+- **Studio cannot open the USB port.** The remote appears as `/dev/ttyACM0` or
+  `/dev/ttyUSB0`, and your account must be in the group that owns it. Studio
+  names the group in its message. Usually it is `dialout` (Debian, Ubuntu, Mint,
+  Fedora) or `uucp` (Arch):
+
+  ```bash
+  sudo usermod -aG dialout $USER
+  ```
+
+  Then log out and back in.
+- **Choosing files** needs `zenity` (GNOME, Cinnamon, XFCE) or `kdialog` (KDE
+  Plasma). One of them is almost always installed already.
+- **ARM** computers such as a Raspberry Pi are not supported.
+
+Studio has been started on Debian 13 under WSL, but not on a Linux desktop. USB
+flashing and SD card setup are untested on Linux, so please report anything that
+does not work.
 
 ---
 
@@ -61,55 +109,80 @@ and the Logitech Harmony archive. Together that is 271,761 devices in about
 130 MB. The Browser shows how many devices, brands and buttons each source
 adds, and you can search all of them or only Logitech Harmony.
 
-Copying it to a remote is no longer done here: WebConfig sends it straight to
-the SD card far faster, and the remote then searches it on its own. Studio
-remains the place the database is built.
+To put the database on a remote, use WebConfig: it sends it straight to the SD
+card, and the remote then searches it on its own.
 
 ### Setup New Remote
-Writes firmware, partition table and a complete SD card to a blank board in one
-pass. This is the only step that genuinely needs a USB cable, and it is a
-one-time job.
+Writes the firmware, partition table and a complete SD card to a blank board in
+one pass. See [Setting up a brand-new remote](#setting-up-a-brand-new-remote).
 
-### New Dock
-The same thing for a dock: flashes an ESP32-C3 and prepares it for pairing.
-After the first flash, every later dock update goes over the air.
+### Set Up a New Dock
+The same for a dock: flashes an ESP32-C3 and prepares it for pairing. Choose a
+complete dock image, `firmware.factory.bin` from a PlatformIO build. After that
+first flash, every later dock update goes over the air.
 
 ### Recovery
-For a remote that will not boot or has lost its configuration:
+For a remote that will not boot or has lost its configuration. See
+[Recovery](#recovery).
 
-- **Update Firmware** — installs a `.bin` over USB and **keeps every setting**:
-  saved Wi-Fi, Bluetooth pairings, devices, activities and display options all
-  survive. Use this rather than *Setup New Remote*, which deliberately erases
-  everything.
-- **Install WebConfig** — restores the browser configurator to the SD card.
-- **Prepare SD Card** — rebuilds the folder structure a remote expects.
-- **Load Backup** and **Load .IR File** — restore a saved configuration.
-- **Restore Factory Settings** — start over.
+---
+
+## Which firmware file
+
+Every firmware version comes as two files:
+
+| File | Use it for | Your settings |
+|---|---|---|
+| Plain `.bin` | Updating a remote that already works, with *Recovery → Update Firmware* or WebConfig | **Kept** |
+| Name ends in `factory.bin` | *Setup New Remote*: a blank or unrecoverable board | **Erased** |
+
+The plain file holds only the application. The factory file also has the
+bootloader and partition table a blank board needs, and is written from the very
+start of flash, straight through everything you have saved.
 
 ---
 
 ## Setting up a brand-new remote
 
-1. Install Studio and open it.
-2. Plug the remote in over USB.
-3. **Setup New Remote**, and follow the steps.
+You need the `factory.bin` firmware file, a WebConfig `.html`, a USB cable, and
+an SD card formatted as FAT32 with Master Boot Record.
+
+1. Put the SD card in the remote and plug the remote in over USB. Close the
+   Arduino Serial Monitor if it is open.
+2. In *Setup New Remote*, choose the USB port and press **Detect**. There is no
+   button to hold down; if Studio cannot find the board, tap Reset once and try
+   again.
+3. Choose the firmware and WebConfig files, then press **Install**. Studio
+   writes the firmware, waits for the remote to restart, and puts the folders,
+   WebConfig, icons and themes on the card.
 4. When it restarts, join it to your Wi-Fi and switch to
    [WebConfig](../webconfig/README.md) for everyday changes.
+
+If only the SD card part fails, fix the card and finish with
+*Recovery → Prepare SD Card*.
+
+### Checking the hardware first
+
+After Detect, **Install Sensor Test** installs a hardware self-test instead. It
+checks every display bus pin, the SD card and the microphone, and prints a
+pass/fail report to the USB serial monitor. It leaves the contents of the SD card
+alone. Studio asks for its file, which is not included: build it from
+[`src/sensor-test/`](../sensor-test/) and choose `firmware.factory.bin`.
+Afterwards, press **Install** to put OpenRemote on.
 
 ---
 
 ## Recovery
 
-Two paths that look similar and are not:
+These work over USB, with the SD card left in the remote:
 
-| | Keeps your settings | Use it for |
-|---|---|---|
-| **Recovery → Update Firmware** | **Yes** | Updating a working remote |
-| **Setup New Remote** | **No** — erases everything | A blank or unrecoverable board |
-
-Updating writes only the application, leaving the settings area of flash
-untouched. Setting up a new remote writes from the very start of flash, which
-necessarily passes straight through everything you have saved.
+- **Update Firmware** — installs a plain `.bin` and keeps every setting: saved
+  Wi-Fi, Bluetooth pairings, devices, activities and display options.
+- **Install WebConfig** — restores the browser configurator to the SD card.
+- **Prepare SD Card** — rebuilds the folder structure a remote expects. Your own
+  files are left alone.
+- **Load Backup** and **Load .IR File** — restore a saved configuration.
+- **Restore Factory Settings** — start over.
 
 ---
 
@@ -119,29 +192,54 @@ Studio is one Python program, the same on Windows and Linux:
 
     app/openremote_studio.py     the application
     app/studio.html              its interface
-    app/factory/                 what it installs on a new remote and SD card
+    app/factory/                 flash settings, and what it puts on a new SD card
+    version.txt                  the version
     requirements.txt             the libraries it uses
     requirements-build.txt       those, and what packaging needs
     studio.spec                  what goes into the package
     build-windows.ps1            makes the Windows package
     build-linux.sh               makes the Linux package
-    BUILD-Windows.md, BUILD-Linux.md     build instructions
-    README-Windows.txt, README-Linux.txt the text shipped with each package
 
-The build scripts create a virtual environment with the libraries, `.venv`.
-After that, you can start Studio from its
-source, in `src/studio`. On Windows:
+### Building a package
 
-```powershell
-.\.venv\Scripts\python app\openremote_studio.py
-```
+You need Python 3.12 or newer, and internet access the first time. Raise the
+version in `version.txt` before building a new release. Then, from the repository
+root:
 
-On Linux:
+| Windows | Linux |
+|---|---|
+| `.\src\studio\build-windows.ps1` | `./src/studio/build-linux.sh` |
+
+The script creates `.venv` in `src/studio`, a virtual environment with Studio's
+libraries, and runs [PyInstaller](https://pyinstaller.org), which puts Studio,
+the libraries and Python itself into one folder. That folder, with a copy of this
+README, and a `.zip` or `.tar.gz` of it go to `releases/studio/<version>/`.
+Neither `.venv` nor `releases/` is in Git. If `.venv` ever breaks, delete it and
+run the script again.
+
+**Windows.** If it refuses to run scripts, use
+`powershell -ExecutionPolicy Bypass -File .\src\studio\build-windows.ps1`.
+
+**Linux.** The package has to be built on Linux. WSL works too, but in a clone of
+its own, because Windows and Linux cannot share one `.venv`. Debian and Ubuntu
+also need these packages (`libpython3.13` is for Python 3.13; match your
+version):
 
 ```bash
-.venv/bin/python app/openremote_studio.py
+sudo apt install python3-venv binutils libpython3.13
 ```
 
-Built applications are attached to
+A package only runs on systems whose glibc is at least as new as the one it was
+built with, so build a release on the oldest distribution you want to support.
+
+### Running from source
+
+Once a build script has created `.venv`, in `src/studio`:
+
+| Windows | Linux |
+|---|---|
+| `.\.venv\Scripts\python app\openremote_studio.py` | `.venv/bin/python app/openremote_studio.py` |
+
+Packages are attached to
 [Releases](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest)
 rather than committed.
