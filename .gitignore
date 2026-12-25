@@ -12,10 +12,9 @@ managed_components/
 
 # Compiled firmware images. Every version is archived on disk under releases/
 # and mirrored to the NAS, but they are build products of the source in this
-# repo and would add ~1.8GB of history that no clone needs. Unlike the
-# WebConfig HTML - which is near-identical between versions and packs 120MB
-# down to 1MB - compiled binaries do not delta-compress, so they would stay
-# that size forever.
+# repo and would add ~1.8GB of history that no clone needs: compiled binaries
+# do not delta-compress, so they would stay that size forever. WebConfig
+# releases go here too; tools/release-webconfig.ps1 makes them from webconfig/.
 releases/
 *.bin
 

@@ -1,4 +1,4 @@
-// Runs the actual versioned WebConfig uploader with deterministic fault cases.
+// Runs the actual WebConfig uploader with deterministic fault cases.
 // Optional live use: OPENREMOTE_URL and OPENREMOTE_TOKEN in the environment,
 // then node tools/test-webconfig-upload.cjs <html> <target> <file>.
 const fs = require('node:fs');

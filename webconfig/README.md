@@ -60,6 +60,12 @@ An activity turns several devices on, switches the right inputs and hands you a
 matching screen — one slide to start watching something. A macro is a sequence
 of commands on a single button.
 
+A **device button** on an activity's page hands all the physical buttons to one
+device. Tap it and it turns blue: the buttons now do what is assigned on that
+device's own page. Tap it again and they return to the activity. Only one is
+active at a time, so tapping another switches straight over. Needs remote
+firmware 6.14 or newer.
+
 ### Devices & Commands
 Add equipment and its commands, learn a signal from an original remote, or pull
 codes from the infrared database. Assign anything to the physical buttons.
@@ -138,17 +144,27 @@ status, and a green dot shows when it is connected.
 
 ## For developers
 
-Every released version is kept here, newest last. They are plain single-file
-HTML with no build step and no external dependencies — open one in a browser
-and it runs.
+WebConfig is plain single-file HTML with no external dependencies — open it in
+a browser and it runs.
 
-    webconfig/WebConfig 3.50.html    current
-    webconfig/WebConfig 3.44.html    previous, and so on
+    webconfig/WebConfig.html    the source, always the newest
+    webconfig/version.txt       the version it is released as
+
+To release it, set the version in `version.txt` and run, from the repository
+root:
+
+    .\tools\release-webconfig.ps1
+
+That puts `OpenRemote_WebConfig_<version>.html` in
+`releases/webconfig/<version>/` with the version written into it. Install that
+file, not the source: the source calls itself version "dev". Earlier versions
+are in the Git history.
 
 The whole page — markup, styles, scripts and images — is one file because the
 remote serves it from an SD card over a small embedded web server, where each
 extra request costs far more than the bytes it saves.
 
-**Editing note:** version numbers must be changed by exact literal string
-replacement, never a regular expression. A stray `.` in a pattern once matched
+**Editing note:** leave the "dev" version in the source alone; the release
+script looks for it. Scripted edits must use exact literal string replacement,
+never a regular expression. A stray `.` in a pattern once matched
 inside an embedded base64 image and corrupted the page.

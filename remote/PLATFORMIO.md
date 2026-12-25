@@ -35,3 +35,14 @@ pio run
 pio run --target upload
 pio device monitor
 ```
+
+## Windows build script
+
+```powershell
+.\tools\build-remote.ps1
+```
+
+Run from the repository root; no IDE is needed, only PlatformIO Core. It builds
+the firmware, checks it, and puts it in `releases/remote/<version>/`. Add
+`-Clean` to compile everything again. The ESP32 tools are kept apart from other
+PlatformIO projects, in `%USERPROFILE%\.platformio\openremote`.

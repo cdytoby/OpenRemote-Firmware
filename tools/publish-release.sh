@@ -17,7 +17,7 @@ TAG="latest-builds"
 ver_of() { grep -o "$2\"[0-9.]*\"" "$1" | grep -oE '[0-9]+\.[0-9]+'; }
 RV=$(ver_of remote/OpenRemote_1.0.ino 'OPENREMOTE_VERSION_STRING ')
 DV=$(ver_of dock/firmware/OpenRemote_Dock.ino 'OPENREMOTE_DOCK_VERSION_STRING ')
-WV=$(ls webconfig/*.html | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
+WV=$(tr -d '[:space:]' < webconfig/version.txt)
 SMAC=$(ls -d "studio/Mac/OpenRemote Studio "*.app | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
 SWIN=$(ls "studio/Windows/OpenRemote Studio "*.exe | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
 SLIN=$(ls "studio/Linux/"*.AppImage | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
@@ -31,10 +31,13 @@ A_WEB="OpenRemote-WebConfig-$WV.html"
 
 echo "remote $RV | dock $DV | webconfig $WV | studio mac $SMAC win $SWIN linux $SLIN"
 
+WEB="releases/webconfig/$WV/OpenRemote_WebConfig_$WV.html"
+[ -f "$WEB" ] || { echo "!! $WEB is missing - run tools/release-webconfig.ps1 first"; exit 1; }
+
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
 cp "releases/remote-bin/OpenRemote_$RV.bin"            "$STAGE/$A_REM"
 cp "releases/dock-bin/OpenRemote_Dock_$DV.bin"         "$STAGE/$A_DOK"
-cp "webconfig/WebConfig $WV.html"                      "$STAGE/$A_WEB"
+cp "$WEB"                                              "$STAGE/$A_WEB"
 cp "studio/Linux/OpenRemote Studio $SLIN x86_64.AppImage" "$STAGE/$A_LIN"
 # A .app is a bundle: ditto keeps the resource forks that plain zip drops.
 ditto -c -k --sequesterRsrc --keepParent "studio/Mac/OpenRemote Studio $SMAC.app" "$STAGE/$A_MAC"

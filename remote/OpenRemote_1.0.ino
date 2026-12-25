@@ -1,6 +1,32 @@
 /*
   OpenRemote firmware change log (newest first)
 
+  6.14 - 2026-12-25
+    - Device buttons on activity pages (page item type "device", added in
+      WebConfig 3.51). Tapping one hands every physical button to that device,
+      using the assignments of the device's own page; tapping it again hands
+      them back to the activity. One at a time: activating another switches
+      over. A button the device leaves unassigned does nothing - it does not
+      fall through to the activity.
+      The state survives page swipes, screen-off and deep sleep. Starting an
+      activity, All Off and a WebConfig sync reset it to inactive. While a
+      device page is open, that page's device still has the buttons.
+    - A device button counts as the activity using that device, exactly as a
+      command button does (Bluetooth connection, All Off, media widget).
+
+  6.13 - 2026-12-25
+    - Settings > Wi-Fi > "Stay connected" (off by default). On, the station is
+      never shut down for being idle, is reconnected whenever it drops, and
+      stays associated while the screen is off: the remote then uses the same
+      connected idle a Bluetooth activity does (automatic light sleep between
+      beacons) instead of explicit light sleep and deep sleep, both of which
+      power the radio down. Costs standby battery life. Switching Wi-Fi off
+      switches it off too. Saved in NVS (wifiKeep) and runtime.json
+      (keepWifiConnected).
+    - A Wi-Fi symbol in the status pill, left of the time, while the station
+      is connected - whatever brought it up. The pill widens for it with a
+      12-hour clock or no clock; a 24-hour time leaves room already.
+
   6.12 - 2026-11-17
     - Device pages show exactly the screen designer's layout. A button
       deleted in the designer stayed on the remote after a sync, at its old
@@ -7728,7 +7754,7 @@
 // reads this marker out of the .bin, which is why a freshly built
 // OpenRemote_2.77.bin still displayed "Firmware 2.57". Deriving both from one
 // macro makes that drift impossible.
-#define OPENREMOTE_VERSION_STRING "6.12"
+#define OPENREMOTE_VERSION_STRING "6.14"
 static constexpr float OPENREMOTE_VERSION = 2.84f;
 static constexpr char OPENREMOTE_VERSION_TEXT[] = OPENREMOTE_VERSION_STRING;
 static constexpr char OPENREMOTE_FIRMWARE_MARKER[] =
@@ -8959,7 +8985,9 @@ struct Macro {
 };
 
 struct Tile {
-  enum Kind : uint8_t { COMMAND, ACTIVITY, MACRO, WIDGET } kind;
+  // DEVICE: a toggle that hands the physical buttons to deviceIndex. It has no
+  // command, so commandIndex stays 0xFF.
+  enum Kind : uint8_t { COMMAND, ACTIVITY, MACRO, WIDGET, DEVICE } kind;
   uint8_t widgetKind;
   uint8_t widgetCustom;
   bool widgetSlim;
@@ -9177,9 +9205,12 @@ struct NowPlaying {
 
 NowPlaying nowPlaying = { false, false, "", "", "", 0, 0, 0, "" };
 
+static const uint8_t NO_DEVICE_BUTTON = 0xFF;
+
 struct UiCommandBinding {
   DeviceCommand *command;
   Macro *macro;
+  uint8_t deviceButton;   // device index of a device button, else NO_DEVICE_BUTTON
   bool repeat;
 };
 
@@ -9245,11 +9276,12 @@ struct DeepSleepRuntimeState {
   uint32_t magic;
   char activityId[48];
   char deviceId[48];
+  char deviceButtonId[48];
   uint8_t powerMemoryCount;
   PowerMemoryEntry powerMemory[MAX_RUNTIME_DEVICES];
 };
 
-static const uint32_t DEEP_SLEEP_RUNTIME_MAGIC = 0x4F525443UL;
+static const uint32_t DEEP_SLEEP_RUNTIME_MAGIC = 0x4F525444UL;
 RTC_DATA_ATTR DeepSleepRuntimeState deepSleepRuntimeState;
 
 uint8_t buttonIconSize = 52;
@@ -9363,10 +9395,16 @@ uint8_t deviceReturnPage = 1;
 int8_t pendingPageTransition = 0;
 int activeActivity = -1;
 int activeDevice = -1;
+// The device whose device button is active on the current activity: it has the
+// physical buttons instead of the activity. -1 while none is. Unlike
+// activeDevice this opens no page.
+int activeDeviceButton = -1;
 int8_t pendingDeviceOpen = -1;
 int8_t pendingActivityOpen = -1;
 
 bool wifiOn = true;
+// Settings > Wi-Fi "Stay connected". See serviceKeepWifiConnected().
+bool keepWifiConnected = false;
 bool bluetoothOn = true;
 bool clockEnabled = true;
 bool clockUseInternetTime = true;
@@ -10948,6 +10986,7 @@ unsigned long lastTouchTrailPointMs = 0;
 unsigned long lastTouchDiagnosticLogMs = 0;  // Diagnostic only (3.24)
 unsigned long touchDiagnosticHoldUntilMs = 0;
 lv_obj_t *clockLabel = nullptr;
+lv_obj_t *statusWifiIcon = nullptr;
 lv_obj_t *batteryFill = nullptr;
 lv_obj_t *statusPill = nullptr;
 lv_obj_t *statusBattery = nullptr;
@@ -11237,6 +11276,8 @@ void serviceWallClockSteps();
 void startNetworkStack();
 void stopNetworkStack();
 void parkNetworkStackForBle();
+bool wifiKeepAliveWanted();
+bool webConfigQrPageActive();
 String formatMacAddress(const uint8_t mac[6]);
 bool parseMacAddress(const char *text, uint8_t mac[6]);
 int findEspNowDeviceIndexByMac(const uint8_t mac[6]);
@@ -12026,6 +12067,19 @@ void recordButtonDiagnostic(uint8_t key, uint8_t row, uint8_t col,
   lastWakeMs = millis();
 }
 
+// Who the physical buttons belong to: an open device page first, then the
+// activity's active device button, then the activity itself.
+PhysicalBinding *activePhysicalBinding(uint8_t buttonIndex) {
+  if (activeDevice >= 0 && activeDevice < DEVICE_COUNT) {
+    return &devices[activeDevice].physicalBindings[buttonIndex];
+  }
+  if (activeActivity < 0 || activeActivity >= ACTIVITY_COUNT) return nullptr;
+  if (activeDeviceButton >= 0 && activeDeviceButton < DEVICE_COUNT) {
+    return &devices[activeDeviceButton].physicalBindings[buttonIndex];
+  }
+  return &activities[activeActivity].physicalBindings[buttonIndex];
+}
+
 void serviceKeypad(unsigned long now) {
   if (!tca8418Ready) return;
   bool pollPhysicalVoice = heldVoiceSearchCommand &&
@@ -12147,12 +12201,7 @@ void serviceKeypad(unsigned long now) {
       }
     }
 
-    PhysicalBinding *binding = nullptr;
-    if (activeDevice >= 0 && activeDevice < DEVICE_COUNT) {
-      binding = &devices[activeDevice].physicalBindings[buttonIndex];
-    } else if (activeActivity >= 0 && activeActivity < ACTIVITY_COUNT) {
-      binding = &activities[activeActivity].physicalBindings[buttonIndex];
-    }
+    PhysicalBinding *binding = activePhysicalBinding((uint8_t)buttonIndex);
     DeviceCommand *command = nullptr;
     if (binding && binding->deviceIndex < DEVICE_COUNT &&
         binding->commandIndex < devices[binding->deviceIndex].commandCount) {
@@ -12233,6 +12282,7 @@ void handleHardwareAllOff() {
 
   activeActivity = -1;
   activeDevice = -1;
+  activeDeviceButton = -1;
   pendingDeviceOpen = -1;
   deviceReturnPage = 1;
   buttonDiagnosticActive = false;
@@ -13408,6 +13458,8 @@ static const float POWER_MA_AWAKE_BASE = 50.0f;      // 240 MHz, LCD controller,
 static const float POWER_MA_BACKLIGHT_FULL = 85.0f;  // both backlights at 100%
 static const float POWER_MA_SCREEN_OFF_AWAKE = 42.0f;
 static const float POWER_MA_WIFI = 70.0f;
+static const float POWER_MA_WIFI_KEPT = 20.0f;       // associated, modem sleep, CPU awake
+static const float POWER_MA_WIFI_KEPT_IDLE = 4.0f;   // ... CPU light-sleeping between beacons
 static const float POWER_MA_BLE_LINK = 2.0f;
 static const float POWER_MA_CPU_MAX = 45.0f;         // BLE idle time held at 240 MHz
 static const float POWER_MA_CPU_80 = 20.0f;          // ... at 80 MHz, awake
@@ -13508,7 +13560,9 @@ float bleIdleEstimateMa(float sleepShare, float cpuMaxShare) {
 float awakeEstimateMa() {
   float mA = displaySleeping ? POWER_MA_SCREEN_OFF_AWAKE
     : POWER_MA_AWAKE_BASE + POWER_MA_BACKLIGHT_FULL * brightness / 100.0f;
-  if (WiFi.getMode() != WIFI_OFF) mA += POWER_MA_WIFI;
+  if (WiFi.getMode() != WIFI_OFF) {
+    mA += wifiKeepAliveWanted() && !webConfigQrPageActive() ? POWER_MA_WIFI_KEPT : POWER_MA_WIFI;
+  }
   if (bleConnected) mA += POWER_MA_BLE_LINK;
   return mA;
 }
@@ -13567,6 +13621,7 @@ void servicePowerHistory(unsigned long now) {
     float sleepShare, cpuMaxShare;
     if (pmWindowShares(window, sleepShare, cpuMaxShare)) {
       lastBleIdleEstimateMa = bleIdleEstimateMa(sleepShare, cpuMaxShare);
+      if (WiFi.getMode() != WIFI_OFF) lastBleIdleEstimateMa += POWER_MA_WIFI_KEPT_IDLE;
     }
     appendPowerPoint(t, lastBleIdleEstimateMa, POWER_CAT_LIGHT, chargingState);
   } else {
@@ -13842,6 +13897,11 @@ bool hasAnyWifiProfile() {
   return wifiProfileCount > 0;
 }
 
+// "Stay connected" is on and there is a network to stay connected to.
+bool wifiKeepAliveWanted() {
+  return keepWifiConnected && wifiOn && hasAnyWifiProfile();
+}
+
 void ensureSelectedWifiProfile() {
   if (hasSelectedWifiProfile() || !wifiProfileCount) return;
   selectedWifiSsid = wifiProfiles[0].ssid;
@@ -13908,6 +13968,7 @@ String savedWifiPassword(const String &ssid) {
 void loadSettings() {
   preferences.begin(PREFERENCES_NAMESPACE, true);
   wifiOn = preferences.getBool("wifi", true);
+  keepWifiConnected = preferences.getBool("wifiKeep", false);
   bluetoothOn = preferences.getBool("ble", true);
   bleBonded = preferences.getBool("bleBonded", false);
   atvvRememberedInteractionModel =
@@ -14114,6 +14175,7 @@ void saveHomebridgeCredentials(const String &address, const String &username,
 void saveSettings() {
   preferences.begin(PREFERENCES_NAMESPACE, false);
   preferences.putBool("wifi", wifiOn);
+  preferences.putBool("wifiKeep", keepWifiConnected);
   preferences.putBool("ble", bluetoothOn);
   preferences.putBool("bleBonded", (bool)bleBonded);
   preferences.putUChar("atvvModel", atvvRememberedInteractionModel);
@@ -14224,6 +14286,8 @@ bool espNowDockRadioRequired() {
 
 void scheduleNetworkShutdown(uint32_t delayMs = NETWORK_IDLE_SHUTDOWN_MS) {
   if (espNowDockRadioRequired()) return;
+  // The setup access point is still closed; the station returns after it.
+  if (wifiKeepAliveWanted() && !setupApActive) return;
   bool wifiUiActive = pages[currentPage].kind == PAGE_REMOTE_SETTINGS &&
     (settingsView == SETTINGS_WIFI || settingsView == SETTINGS_WIFI_PASSWORD ||
      settingsView == SETTINGS_WIFI_QR);
@@ -14398,6 +14462,8 @@ void serviceNetworkPower(unsigned long now) {
   // Checked here as well as in scheduleNetworkShutdown(), because a shutdown
   // may already have been queued before the dock was paired.
   if (espNowDockRadioRequired()) return;
+  // The setup access point is still closed; the station returns after it.
+  if (wifiKeepAliveWanted() && !setupApActive) return;
   bool wifiUiActive = pages[currentPage].kind == PAGE_REMOTE_SETTINGS &&
     (settingsView == SETTINGS_WIFI || settingsView == SETTINGS_WIFI_PASSWORD ||
      settingsView == SETTINGS_WIFI_QR);
@@ -15955,6 +16021,13 @@ bool bluetoothActivitySessionRequired() {
   return false;
 }
 
+// A radio link has to survive the screen being off, so the remote idles with
+// automatic light sleep (enterBleConnectedIdle()) rather than entering light
+// or deep sleep, which both power the radios down.
+bool connectedIdleRequired() {
+  return bluetoothActivitySessionRequired() || wifiKeepAliveWanted();
+}
+
 // True while the remote is actively advertising for a new pairing.
 //
 // bluetoothActivitySessionRequired() covers a *established* BLE activity and
@@ -17179,6 +17252,8 @@ void applySettingsJson(JsonVariantConst settings) {
   const char *configuredName = settings["remoteName"].as<const char *>();
   if (configuredName && configuredName[0]) remoteName = configuredName;
   wifiOn = settings["wifiEnabled"] | wifiOn;
+  keepWifiConnected = settings["keepWifiConnected"] | keepWifiConnected;
+  if (!wifiOn) keepWifiConnected = false;
   bluetoothOn = settings["bluetoothEnabled"] | bluetoothOn;
   clockEnabled = settings["clockEnabled"] | clockEnabled;
   clockUseInternetTime = settings["clockUseInternetTime"] | clockUseInternetTime;
@@ -18079,6 +18154,9 @@ void applyCommandFeedbackStyle(bool active) {
   if (clockLabel && lv_obj_is_valid(clockLabel)) {
     lv_obj_set_style_text_color(clockLabel, active ? red : lv_color_white(), 0);
   }
+  if (statusWifiIcon && lv_obj_is_valid(statusWifiIcon)) {
+    lv_obj_set_style_text_color(statusWifiIcon, active ? red : lv_color_white(), 0);
+  }
   if (statusBattery && lv_obj_is_valid(statusBattery) && !espNowCommandFeedbackActive) {
     lv_obj_set_style_border_color(statusBattery, active ? red : idle, 0);
   }
@@ -18216,6 +18294,9 @@ void applyButtonTestFeedbackStyle(bool active) {
   }
   if (clockLabel && lv_obj_is_valid(clockLabel)) {
     lv_obj_set_style_text_color(clockLabel, active ? green : lv_color_white(), 0);
+  }
+  if (statusWifiIcon && lv_obj_is_valid(statusWifiIcon)) {
+    lv_obj_set_style_text_color(statusWifiIcon, active ? green : lv_color_white(), 0);
   }
   if (statusBattery && lv_obj_is_valid(statusBattery)) {
     lv_obj_set_style_border_color(statusBattery, active ? green : idle, 0);
@@ -20090,6 +20171,7 @@ void loadRuntimeModel(JsonDocument &doc) {
   // indexes from being rendered after a WebConfig sync removes or reorders data.
   activeActivity = -1;
   activeDevice = -1;
+  activeDeviceButton = -1;
   pendingDeviceOpen = -1;
   deviceReturnPage = 1;
   if (currentPage > 1) currentPage = 1;
@@ -20392,7 +20474,8 @@ void loadRuntimeModel(JsonDocument &doc) {
       const char *itemType = item["type"] | "button";
       tile.kind = strcmp(itemType, "activity") == 0 ? Tile::ACTIVITY :
         (strcmp(itemType, "macro") == 0 ? Tile::MACRO :
-         (strcmp(itemType, "widget") == 0 ? Tile::WIDGET : Tile::COMMAND));
+         (strcmp(itemType, "widget") == 0 ? Tile::WIDGET :
+          (strcmp(itemType, "device") == 0 ? Tile::DEVICE : Tile::COMMAND)));
       tile.widgetKind = WIDGET_MEDIA;
       tile.widgetCustom = WIDGET_NO_CUSTOM;
       tile.widgetSlim = false;
@@ -20413,7 +20496,8 @@ void loadRuntimeModel(JsonDocument &doc) {
       if (!label[0]) label = item["label"] |
         (tile.kind == Tile::ACTIVITY ? "Activity" :
          (tile.kind == Tile::MACRO ? "Macro" :
-          (tile.kind == Tile::WIDGET ? "Widget" : "Button")));
+          (tile.kind == Tile::WIDGET ? "Widget" :
+           (tile.kind == Tile::DEVICE ? "Device" : "Button"))));
       copyDisplayTextAscii(label, tile.label, sizeof(tile.label));
       if (tile.kind == Tile::WIDGET) {
         if (widgetShowsElement(tile.widgetKind, tile.widgetCustom, WIDGET_WEATHER)) {
@@ -20448,6 +20532,12 @@ void loadRuntimeModel(JsonDocument &doc) {
         continue;
       }
       Device *device = findRuntimeDevice(item["deviceId"] | "");
+      if (tile.kind == Tile::DEVICE) {
+        tile.deviceIndex = device ? (uint8_t)(device - devices) : 0xFF;
+        tile.commandIndex = 0xFF;
+        if (device) activity.deviceMask |= (uint16_t)(1U << tile.deviceIndex);
+        continue;
+      }
       DeviceCommand *command = findRuntimeCommand(device, item["commandId"] | "");
       if (device && command) {
         tile.deviceIndex = (uint8_t)(device - devices);
@@ -20790,6 +20880,7 @@ bool persistSettingsToRuntimeConfig() {
     row["powerRange"] = range < POWER_RANGE_COUNT ? POWER_RANGE_KEYS[range] : "inherit";
   }
   settings["wifiEnabled"] = wifiOn;
+  settings["keepWifiConnected"] = keepWifiConnected;
   settings["bluetoothEnabled"] = bluetoothOn;
   settings["clockEnabled"] = clockEnabled;
   settings["clockUseInternetTime"] = clockUseInternetTime;
@@ -29984,7 +30075,8 @@ bool recoverWifiRadio(wifi_mode_t targetMode, const char *reason) {
     if (WiFi.mode(targetMode)) {
       delay(120);
       if (WiFi.getMode() == targetMode) {
-        WiFi.setSleep(false);
+        // Wi-Fi and Bluetooth sharing the radio need modem sleep on.
+        WiFi.setSleep(keepWifiConnected && bleReady);
         Serial.printf("Wi-Fi: radio recovered for %s on attempt %u\n",
                       reason ? reason : "operation", (unsigned)attempt);
         return true;
@@ -30004,7 +30096,7 @@ void startNetworkStack() {
 
   networkShutdownAtMs = 0;
   WiFi.persistent(false);
-  WiFi.setSleep(false);
+  WiFi.setSleep(keepWifiConnected && bleReady);
   WiFi.setAutoReconnect(true);
 
   wifi_mode_t actualMode = WiFi.getMode();
@@ -30121,6 +30213,112 @@ void stopNetworkStack() {
   networkStackActive = false;
   stopEspNow();
   Serial.println("Wi-Fi: off");
+}
+
+/*
+  Settings > Wi-Fi "Stay connected".
+
+  Nothing shuts the station down for being idle while this is on (see
+  scheduleNetworkShutdown()), and this brings it back whenever it is gone: at
+  boot, after a drop, after the setup access point closes, and after Bluetooth
+  needed Wi-Fi's memory to start (makeInternalRamForBle()).
+
+  A short drop is left to the driver's own auto-reconnect. If that has not
+  worked in 20 s the network is probably out of reach, so the radio goes off
+  between attempts, from 15 s up to 2 minutes apart - a permanent scan would
+  flatten the battery and keep the channel moving under ESP-NOW.
+*/
+static const uint32_t KEEP_WIFI_ATTEMPT_MS = 20000UL;
+static const uint32_t KEEP_WIFI_RETRY_MIN_MS = 15000UL;
+static const uint32_t KEEP_WIFI_RETRY_MAX_MS = 120000UL;
+// Wi-Fi takes about 40 KB of internal RAM. Starting it beside Bluetooth with
+// less than this free would leave too little for either to work.
+static const size_t KEEP_WIFI_MIN_INTERNAL_HEAP = 52UL * 1024UL;
+bool keepWifiAttempting = false;
+unsigned long keepWifiAttemptStartedMs = 0;
+unsigned long keepWifiNextAttemptMs = 0;   // 0 = now
+uint32_t keepWifiRetryMs = KEEP_WIFI_RETRY_MIN_MS;
+
+void resetKeepWifiRetry() {
+  keepWifiAttempting = false;
+  keepWifiNextAttemptMs = 0;
+  keepWifiRetryMs = KEEP_WIFI_RETRY_MIN_MS;
+}
+
+void delayKeepWifiRetry(unsigned long now) {
+  keepWifiAttempting = false;
+  keepWifiNextAttemptMs = now + keepWifiRetryMs;
+  if (!keepWifiNextAttemptMs) keepWifiNextAttemptMs = 1;
+  keepWifiRetryMs = min(keepWifiRetryMs * 2, KEEP_WIFI_RETRY_MAX_MS);
+}
+
+void serviceKeepWifiConnected(unsigned long now) {
+  if (!wifiKeepAliveWanted()) {
+    resetKeepWifiRetry();
+    return;
+  }
+  bool wifiUiActive = pages[currentPage].kind == PAGE_REMOTE_SETTINGS &&
+    (settingsView == SETTINGS_WIFI || settingsView == SETTINGS_WIFI_PASSWORD ||
+     settingsView == SETTINGS_WIFI_QR);
+
+  if (WiFi.status() == WL_CONNECTED) {
+    resetKeepWifiRetry();
+    // Modem sleep keeps the association while the radio naps between beacons.
+    // WebConfig, transfers and ESP-NOW choose their own setting.
+    static unsigned long nextPowerSaveMs = 0;
+    if ((int32_t)(now - nextPowerSaveMs) >= 0 && !espNowRadioActive &&
+        !chunkUploadRadioBoosted && !webConfigQrPageActive()) {
+      nextPowerSaveMs = now + 1000UL;
+      wifi_ps_type_t mode = WIFI_PS_NONE;
+      if (esp_wifi_get_ps(&mode) == ESP_OK && mode != WIFI_PS_MIN_MODEM) {
+        esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+      }
+    }
+    return;
+  }
+
+  // Something else is using the radio, or is already connecting it.
+  if (wifiUiActive || setupApActive || wifiScanPending || wifiConnectPending ||
+      ntpSyncPending || weatherOwnsRadio || espNowRadioActive || bleStartDeferred ||
+      webConfigTransferBusy() || dockOtaBusy() || usbSdTransferActive()) {
+    keepWifiAttempting = false;
+    return;
+  }
+
+  if (networkStackActive) {
+    if (!keepWifiAttempting) {
+      keepWifiAttempting = true;
+      keepWifiAttemptStartedMs = now;
+    } else if ((uint32_t)(now - keepWifiAttemptStartedMs) >= KEEP_WIFI_ATTEMPT_MS) {
+      Serial.printf("Wi-Fi: stay connected - '%s' not reachable, next try in %lu s\n",
+                    selectedWifiSsid.c_str(), (unsigned long)(keepWifiRetryMs / 1000UL));
+      stopNetworkStack();
+      delayKeepWifiRetry(now);
+    }
+    return;
+  }
+
+  if (keepWifiNextAttemptMs && (int32_t)(now - keepWifiNextAttemptMs) < 0) return;
+  // Starting the radio blocks for about 300 ms: never under a finger.
+  if (touchWasDown || lvTouchDown) return;
+  if (bleReady) {
+    size_t internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (internalFree < KEEP_WIFI_MIN_INTERNAL_HEAP) {
+      Serial.printf("Wi-Fi: stay connected - waiting, internal heap %u with Bluetooth on\n",
+                    (unsigned)internalFree);
+      delayKeepWifiRetry(now);
+      return;
+    }
+  }
+  ensureSelectedWifiProfile();
+  Serial.printf("Wi-Fi: stay connected - connecting to %s\n", selectedWifiSsid.c_str());
+  startNetworkStack();
+  if (!networkStackActive) {
+    delayKeepWifiRetry(now);
+    return;
+  }
+  keepWifiAttempting = true;
+  keepWifiAttemptStartedMs = millis();
 }
 
 // ---------------------------------------------------------------------------
@@ -34264,7 +34462,23 @@ void initialiseChargingState() {
   batteryReachedFullThisSession = chargerConnected && percent >= 99.95f;
 }
 
+void repositionStatusPill();
+void layoutTopBarTitle();
+bool statusWifiShown = false;
+
+// The extra pill width the Wi-Fi symbol needs. A 24-hour time leaves room for
+// it inside the clock's own 54 px; "11:45 PM" fills them.
+int statusPillExtraWidth() {
+  return statusWifiShown && !(clockEnabled && clock24Hour) ? 16 : 0;
+}
+
 void refreshStatusPill() {
+  bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  if (statusPill && wifiConnected != statusWifiShown) {
+    statusWifiShown = wifiConnected;
+    repositionStatusPill();
+    layoutTopBarTitle();
+  }
   static unsigned long lastClockRefreshMs = 0;
   static unsigned long lastBatteryRefreshMs = 0;
   static int16_t lastBatteryWidth = -1;
@@ -34411,8 +34625,6 @@ void animateTopBarTitleChange(const char *title) {
   lv_anim_start(&fadeOut);
 }
 
-void repositionStatusPill();
-
 // Builds the status pill once; every later call is a no-op; only
 // refreshStatusPill() ever touches its labels after that, so it never
 // flickers or resets its dock-link colour between pages.
@@ -34435,6 +34647,7 @@ void ensureStatusPill() {
   clockLabel = makeLabel(pill, "--:--", 4, 8, &lv_font_montserrat_12, textPrimary());
   lv_obj_set_width(clockLabel, 54);
   lv_obj_set_style_text_align(clockLabel, LV_TEXT_ALIGN_RIGHT, 0);
+  statusWifiIcon = makeLabel(pill, LV_SYMBOL_WIFI, 5, 8, &lv_font_montserrat_12, textPrimary());
 
   lv_obj_t *battery = lv_obj_create(pill);
   statusBattery = battery;
@@ -34475,12 +34688,33 @@ void ensureStatusPill() {
 // applies the change the moment the setting's own page re-renders itself.
 void repositionStatusPill() {
   if (!statusPill) return;
-  lv_obj_set_pos(statusPill, clockEnabled ? 138 : 196, 5);
-  lv_obj_set_size(statusPill, clockEnabled ? 96 : 38, 31);
+  // The right edge stays put; the Wi-Fi symbol grows the pill to the left.
+  const int extra = statusPillExtraWidth();
+  lv_obj_set_pos(statusPill, (clockEnabled ? 138 : 196) - extra, 5);
+  lv_obj_set_size(statusPill, (clockEnabled ? 96 : 38) + extra, 31);
+  if (statusWifiIcon) {
+    if (statusWifiShown) lv_obj_clear_flag(statusWifiIcon, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(statusWifiIcon, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (clockLabel) lv_obj_set_x(clockLabel, 4 + extra);
   if (clockLabel) lv_obj_add_flag(clockLabel, LV_OBJ_FLAG_HIDDEN);
   if (clockEnabled && clockLabel) lv_obj_clear_flag(clockLabel, LV_OBJ_FLAG_HIDDEN);
-  if (statusBattery) lv_obj_set_pos(statusBattery, clockEnabled ? 61 : 7, 9);
-  if (statusBatteryTerminal) lv_obj_set_pos(statusBatteryTerminal, clockEnabled ? 79 : 25, 12);
+  if (statusBattery) lv_obj_set_pos(statusBattery, (clockEnabled ? 61 : 7) + extra, 9);
+  if (statusBatteryTerminal) lv_obj_set_pos(statusBatteryTerminal, (clockEnabled ? 79 : 25) + extra, 12);
+  // The percentage the brightness panel shows in the battery's place.
+  if (brightnessBatteryLabel) lv_obj_set_x(brightnessBatteryLabel, (clockEnabled ? 59 : 4) + extra);
+  if (brightnessBatteryUnderline) {
+    lv_obj_set_x(brightnessBatteryUnderline, (clockEnabled ? 59 : 4) + 6 + extra);
+  }
+}
+
+// The title and its hint end where the pill begins, which moves with the
+// Wi-Fi symbol.
+void layoutTopBarTitle() {
+  if (!topBarTitleLabel) return;
+  const int extra = statusPillExtraWidth();
+  lv_obj_set_width(topBarTitleLabel, (clockEnabled ? 126 : 182) - extra);
+  if (topBarDownHint) lv_obj_set_x(topBarDownHint, 119 - (clockEnabled ? extra : 0));
 }
 
 /*
@@ -34491,8 +34725,7 @@ void repositionStatusPill() {
 */
 void setTopBarTitle(const char *title, bool allowDevices) {
   int titleX = 8;
-  int titleWidth = clockEnabled ? 126 : 182;
-  // A long title (e.g. "Backup / Restore") at 20pt doesn't fit titleWidth and
+  // A long title (e.g. "Backup / Restore") at 20pt doesn't fit the title's width and
   // was getting cut down to almost nothing by LV_LABEL_LONG_DOT; drop to 16pt
   // for anything past ~10 characters so it still fits and truncates gracefully.
   bool longTitle = strlen(title) > 10;
@@ -34509,7 +34742,7 @@ void setTopBarTitle(const char *title, bool allowDevices) {
     lv_obj_set_style_text_opa(topBarDownHint, LV_OPA_60, 0);
   }
   lv_obj_set_pos(topBarTitleLabel, titleX, 9);
-  lv_obj_set_width(topBarTitleLabel, titleWidth);
+  layoutTopBarTitle();
   lv_obj_set_style_text_font(topBarTitleLabel,
     (allowDevices || longTitle) ? &lv_font_montserrat_16 : &lv_font_montserrat_20, 0);
   topBarAllowDevices = allowDevices;
@@ -34576,7 +34809,15 @@ void switchEvent(lv_event_t *e) {
     lastWakeMs = millis();
     return;
   } else if (target == &wifiOn) {
-    if (!wifiOn) stopNetworkStack();
+    if (!wifiOn) {
+      // Off means off: a clock or weather fetch switches wifiOn back on for
+      // itself, which must not turn into a permanent connection.
+      keepWifiConnected = false;
+      stopNetworkStack();
+    }
+  } else if (target == &keepWifiConnected) {
+    if (keepWifiConnected) networkShutdownAtMs = 0;
+    else scheduleNetworkShutdown();   // Waits for the Wi-Fi page to be left.
   } else if (target == &bluetoothOn) {
     applyBluetoothState();
   } else if (target == &clockEnabled) {
@@ -35643,20 +35884,23 @@ void renderWifiPageOmote() {
   makeLabel(statusCard, status, 14, 10, &lv_font_montserrat_12,
             WiFi.status() == WL_CONNECTED ? lvRgb(0x21, 0x96, 0xF3) : textPrimary());
 
+  lv_obj_t *keepCard = makeOmoteCard(content, 88, 48);
+  makeOmoteRow(keepCard, "Stay connected", "Uses more battery", 0, 48, &keepWifiConnected);
+
   lv_obj_t *scan = makeOmoteButton(content, wifiScanPending ? "Scanning..." : "Scan networks",
-                                   8, 88, 224, 36, lvRgb(0x21, 0x96, 0xF3));
+                                   8, 144, 224, 36, lvRgb(0x21, 0x96, 0xF3));
   lv_obj_add_event_cb(scan, beginWifiScan, LV_EVENT_CLICKED, nullptr);
   if (wifiScanPending) lv_obj_add_state(scan, LV_STATE_DISABLED);
 
   int visible = max(0, min(wifiScanCount, 10));
   if (wifiScanCount == 0) {
-    makeLabel(content, "No Wi-Fi networks found", 12, 138, &lv_font_montserrat_12, textPrimary());
+    makeLabel(content, "No Wi-Fi networks found", 12, 194, &lv_font_montserrat_12, textPrimary());
   }
   for (int i = 0; i < visible; i++) {
     String label = wifiScanResults[i].ssid;
     if (findWifiProfile(label) >= 0) label += "  Saved";
     else if (wifiScanResults[i].encryption != WIFI_AUTH_OPEN) label += "  " LV_SYMBOL_EYE_CLOSE;
-    lv_obj_t *network = makeOmoteButton(content, label.c_str(), 8, 132 + i * 40, 224, 36);
+    lv_obj_t *network = makeOmoteButton(content, label.c_str(), 8, 188 + i * 40, 224, 36);
     lv_obj_add_event_cb(network, chooseWifiNetwork, LV_EVENT_CLICKED, (void *)(intptr_t)i);
   }
 }
@@ -39267,6 +39511,76 @@ void makeNestedActivitySlider(const Tile &tile, uint8_t targetActivityIndex,
   lv_obj_clear_flag(chevrons, LV_OBJ_FLAG_CLICKABLE);
 }
 
+/*
+  Device buttons on the activity page. Their look follows activeDeviceButton
+  and is changed in place, so a tap neither rebuilds the page nor loses its
+  scroll position.
+*/
+struct DeviceButtonTile {
+  lv_obj_t *tile;
+  lv_obj_t *dot;
+  uint8_t deviceIndex;
+};
+DeviceButtonTile deviceButtonTiles[MAX_ACTIVITY_TILES];
+uint8_t deviceButtonTileCount = 0;
+
+void applyDeviceButtonTileState(const DeviceButtonTile &button) {
+  if (!button.tile || !lv_obj_is_valid(button.tile)) return;
+  bool active = (int)button.deviceIndex == activeDeviceButton;
+  if (active) lv_obj_add_state(button.tile, LV_STATE_CHECKED);
+  else lv_obj_clear_state(button.tile, LV_STATE_CHECKED);
+  lv_obj_set_style_bg_opa(button.dot, active ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_opa(button.dot, active ? LV_OPA_COVER : LV_OPA_60, 0);
+}
+
+// The dot marks the tile as a toggle even while inactive; active, the whole
+// tile turns blue whatever the theme or the boundary-box setting.
+void makeDeviceButtonToggle(lv_obj_t *tile, uint8_t deviceIndex) {
+  if (deviceButtonTileCount >= MAX_ACTIVITY_TILES) return;
+  const lv_style_selector_t activeStates[] = {
+    LV_STATE_CHECKED, LV_STATE_CHECKED | LV_STATE_PRESSED
+  };
+  for (lv_style_selector_t state : activeStates) {
+    lv_obj_set_style_bg_color(tile, lvRgb(10, 132, 255), state);
+    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, state);
+    lv_obj_set_style_border_color(tile, lv_color_white(), state);
+    lv_obj_set_style_border_opa(tile, LV_OPA_80, state);
+    lv_obj_set_style_border_width(tile, 1, state);
+  }
+
+  lv_obj_t *dot = lv_obj_create(tile);
+  lv_obj_remove_style_all(dot);
+  lv_obj_add_flag(dot, LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_set_size(dot, 6, 6);
+  // Into the tile's 8px padding, clear of the label.
+  lv_obj_align(dot, LV_ALIGN_TOP_RIGHT, 5, -5);
+  lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(dot, lv_color_white(), 0);
+  lv_obj_set_style_border_color(dot, lv_color_white(), 0);
+  lv_obj_set_style_border_width(dot, 1, 0);
+  lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
+
+  DeviceButtonTile &button = deviceButtonTiles[deviceButtonTileCount++];
+  button = {tile, dot, deviceIndex};
+  applyDeviceButtonTileState(button);
+}
+
+void toggleDeviceButton(uint8_t deviceIndex) {
+  if (deviceIndex >= DEVICE_COUNT) return;
+  // A physical button held across the switch is released under the new
+  // owner's binding, which would leave the old command repeating.
+  endHeldIrCommand();
+  activeDeviceButton = activeDeviceButton == (int)deviceIndex ? -1 : (int)deviceIndex;
+  Serial.printf("Physical buttons: %s\n",
+                activeDeviceButton >= 0 ? devices[activeDeviceButton].name : "activity");
+  for (uint8_t i = 0; i < deviceButtonTileCount; i++) {
+    applyDeviceButtonTileState(deviceButtonTiles[i]);
+  }
+  pageSnapshotsMarkStale();
+  lastWakeMs = millis();
+}
+
 void tileEvent(lv_event_t *e) {
   UiCommandBinding *binding = static_cast<UiCommandBinding *>(lv_event_get_user_data(e));
   lv_event_code_t code = lv_event_get_code(e);
@@ -39279,6 +39593,10 @@ void tileEvent(lv_event_t *e) {
     return;
   }
   if (code == LV_EVENT_SHORT_CLICKED) {
+    if (binding && binding->deviceButton != NO_DEVICE_BUTTON) {
+      toggleDeviceButton(binding->deviceButton);
+      return;
+    }
     if (binding && binding->macro) {
       activateMacro((uint8_t)(binding->macro - macros));
       return;
@@ -39328,7 +39646,8 @@ void refreshLiveTiles() {
 }
 
 void makeTile(uint8_t slot, const char *label, const char *iconPath, bool showText,
-              uint8_t boxMode, bool repeat, DeviceCommand *command, Macro *macro) {
+              uint8_t boxMode, bool repeat, DeviceCommand *command, Macro *macro,
+              uint8_t deviceButton = NO_DEVICE_BUTTON) {
   uint8_t col = slot % 3;
   uint8_t row = slot / 3;
   bool showsLiveState = command &&
@@ -39363,6 +39682,7 @@ void makeTile(uint8_t slot, const char *label, const char *iconPath, bool showTe
     binding = &uiCommandBindings[uiCommandBindingCount++];
     binding->command = command;
     binding->macro = macro;
+    binding->deviceButton = deviceButton;
     binding->repeat = repeat;
   }
   lv_obj_add_event_cb(tile, tileEvent, LV_EVENT_ALL, binding);
@@ -39386,6 +39706,8 @@ void makeTile(uint8_t slot, const char *label, const char *iconPath, bool showTe
     lv_obj_center(l);
     if (showsLiveState) lv_obj_align(l, LV_ALIGN_CENTER, 0, -7);
   }
+
+  if (deviceButton != NO_DEVICE_BUTTON) makeDeviceButtonToggle(tile, deviceButton);
 
   if (showsLiveState && liveTileBindingCount < MAX_LIVE_TILES) {
     lv_obj_t *value = lv_label_create(tile);
@@ -42654,6 +42976,7 @@ void renderActivityPage() {
   const char *name = (activeActivity >= 0) ? activities[activeActivity].name : "Activity";
   renderTopBar(name, true);
 
+  deviceButtonTileCount = 0;
   uint8_t count = 0;
   const Tile *tiles = currentActivityTiles(count);
   for (uint8_t i = 0; i < count && i < MAX_ACTIVITY_TILES; i++) {
@@ -42681,7 +43004,8 @@ void renderActivityPage() {
       command = &devices[tiles[i].deviceIndex].commands[tiles[i].commandIndex];
     }
     makeTile(tiles[i].slot, tiles[i].label, tiles[i].iconPath ? tiles[i].iconPath : "", tiles[i].showText,
-             tiles[i].boxMode, tiles[i].repeat, command, macro);
+             tiles[i].boxMode, tiles[i].repeat, command, macro,
+             tiles[i].kind == Tile::DEVICE ? tiles[i].deviceIndex : NO_DEVICE_BUTTON);
   }
   captureAutoHideLayout();   // before scrolling is measured, so it sees the collapsed page
   finaliseRemotePageScrolling();
@@ -43614,7 +43938,8 @@ void toggleBrightnessPanel() {
   char batteryText[8];
   snprintf(batteryText, sizeof(batteryText), batteryPercent >= 0.0f ? "%d%%" : "--%%",
            batteryPercent >= 0.0f ? (int)roundf(batteryPercent) : 0);
-  brightnessBatteryLabel = makeLabel(statusPill, batteryText, clockEnabled ? 59 : 4, 9,
+  brightnessBatteryLabel = makeLabel(statusPill, batteryText,
+                                     (clockEnabled ? 59 : 4) + statusPillExtraWidth(), 9,
                                      &lv_font_montserrat_10, textPrimary());
   lv_obj_set_width(brightnessBatteryLabel, 32);
   lv_obj_set_style_text_align(brightnessBatteryLabel, LV_TEXT_ALIGN_CENTER, 0);
@@ -43633,7 +43958,8 @@ void toggleBrightnessPanel() {
   brightnessBatteryUnderline = lv_obj_create(statusPill);
   lv_obj_remove_style_all(brightnessBatteryUnderline);
   lv_obj_set_size(brightnessBatteryUnderline, 20, 2);
-  lv_obj_set_pos(brightnessBatteryUnderline, (clockEnabled ? 59 : 4) + 6, 23);
+  lv_obj_set_pos(brightnessBatteryUnderline,
+                 (clockEnabled ? 59 : 4) + 6 + statusPillExtraWidth(), 23);
   lv_obj_set_style_radius(brightnessBatteryUnderline, 1, 0);
   lv_obj_set_style_bg_color(brightnessBatteryUnderline, lvRgb(48, 209, 88), 0);
   lv_obj_set_style_bg_opa(brightnessBatteryUnderline, LV_OPA_COVER, 0);
@@ -43729,6 +44055,7 @@ void activateActivity(uint8_t index) {
   Serial.printf("Activate activity: %s\n", activities[index].name);
   activeActivity = index;
   activeDevice = -1;
+  activeDeviceButton = -1;
   buttonDiagnosticActive = false;
   rebuildPages();
   currentPage = 2;
@@ -43856,6 +44183,10 @@ void saveDeepSleepRuntimeState() {
     strlcpy(deepSleepRuntimeState.deviceId, devices[activeDevice].id,
             sizeof(deepSleepRuntimeState.deviceId));
   }
+  if (activeDeviceButton >= 0 && activeDeviceButton < DEVICE_COUNT) {
+    strlcpy(deepSleepRuntimeState.deviceButtonId, devices[activeDeviceButton].id,
+            sizeof(deepSleepRuntimeState.deviceButtonId));
+  }
   deepSleepRuntimeState.powerMemoryCount =
     min(powerMemoryCount, (uint8_t)MAX_RUNTIME_DEVICES);
   memcpy(deepSleepRuntimeState.powerMemory, powerMemory,
@@ -43875,6 +44206,7 @@ void restoreDeepSleepRuntimeState(esp_sleep_wakeup_cause_t wakeCause) {
          powerMemoryCount * sizeof(PowerMemoryEntry));
   activeActivity = -1;
   activeDevice = -1;
+  activeDeviceButton = -1;
   for (uint8_t i = 0; i < ACTIVITY_COUNT; i++) {
     if (strcmp(activities[i].id, deepSleepRuntimeState.activityId) == 0) {
       activeActivity = i;
@@ -43887,8 +44219,12 @@ void restoreDeepSleepRuntimeState(esp_sleep_wakeup_cause_t wakeCause) {
       break;
     }
   }
-  Serial.printf("Deep sleep state: activity=%d device=%d power=%u\n",
-                activeActivity, activeDevice, powerMemoryCount);
+  if (activeActivity >= 0) {
+    Device *buttonDevice = findRuntimeDevice(deepSleepRuntimeState.deviceButtonId);
+    if (buttonDevice) activeDeviceButton = (int)(buttonDevice - devices);
+  }
+  Serial.printf("Deep sleep state: activity=%d device=%d deviceButton=%d power=%u\n",
+                activeActivity, activeDevice, activeDeviceButton, powerMemoryCount);
 }
 
 bool enterDeepPowerSleep(bool allowQrPage) {
@@ -43896,17 +44232,18 @@ bool enterDeepPowerSleep(bool allowQrPage) {
       (webConfigQrPageActive() && !allowQrPage) ||
       webConfigTransferBusy() || dockOtaBusy() ||
       usbSdTransferActive() || usbStudioLinkActive() || ntpSyncPending ||
-      bluetoothActivitySessionRequired() || bluetoothPairingWindowOpen() ||
+      connectedIdleRequired() || bluetoothPairingWindowOpen() ||
       bluetoothSettingsPageActive()) {
     Serial.printf(
-      "Deep sleep deferred: accelerometer=%s raise=%s qr=%s transfer=%s usb=%s ntp=%s ble=%s pairing=%s\n",
+      "Deep sleep deferred: accelerometer=%s raise=%s qr=%s transfer=%s usb=%s ntp=%s ble=%s pairing=%s keepWifi=%s\n",
       lis3dhReady ? "ready" : "missing", raiseToWake ? "on" : "off",
       webConfigQrPageActive() ? "active" : "off",
       webConfigTransferBusy() ? "active" : "off",
       usbSdTransferActive() ? "active" : "off",
       ntpSyncPending ? "active" : "off",
       bluetoothActivitySessionRequired() ? "required" : "off",
-      bluetoothPairingWindowOpen() ? "open" : "off");
+      bluetoothPairingWindowOpen() ? "open" : "off",
+      wifiKeepAliveWanted() ? "on" : "off");
     return false;
   }
 
@@ -44050,7 +44387,7 @@ bool configureApplicationPowerMode(bool connectedIdle) {
 
 void enterBleConnectedIdle() {
   if (bleConnectedIdleActive || !displaySleeping ||
-      !bluetoothActivitySessionRequired() || webConfigQrPageActive() ||
+      !connectedIdleRequired() || webConfigQrPageActive() ||
       webConfigTransferBusy() || dockOtaBusy() ||
       usbSdTransferActive() || usbStudioLinkActive() || ntpSyncPending ||
       wifiConnectPending) return;
@@ -44058,7 +44395,10 @@ void enterBleConnectedIdle() {
   // ESP-IDF's Bluetooth controller owns a power-management lock while radio
   // work is due. Between connection events, tickless idle may stop the CPU
   // without dropping HID or preventing an IR/button/motion wake.
-  if (networkStackActive || WiFi.getMode() != WIFI_OFF) stopNetworkStack();
+  // "Stay connected" keeps the station up too: in modem sleep the Wi-Fi
+  // driver holds the same kind of lock around each beacon.
+  if (!(wifiKeepAliveWanted() && !setupApActive) &&
+      (networkStackActive || WiFi.getMode() != WIFI_OFF)) stopNetworkStack();
   lcdBacklight(false);
   digitalWrite(PIN_SD_CS, HIGH);
 
@@ -44087,7 +44427,7 @@ void enterBleConnectedIdle() {
     uart_set_wakeup_threshold(UART_NUM_0, 3);
     bleIdleUartWake = esp_sleep_enable_uart_wakeup(UART_NUM_0) == ESP_OK;
   }
-  Serial.printf("BLE connected idle: HID retained, PM=%s, motion=%s angle=%u deg keypad=%s USB=on\n",
+  Serial.printf("Connected idle: links retained, PM=%s, motion=%s angle=%u deg keypad=%s USB=on\n",
                 powerManagementReady ? "auto light sleep" : "80MHz/modem",
                 bleIdleAccelerometerWake ? "on" : "off",
                 motionWakeAngleDegrees(),
@@ -44186,7 +44526,7 @@ void enterLowPowerWait() {
   if (!displaySleeping || chargeWakePending || webConfigQrPageActive() || webConfigTransferBusy() ||
       dockOtaBusy() ||
       usbSdTransferActive() || usbStudioLinkActive() || ntpSyncPending || wifiConnectPending ||
-      bluetoothActivitySessionRequired()) return;
+      connectedIdleRequired()) return;
   // The display may sleep during pairing - that costs nothing - but the radio
   // may not, and this path suspends it below.
   if (bluetoothPairingWindowOpen() || bluetoothSettingsPageActive()) {
@@ -44378,7 +44718,7 @@ void enterDisplaySleep() {
     (uint32_t)deepSleepMinutes * 60UL * 1000UL;
   if (!webConfigQrPageActive() && !ntpSyncPending && !dockOtaBusy() &&
       !webConfigTransferBusy() && !usbSdTransferActive() && !usbStudioLinkActive()) {
-    if (bluetoothActivitySessionRequired()) enterBleConnectedIdle();
+    if (connectedIdleRequired()) enterBleConnectedIdle();
     else enterLowPowerWait();
   }
 }
@@ -45066,6 +45406,7 @@ void loop() {
   }
   LOOP_TIMED("serviceInternetTime", serviceInternetTime(now));
   LOOP_TIMED("serviceNetworkPower", serviceNetworkPower(now));
+  LOOP_TIMED("serviceKeepWifiConnected", serviceKeepWifiConnected(now));
   LOOP_TIMED("serviceBatteryHistory", serviceBatteryHistory(now));
   LOOP_TIMED("serviceBatteryLog", serviceBatteryLog(now));
   servicePowerHistory(now);
@@ -45232,7 +45573,7 @@ void loop() {
       !webConfigTransferBusy() && !dockOtaBusy() &&
       !usbSdTransferActive() && !usbStudioLinkActive() &&
       !ntpSyncPending && !wifiConnectPending &&
-      bluetoothActivitySessionRequired();
+      connectedIdleRequired();
     if (connectedActivityIdle) {
       enterBleConnectedIdle();
     }
@@ -45284,7 +45625,10 @@ void loop() {
     if (webConfigQrPageActive() && nextDeepSleepAttemptMs &&
         (int32_t)(now - nextDeepSleepAttemptMs) >= 0) {
       nextDeepSleepAttemptMs = now + 5000UL;
-      enterDeepPowerSleep(true);
+      // No deep sleep with "Stay connected" on, so end the forgotten WebConfig
+      // session instead; the remote then idles with Wi-Fi up.
+      if (wifiKeepAliveWanted()) openSettingsView(SETTINGS_HOME);
+      else enterDeepPowerSleep(true);
     }
 #if CONFIG_PM_PROFILING
     // Test builds: once a minute in BLE-connected idle, print how the time
