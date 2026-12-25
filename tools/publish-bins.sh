@@ -32,30 +32,30 @@ containsVersion() {               # containsVersion <bin> <version>
   [ -n "$found" ]
 }
 
-archive() {                       # archive <built> <source> <macro> <dir> <prefix>
-  local built="$1" src="$2" macro="$3" dir="$4" prefix="$5"
+archive() {                       # archive <built> <source> <macro> <dir> <prefix> [suffix]
+  local built="$1" src="$2" macro="$3" dir="$4" prefix="$5" suffix="${6:-}"
   [ -f "$built" ] || { echo "  no build at $built - skipped"; return 0; }
   local version; version="$(sourceVersion "$src" "$macro")"
   [ -n "$version" ] || { echo "  !! could not read $macro from $src"; return 1; }
   containsVersion "$built" "$version" \
     || { echo "  !! the build does not contain $version - stale build directory?"; return 1; }
 
-  local dest="$dir/${prefix}${version}.bin"
+  local dest="$dir/${prefix}${version}${suffix}.bin"
   if [ -e "$dest" ] && cmp -s "$built" "$dest"; then
-    echo "  $prefix$version already archived"
+    echo "  $prefix$version$suffix already archived"
     return 0
   fi
   if [ -e "$dest" ]; then
     # Same version, different bytes: the archived copy was taken before a later
     # rebuild of the same version and is not what is on the hardware. Keep the
     # old bytes rather than destroy them, but make the archive match reality.
-    local keep="$dir/${prefix}${version}.superseded-$(date +%H%M%S).bin"
+    local keep="$dir/${prefix}${version}${suffix}.superseded-$(date +%H%M%S).bin"
     mv "$dest" "$keep"
-    echo "  !! $prefix$version was already archived with DIFFERENT bytes"
+    echo "  !! $prefix$version$suffix was already archived with DIFFERENT bytes"
     echo "     previous copy kept as $(basename "$keep")"
   fi
   cp "$built" "$dest"
-  containsVersion "$dest" "$version" && echo "  archived $prefix$version" \
+  containsVersion "$dest" "$version" && echo "  archived $prefix$version$suffix" \
     || { echo "  !! $dest has no version marker after copying"; return 1; }
 }
 
@@ -80,6 +80,9 @@ echo "Archiving builds:"
 archive "$ROOT/src/remote/.pio/build/openremote_rev5/firmware.bin" \
         "$ROOT/src/remote/OpenRemote_1.0.ino" OPENREMOTE_VERSION_STRING \
         "$ROOT/releases/remote-bin" "OpenRemote_"
+archive "$ROOT/src/remote/.pio/build/openremote_rev5/firmware.factory.bin" \
+        "$ROOT/src/remote/OpenRemote_1.0.ino" OPENREMOTE_VERSION_STRING \
+        "$ROOT/releases/remote-bin" "OpenRemote_" "_factory"
 
 echo "Mirroring to the NAS:"
 mirror "$ROOT/releases/remote-bin" "$NAS/SOFTWARE/FIRMWARE/BIN"

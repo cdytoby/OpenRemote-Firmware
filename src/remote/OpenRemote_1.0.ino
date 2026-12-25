@@ -1,6 +1,13 @@
 /*
   OpenRemote firmware change log (newest first)
 
+  6.15 - 2026-12-25
+    - Updating over Wi-Fi refuses a complete image (..._factory.bin, for
+      setting up a blank board) and says which file to choose instead. It
+      was accepted before: it begins with the bootloader, itself a valid
+      ESP32 image, so the checks passed and the bootloader would have been
+      written where the firmware belongs.
+
   6.14 - 2026-12-25
     - Device buttons on activity pages (page item type "device", added in
       WebConfig 3.51). Tapping one hands every physical button to that device,
@@ -7754,7 +7761,7 @@
 // reads this marker out of the .bin, which is why a freshly built
 // OpenRemote_2.77.bin still displayed "Firmware 2.57". Deriving both from one
 // macro makes that drift impossible.
-#define OPENREMOTE_VERSION_STRING "6.14"
+#define OPENREMOTE_VERSION_STRING "6.15"
 static constexpr char OPENREMOTE_VERSION_TEXT[] = OPENREMOTE_VERSION_STRING;
 static constexpr char OPENREMOTE_FIRMWARE_MARKER[] =
   "OPENREMOTE_FIRMWARE_VERSION=" OPENREMOTE_VERSION_STRING;
@@ -21531,12 +21538,26 @@ void recoverWebConfigIfIncomplete() {
   }
 }
 
+// True for the start of an application image. A complete image, the
+// ..._factory.bin that sets up a blank board, starts with the bootloader
+// instead. That is a well-formed ESP32 image too, so only the ESP-IDF
+// application descriptor, always right after the first segment header, tells
+// them apart. Needs the first 36 bytes.
+bool isApplicationImage(const uint8_t *head) {
+  static const uint8_t descriptorMagic[4] = {0x32, 0x54, 0xCD, 0xAB};
+  return head[0] == 0xE9 && memcmp(head + 32, descriptorMagic, sizeof(descriptorMagic)) == 0;
+}
+
+static const char *NOT_APPLICATION_IMAGE_ERROR =
+  "Not an application image. Choose the plain OpenRemote .bin, not the one ending in factory.bin";
+
 bool uploadedFirmwareLooksValid(const String &path) {
   File file = SD.open(path, FILE_READ);
   if (!file) return false;
-  int magic = file.read();
+  uint8_t head[36];
+  bool ok = file.read(head, sizeof(head)) == (int)sizeof(head) && isApplicationImage(head);
   file.close();
-  return magic == 0xE9;
+  return ok;
 }
 
 bool usbWritableSdPath(const String &path) {
@@ -27284,7 +27305,7 @@ void handleChunkUploadFinish() {
     }
   } else if (ok && target == "firmware") {
     ok = received >= 65536UL && uploadedFirmwareLooksValid(path);
-    if (!ok) error = "Not a valid ESP32 firmware binary";
+    if (!ok) error = NOT_APPLICATION_IMAGE_ERROR;
   } else if (ok && target == "irdb") {
     // A SQLite database begins with a fixed seventeen byte string. Checking it
     // costs one read and stops a mis-picked file from replacing a working
@@ -27429,6 +27450,11 @@ void handleFirmwareUploadData() {
     firmwareUploadOk = requestAuthorized() && upload.filename.endsWith(".bin") && Update.begin();
     Serial.printf("Firmware upload: %s\n", upload.filename.c_str());
   } else if (upload.status == UPLOAD_FILE_WRITE && firmwareUploadOk) {
+    if (upload.totalSize == 0 && (upload.currentSize < 36 || !isApplicationImage(upload.buf))) {
+      Update.abort();
+      firmwareUploadOk = false;
+      return;
+    }
     firmwareUploadOk = Update.write(upload.buf, upload.currentSize) == upload.currentSize;
     serviceUiDuringLongHttpTransfer();
   } else if (upload.status == UPLOAD_FILE_END && firmwareUploadOk) {
@@ -27451,7 +27477,7 @@ void handleFirmwareStageUploadData() {
     firmwareStageOk = firmwareStageOk && (bool)firmwareStageFile;
     Serial.printf("Firmware stage: %s\n", upload.filename.c_str());
   } else if (upload.status == UPLOAD_FILE_WRITE && firmwareStageOk) {
-    if ((firmwareStageBytes == 0 && (upload.currentSize == 0 || upload.buf[0] != 0xE9)) ||
+    if ((firmwareStageBytes == 0 && (upload.currentSize < 36 || !isApplicationImage(upload.buf))) ||
         firmwareStageBytes + upload.currentSize > 3300000UL) {
       firmwareStageOk = false;
     } else {
@@ -27511,12 +27537,13 @@ void handleFirmwareInstall() {
     byte is 0xE9 and that the total is under a cap.
     An ESP32 image describes its own length: a 24-byte header, then
     segment_count records of (load_addr, length, data). Walking those is cheap
-    and catches truncation, the wrong chip, or a factory image being offered in
-    place of an app image - all of which otherwise cost a full erase-and-write
-    cycle before failing with a message that does not name the cause.
+    and catches truncation or the wrong chip; isApplicationImage() catches a
+    complete factory image offered in place of an app image. All of these
+    otherwise cost a full erase-and-write cycle before failing with a message
+    that does not name the cause.
   */
   {
-    uint8_t head[24];
+    uint8_t head[36];
     if (file.read(head, sizeof(head)) != sizeof(head) || !file.seek(0)) {
       file.close();
       sendJson(400, "{\"ok\":false,\"error\":\"Could not read the firmware header\"}");
@@ -27531,6 +27558,12 @@ void handleFirmwareInstall() {
       Serial.printf("Firmware install: rejected - magic=0x%02X chip=0x%04X segments=%u\n",
                     head[0], chipId, segments);
       sendJson(400, "{\"ok\":false,\"error\":\"Not an ESP32-S3 application image\"}");
+      return;
+    }
+    if (!isApplicationImage(head)) {
+      file.close();
+      Serial.println("Firmware install: rejected - not an application image");
+      sendJson(400, String("{\"ok\":false,\"error\":\"") + NOT_APPLICATION_IMAGE_ERROR + "\"}");
       return;
     }
     size_t walk = 24;

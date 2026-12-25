@@ -23,6 +23,7 @@ SLIN=$(ls releases/studio/*/OpenRemote-Studio-*-Linux.tar.gz | sed "s#.*/##" | g
 A_WIN="OpenRemote-Studio-$SWIN-Windows.zip"
 A_LIN="OpenRemote-Studio-$SLIN-Linux.tar.gz"
 A_REM="OpenRemote-Remote-Firmware-$RV.bin"
+A_FAC="OpenRemote-Remote-Firmware-$RV-factory.bin"
 A_WEB="OpenRemote-WebConfig-$WV.html"
 
 echo "remote $RV | webconfig $WV | studio win $SWIN linux $SLIN"
@@ -32,6 +33,7 @@ WEB="releases/webconfig/$WV/OpenRemote_WebConfig_$WV.html"
 
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
 cp "releases/remote-bin/OpenRemote_$RV.bin"            "$STAGE/$A_REM"
+cp "releases/remote-bin/OpenRemote_${RV}_factory.bin"  "$STAGE/$A_FAC"
 cp "$WEB"                                              "$STAGE/$A_WEB"
 # Made by build-windows.ps1 and build-linux.sh in src/studio.
 cp "releases/studio/$SLIN/$A_LIN"                      "$STAGE/$A_LIN"
@@ -75,7 +77,8 @@ Latest builds of every OpenRemote component. **You do not need to compile anythi
 |---|---|---|
 | \`$A_WIN\` | $SWIN | Desktop app - Windows 10/11 (unzip the whole folder, then run the .exe) |
 | \`$A_LIN\` | $SLIN | Desktop app - Linux x86_64 (extract the whole folder, then run OpenRemote Studio) |
-| \`$A_REM\` | $RV | Remote firmware, ESP32-S3 |
+| \`$A_REM\` | $RV | Remote firmware, ESP32-S3 - updates a remote that already works |
+| \`$A_FAC\` | $RV | The same firmware as a complete image - for *Setup New Remote* in Studio |
 | \`$A_WEB\` | $WV | Browser configurator, installed to the remote's SD card |
 
 ### Installing

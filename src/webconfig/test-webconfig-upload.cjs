@@ -12,7 +12,7 @@ assert(start >= 0);
 const source = html.slice(start, html.indexOf('\n  /*', start));
 function uploader(overrides) {
   const ctx = {Number, Error, Promise, encodeURIComponent, cancelledUploads: {},
-    UPLOAD_CHUNK_BYTES: 8, window: {setTimeout: fn => fn()}, ...overrides};
+    UPLOAD_CHUNK_BYTES: 8, UPLOAD_CHUNK_FALLBACK_BYTES: 8, window: {setTimeout: fn => fn()}, ...overrides};
   vm.createContext(ctx);
   vm.runInContext(source, ctx);
   return ctx.chunkedUploadOnce;

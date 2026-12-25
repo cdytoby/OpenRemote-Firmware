@@ -109,7 +109,9 @@ behaviour, physical button repeat, battery, and firmware updates.
 Both the remote's firmware and WebConfig itself update from here — no cable.
 
 **Firmware** — *Settings → Firmware → Install compiled firmware*. Choose a
-`.bin`; the remote checks it, installs it and restarts.
+`.bin`; the remote checks it, installs it and restarts. Use the plain
+`OpenRemote_<version>.bin`, not the one ending in `factory.bin`: that one is for
+setting up a blank board over USB.
 
 **WebConfig** — *Settings → WebConfig*. Choose a newer `.html` and it replaces
 itself. The upload is checksummed on arrival **and read back off the SD card

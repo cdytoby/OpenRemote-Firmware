@@ -5,7 +5,9 @@ Builds the remote's firmware on Windows from the command line. No IDE needed.
 .DESCRIPTION
 Results go to releases\remote\<version>\ :
 
-  OpenRemote_<version>.bin   the file to install on the remote
+  OpenRemote_<version>.bin           updates a remote that already works
+  OpenRemote_<version>_factory.bin   sets up a new one: also has the
+                                     bootloader and partition table
   build-info.txt             when, from which commit, size and SHA-256
   debug\                     .elf (decodes crash logs) and the full build log
 
@@ -136,15 +138,28 @@ if (-not $latin1.GetString($bytes).Contains("OPENREMOTE_FIRMWARE_VERSION=$versio
     throw "$built does not contain version $version"
 }
 
+# PlatformIO puts the bootloader and partition table in front of the same firmware.
+$builtFactory = Join-Path $output 'firmware.factory.bin'
+$factoryBytes = [IO.File]::ReadAllBytes($builtFactory)
+if ($factoryBytes.Length -ne $bytes.Length + 0x10000 -or
+    $factoryBytes[0] -ne 0xE9 -or $factoryBytes[0x8000] -ne 0xAA -or $factoryBytes[0x8001] -ne 0x50 -or
+    -not $latin1.GetString($factoryBytes, 0x10000, $bytes.Length).Equals($latin1.GetString($bytes), [StringComparison]::Ordinal)) {
+    throw "$builtFactory is not a complete image of this firmware"
+}
+
 # --- Put it in releases ------------------------------------------------------
 $release = Join-Path $root "releases\remote\$version"
 $debug   = Join-Path $release 'debug'
 $target  = Join-Path $release "OpenRemote_$version.bin"
+$factory = Join-Path $release "OpenRemote_${version}_factory.bin"
 New-Item -ItemType Directory -Force -Path $debug | Out-Null
 
 $hash = (Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash
 Copy-Item -LiteralPath $built -Destination $target -Force
 if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $hash) { throw "Copy to $target is damaged" }
+$factoryHash = (Get-FileHash -LiteralPath $builtFactory -Algorithm SHA256).Hash
+Copy-Item -LiteralPath $builtFactory -Destination $factory -Force
+if ((Get-FileHash -LiteralPath $factory -Algorithm SHA256).Hash -ne $factoryHash) { throw "Copy to $factory is damaged" }
 Copy-Item -LiteralPath (Join-Path $output 'firmware.elf') -Destination (Join-Path $debug "OpenRemote_$version.elf") -Force
 Move-Item -LiteralPath $log -Destination (Join-Path $debug 'build.log') -Force
 
@@ -159,9 +174,11 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     "Commit:   $commit"
     "Size:     $($bytes.Length) of $slotSize bytes"
     "SHA-256:  $hash"
+    "SHA-256 of the factory image:  $factoryHash"
 ) | Set-Content -LiteralPath (Join-Path $release 'build-info.txt') -Encoding ascii
 
 Write-Host ''
 Write-Host ('BUILD OK in {0:N0} s' -f $timer.Elapsed.TotalSeconds) -ForegroundColor Green
 Write-Host "Firmware: $target"
+Write-Host "For a new remote: $factory"
 exit 0
