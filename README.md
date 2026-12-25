@@ -59,12 +59,11 @@ an individual versioned file.
 
 | | Download |
 |---|---|
-| **macOS** — Intel and Apple Silicon | [**OpenRemote Studio for macOS**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-macOS.zip) |
 | **Windows** — 10 and 11 | [**OpenRemote Studio for Windows**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Windows.zip) |
 | **Linux** — x86_64 | [**OpenRemote Studio for Linux**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Linux.AppImage) |
 
 > On Windows, unzip the **whole folder** and run the `.exe` from inside it — the
-> app and runtime folders must stay beside it.
+> folders next to it must stay there.
 
 ### Firmware and configurator
 
@@ -303,7 +302,7 @@ infrared database. **WebConfig** does everything else, wirelessly. The
     src/remote/       ESP32-S3 remote firmware (PlatformIO)
     src/sensor-test/  hardware self-test firmware that Studio installs
     src/webconfig/    single-file HTML configurator
-    src/studio/       desktop app (Mac, Windows, Linux)
+    src/studio/       desktop app (Windows, Linux)
     src/sd-card/      template of the remote's SD card
     docs/             pictures and notes
     tools/            scripts that publish all components together

@@ -1,0 +1,6 @@
+# What Studio needs at run time. pyserial and certifi are used by Studio
+# itself as well as by esptool.
+esptool==4.8.1
+pyserial==3.5
+intelhex==2.3.0
+certifi==2026.11.20

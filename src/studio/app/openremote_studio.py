@@ -6,17 +6,16 @@ from pathlib import Path
 
 APP_VERSION="2.88"
 SERIAL_BAUD=460800
-# 2.68 adds Linux as a third supported platform. Until now every non-Windows
-# branch in this file assumed macOS outright - AppleScript dialogs, diskutil,
-# ~/Library paths, /dev/cu.* port globs. Those are now selected by platform
-# rather than by "not Windows", with Linux equivalents beside them. The macOS
-# and Windows paths are unchanged.
 IS_WINDOWS=os.name=="nt"
-IS_MAC=sys.platform=="darwin"
 IS_LINUX=sys.platform.startswith("linux")
+if not (IS_WINDOWS or IS_LINUX):
+    raise SystemExit("OpenRemote Studio runs on Windows and Linux only.")
+# PyInstaller points LD_LIBRARY_PATH at its own libraries. The system programs
+# Studio starts (browser, file chooser, findmnt) must not load those.
+if IS_LINUX and getattr(sys,"frozen",False):
+    if "LD_LIBRARY_PATH_ORIG" in os.environ: os.environ["LD_LIBRARY_PATH"]=os.environ["LD_LIBRARY_PATH_ORIG"]
+    else: os.environ.pop("LD_LIBRARY_PATH",None)
 APP_DIR=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent))
-VENDOR_DIR=APP_DIR/"vendor"
-if VENDOR_DIR.exists(): sys.path.insert(0,str(VENDOR_DIR))
 FACTORY_DIR=APP_DIR/"factory"
 FACTORY_MANIFEST_PATH=FACTORY_DIR/"manifest.json"
 FACTORY_SD_TEMPLATE=FACTORY_DIR/"sd_template"
@@ -30,22 +29,17 @@ if os.name=="nt":
         serial=None
     DATA_DIR=Path(os.environ.get("APPDATA",str(Path.home())))/"OpenRemote Studio"
     CACHE_DIR=Path(os.environ.get("LOCALAPPDATA",str(DATA_DIR)))/"OpenRemote Studio"/"Cache"
-elif IS_LINUX:
+else:
     import fcntl
     # The POSIX serial path below talks to the port through raw termios, not
-    # pyserial, so this stays None on Linux exactly as it does on macOS.
-    # pyserial is still vendored because esptool imports it directly.
+    # pyserial, so this stays None on Linux. pyserial is still required because
+    # esptool imports it directly.
     serial=None
     # XDG Base Directory spec, with the documented fallbacks. A distro that
     # sets neither variable still lands on the standard ~/.local/share and
     # ~/.cache locations.
     DATA_DIR=Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local"/"share")/"OpenRemoteStudio"
     CACHE_DIR=Path(os.environ.get("XDG_CACHE_HOME") or Path.home()/".cache")/"OpenRemoteStudio"
-else:
-    import fcntl
-    serial=None
-    DATA_DIR=Path.home()/"Library"/"Application Support"/"OpenRemote Studio"
-    CACHE_DIR=Path.home()/"Library"/"Caches"/"OpenRemoteStudio"
 DATA_DIR.mkdir(parents=True,exist_ok=True)
 ACTIVE_DB=DATA_DIR/"OpenRemote.irdb"
 INSTANCE_STATE=DATA_DIR/"instance.json"
@@ -362,7 +356,7 @@ def verify_sensor_test_image():
     return manifest,image
 
 def detect_factory_board(port):
-    port=normalize_usb_port((port or "").strip())
+    port=(port or "").strip()
     if not port: raise RuntimeError("Choose the ESP32 USB serial port first.")
     SETUP_SELECTION.update({"boardDetected":False,"detectedPort":"","firmwareInstalled":False,
                             "detectedDevice":"","detectedChip":""})
@@ -404,7 +398,7 @@ def flash_remote_application(port, payload):
     everything it had. Same sequence the NAS flash-firmware.command has been
     using successfully.
     """
-    port=normalize_usb_port((port or "").strip())
+    port=(port or "").strip()
     if not port: raise RuntimeError("Choose the remote's USB serial port first.")
 
     CACHE_DIR.mkdir(parents=True,exist_ok=True)
@@ -467,9 +461,9 @@ def flash_remote_application(port, payload):
         staged.unlink(missing_ok=True)
 
 def flash_factory_board(port):
-    port=normalize_usb_port((port or "").strip())
+    port=(port or "").strip()
     if not port: raise RuntimeError("Choose the ESP32 USB serial port first.")
-    if not SETUP_SELECTION.get("boardDetected") or normalize_usb_port(SETUP_SELECTION.get("detectedPort",""))!=port:
+    if not SETUP_SELECTION.get("boardDetected") or SETUP_SELECTION.get("detectedPort","")!=port:
         raise RuntimeError("Check this board before installing firmware.")
     firmware,image,offset=selected_factory_image()
     # The check the whole exercise exists for. Both halves were established
@@ -521,9 +515,9 @@ def flash_factory_board(port):
         FACTORY_STATE.update({"running":False,"done":False,"error":message,"status":"Firmware installation failed."})
 
 def flash_sensor_test_board(port):
-    port=normalize_usb_port((port or "").strip())
+    port=(port or "").strip()
     if not port: raise RuntimeError("Choose the ESP32 USB serial port first.")
-    if not SETUP_SELECTION.get("boardDetected") or normalize_usb_port(SETUP_SELECTION.get("detectedPort",""))!=port:
+    if not SETUP_SELECTION.get("boardDetected") or SETUP_SELECTION.get("detectedPort","")!=port:
         raise RuntimeError("Check this board before installing Sensor Test.")
     # Sensor Test exercises the remote's display, SD card and microphone. None
     # of that exists on a dock, and the image is built for the wrong chip.
@@ -554,14 +548,12 @@ def flash_sensor_test_board(port):
 
 def open_https_url(req,timeout):
     # urlopen() with no explicit context relies on Python's own default CA
-    # bundle, which a frozen PyInstaller build has no way to populate on a
-    # machine that never ran python.org's "Install Certificates.command" (or
-    # any machine at all - PyInstaller does not run it either) - the result
+    # bundle, which a packaged Python may not have on every machine - the result
     # is "CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate"
     # even though the connection itself is fine.
     #
-    # certifi ships its own CA bundle as package data (vendored the same way
-    # esptool/pyserial already are), so this works the same on every machine
+    # certifi ships its own CA bundle as package data, so this works the same
+    # on every machine
     # regardless of what the OS or an install script did or didn't set up -
     # that is what today's actual failure was and this closes it completely.
     #
@@ -807,7 +799,7 @@ def append_embedded_index(db_path, records, metadata=None, plan=None):
             "device_count":len(records),"format_version":IRDB_INDEX_FORMAT_VERSION}
 
 def linux_dialog(prompt,directory=False,file_filter=None):
-    # Linux has no single system file dialog the way macOS and Windows do, so
+    # Linux has no single system file dialog the way Windows does, so
     # this uses whichever of the two near-universal desktop helpers is present:
     # zenity (GTK/GNOME) or kdialog (KDE). Both ship as separate packages, so
     # neither is guaranteed - if the user has neither, that is reported plainly
@@ -827,8 +819,7 @@ def linux_dialog(prompt,directory=False,file_filter=None):
                  "--getexistingdirectory" if directory else "--getopenfilename",str(Path.home())]
         if not directory and file_filter: command.append(file_filter)
     # A cancelled dialog exits non-zero on both tools. That is an ordinary
-    # outcome, not an error, and must come back as "" like the macOS
-    # AppleScript branches do.
+    # outcome, not an error, and must come back as "".
     result=subprocess.run(command,capture_output=True,text=True)
     return result.stdout.strip() if result.returncode==0 else ""
 
@@ -879,21 +870,16 @@ def windows_dialog(create, result_property):
         text=True, creationflags=flags).strip()
 
 def choose_folder():
-    if IS_LINUX:
-        return linux_dialog("Choose where to save the OpenRemote.irdb release folder",directory=True)
     if os.name=="nt":
         return windows_dialog(
             "$dialog=New-Object System.Windows.Forms.FolderBrowserDialog; "
             "$dialog.Description='Choose where to save the OpenRemote.irdb release folder';",
             "SelectedPath")
-    script='try\nset f to choose folder with prompt "Choose where to save the OpenRemote.irdb release folder:"\nPOSIX path of f\non error\nreturn ""\nend try'
-    return subprocess.check_output(["/usr/bin/osascript","-e",script],text=True).strip()
+    return linux_dialog("Choose where to save the OpenRemote.irdb release folder",directory=True)
 
 def choose_setup_file(kind):
     if kind not in ("firmware","webconfig"): raise RuntimeError("Unknown setup file type.")
     title="Choose OpenRemote Firmware" if kind=="firmware" else "Choose OpenRemote WebConfig"
-    if IS_LINUX:
-        return linux_dialog(title,file_filter=("*.bin" if kind=="firmware" else "*.html *.htm"))
     if os.name=="nt":
         file_filter=("ESP32 firmware (*.bin)|*.bin" if kind=="firmware" else
                      "OpenRemote WebConfig (*.html;*.htm)|*.html;*.htm")
@@ -901,19 +887,15 @@ def choose_setup_file(kind):
             "$dialog=New-Object System.Windows.Forms.OpenFileDialog; "
             "$dialog.Title='"+title+"'; $dialog.Filter='"+file_filter+"';",
             "FileName")
-    script='try\nset f to choose file with prompt "'+title+'"\nPOSIX path of f\non error\nreturn ""\nend try'
-    return subprocess.check_output(["/usr/bin/osascript","-e",script],text=True).strip()
+    return linux_dialog(title,file_filter=("*.bin" if kind=="firmware" else "*.html *.htm"))
 
 def choose_sd_folder():
-    if IS_LINUX:
-        return linux_dialog("Choose the OpenRemote SD card (FAT32)",directory=True)
     if os.name=="nt":
         return windows_dialog(
             "$dialog=New-Object System.Windows.Forms.FolderBrowserDialog; "
             "$dialog.Description='Choose the root of the mounted OpenRemote SD card';",
             "SelectedPath")
-    script='try\nset f to choose folder with prompt "Choose the OpenRemote SD card (MS-DOS FAT / FAT32):"\nPOSIX path of f\non error\nreturn ""\nend try'
-    return subprocess.check_output(["/usr/bin/osascript","-e",script],text=True).strip()
+    return linux_dialog("Choose the OpenRemote SD card (FAT32)",directory=True)
 
 def sd_volume_info(target):
     target=Path(target).expanduser().resolve()
@@ -930,74 +912,53 @@ def sd_volume_info(target):
         if not ok: raise RuntimeError("Windows could not inspect the selected SD card.")
         drive_type=ctypes.windll.kernel32.GetDriveTypeW(str(root))
         return {"root":str(root),"filesystem":fs.value,"removable":drive_type==2,"scheme":""}
-    if IS_LINUX:
-        # findmnt reports the filesystem type and backing device for a mount
-        # point; it is part of util-linux, so it is present on effectively
-        # every Linux system without adding a dependency.
-        findmnt=shutil.which("findmnt")
-        if not findmnt:
-            raise RuntimeError("'findmnt' is not available. Install the 'util-linux' package, then try again.")
-        found=subprocess.run([findmnt,"-n","-o","SOURCE,FSTYPE,TARGET","--target",str(target)],
-                             capture_output=True,text=True,timeout=8)
-        if found.returncode or not found.stdout.strip():
-            raise RuntimeError("Linux could not inspect the selected SD card.")
-        fields=found.stdout.split()
-        if len(fields)<3: raise RuntimeError("Linux could not inspect the selected SD card.")
-        source,fstype,mountpoint=fields[0],fields[1],fields[2]
-        # findmnt walks up to the enclosing mount, so a folder inside the card
-        # resolves to the card's own mount point rather than failing. Anything
-        # below that mount point is a folder on the card, not the card itself -
-        # the same mistake the macOS branch rejects via its /Volumes check.
-        if Path(mountpoint).resolve()!=target:
-            raise RuntimeError("Choose the SD card's mount point itself, not a folder inside it.")
-        removable=False
-        # /sys/block/<disk>/removable is the kernel's own flag. The partition
-        # device (e.g. /dev/sdb1) has to be reduced to its parent disk (sdb)
-        # first, since only whole disks carry that attribute.
+    # findmnt reports the filesystem type and backing device for a mount
+    # point; it is part of util-linux, so it is present on effectively
+    # every Linux system without adding a dependency.
+    findmnt=shutil.which("findmnt")
+    if not findmnt:
+        raise RuntimeError("'findmnt' is not available. Install the 'util-linux' package, then try again.")
+    found=subprocess.run([findmnt,"-n","-o","SOURCE,FSTYPE,TARGET","--target",str(target)],
+                         capture_output=True,text=True,timeout=8)
+    if found.returncode or not found.stdout.strip():
+        raise RuntimeError("Linux could not inspect the selected SD card.")
+    fields=found.stdout.split()
+    if len(fields)<3: raise RuntimeError("Linux could not inspect the selected SD card.")
+    source,fstype,mountpoint=fields[0],fields[1],fields[2]
+    # findmnt walks up to the enclosing mount, so a folder inside the card
+    # resolves to the card's own mount point rather than failing. Anything
+    # below that mount point is a folder on the card, not the card itself.
+    if Path(mountpoint).resolve()!=target:
+        raise RuntimeError("Choose the SD card's mount point itself, not a folder inside it.")
+    removable=False
+    # /sys/block/<disk>/removable is the kernel's own flag. The partition
+    # device (e.g. /dev/sdb1) has to be reduced to its parent disk (sdb)
+    # first, since only whole disks carry that attribute.
+    try:
+        name=Path(source).name
+        parent=re.sub(r"p?\d+$","",name)
+        flag=Path("/sys/block")/parent/"removable"
+        if flag.exists(): removable=flag.read_text().strip()=="1"
+    except Exception:
+        pass
+    if not removable:
+        # USB card readers frequently report removable=0 on the disk while
+        # still sitting on a USB bus. Treat a USB-attached device as
+        # removable too rather than rejecting a genuine SD card.
         try:
-            name=Path(source).name
-            parent=re.sub(r"p?\d+$","",name)
-            flag=Path("/sys/block")/parent/"removable"
-            if flag.exists(): removable=flag.read_text().strip()=="1"
+            link=os.path.realpath(Path("/sys/class/block")/Path(source).name)
+            removable="/usb" in link or "usb" in link.split("/devices/")[-1][:40]
         except Exception:
             pass
-        if not removable:
-            # USB card readers frequently report removable=0 on the disk while
-            # still sitting on a USB bus. Treat a USB-attached device as
-            # removable too rather than rejecting a genuine SD card.
-            try:
-                link=os.path.realpath(Path("/sys/class/block")/Path(source).name)
-                removable="/usb" in link or "usb" in link.split("/devices/")[-1][:40]
-            except Exception:
-                pass
-        scheme=""
-        lsblk=shutil.which("lsblk")
-        if lsblk:
-            try:
-                pt=subprocess.run([lsblk,"-n","-o","PTTYPE",source],capture_output=True,text=True,timeout=8)
-                scheme=pt.stdout.strip().splitlines()[0].strip() if pt.stdout.strip() else ""
-            except Exception:
-                pass
-        return {"root":str(target),"filesystem":fstype,"removable":removable,"scheme":scheme}
-    import plistlib
-    if not str(target).startswith("/Volumes/") or len(target.parts)!=3:
-        raise RuntimeError("Choose the SD card itself under /Volumes, not a folder inside it.")
-    result=subprocess.run(["/usr/sbin/diskutil","info","-plist",str(target)],capture_output=True,timeout=8)
-    if result.returncode: raise RuntimeError("macOS could not inspect the selected SD card.")
-    info=plistlib.loads(result.stdout)
     scheme=""
-    parent=info.get("ParentWholeDisk")
-    if parent:
-        whole=subprocess.run(["/usr/sbin/diskutil","info","-plist","/dev/"+str(parent)],capture_output=True,timeout=8)
-        if whole.returncode==0:
-            whole_info=plistlib.loads(whole.stdout)
-            scheme=str(whole_info.get("Content") or whole_info.get("PartitionMapScheme") or "")
-    return {
-        "root":str(target),
-        "filesystem":str(info.get("FilesystemType") or info.get("FilesystemName") or info.get("Content") or ""),
-        "removable":bool(info.get("RemovableMedia") or info.get("Ejectable")),
-        "scheme":scheme
-    }
+    lsblk=shutil.which("lsblk")
+    if lsblk:
+        try:
+            pt=subprocess.run([lsblk,"-n","-o","PTTYPE",source],capture_output=True,text=True,timeout=8)
+            scheme=pt.stdout.strip().splitlines()[0].strip() if pt.stdout.strip() else ""
+        except Exception:
+            pass
+    return {"root":str(target),"filesystem":fstype,"removable":removable,"scheme":scheme}
 
 def validate_sd_target(target,require_removable=True):
     target=Path(target).expanduser().resolve()
@@ -1582,42 +1543,20 @@ def usb_ports():
     if os.name=="nt":
         if serial is None: return []
         return [item.device for item in serial.tools.list_ports.comports()]
-    if IS_LINUX:
-        # The ESP32-S3's native USB CDC enumerates as /dev/ttyACM*; a board
-        # behind a CP210x/CH34x/FTDI bridge appears as /dev/ttyUSB*. There is
-        # no /dev/cu.* callout-device split on Linux, so both are listed
-        # directly with no normalisation step needed afterwards.
-        ports=[]
-        for pat in ("/dev/ttyACM*","/dev/ttyUSB*"):
-            ports.extend(glob.glob(pat))
-        return sorted(dict.fromkeys(ports))
-    cu_ports=[]
-    for pat in ("/dev/cu.usbmodem*","/dev/cu.usbserial*","/dev/cu.SLAB_USBtoUART*"):
-        cu_ports.extend(glob.glob(pat))
-    if cu_ports:
-        return sorted(dict.fromkeys(cu_ports))
-    tty_ports=[]
-    for pat in ("/dev/tty.usbmodem*","/dev/tty.usbserial*"):
-        tty_ports.extend(glob.glob(pat))
-    return sorted(dict.fromkeys(tty_ports))
-def normalize_usb_port(port):
-    # macOS only: /dev/tty.* is the dial-in device and blocks on open until
-    # carrier detect, /dev/cu.* is the callout device that does not. Linux
-    # has no such pair, so its port names pass through untouched.
-    if IS_MAC and port.startswith("/dev/tty."):
-        cu="/dev/cu."+port[len("/dev/tty."):]
-        if Path(cu).exists(): return cu
-    return port
+    # The ESP32-S3's native USB CDC enumerates as /dev/ttyACM*; a board behind a
+    # CP210x/CH34x/FTDI bridge appears as /dev/ttyUSB*.
+    ports=[]
+    for pat in ("/dev/ttyACM*","/dev/ttyUSB*"):
+        ports.extend(glob.glob(pat))
+    return sorted(dict.fromkeys(ports))
 def busy_port_hint(port):
     hint="USB serial port is busy. Close Arduino Serial Monitor, Arduino upload, or any other app using the port, then try again."
     if os.name!="nt":
-        # lsof lives in /usr/sbin on macOS and /usr/bin on most Linux distros,
-        # and is not installed by default on all of them - look it up rather
-        # than hardcoding either path. Its absence just means no owner names in
-        # the hint, which is why the whole block is best-effort already.
+        # lsof is not installed by default on every distro. Its absence
+        # just means no owner names in the hint, which is why the whole block is best-effort already.
         lsof=shutil.which("lsof") or "/usr/sbin/lsof"
         try:
-            r=subprocess.run([lsof,normalize_usb_port(port)],capture_output=True,text=True,timeout=2)
+            r=subprocess.run([lsof,port],capture_output=True,text=True,timeout=2)
             lines=[ln for ln in r.stdout.splitlines()[1:] if ln.strip()]
             if lines:
                 owners=[]
@@ -1629,7 +1568,6 @@ def busy_port_hint(port):
             pass
     return hint
 def open_serial_port(port):
-    port=normalize_usb_port(port)
     if os.name=="nt":
         if serial is None:
             raise RuntimeError("The bundled Windows serial driver is missing.")
@@ -1659,7 +1597,7 @@ def open_serial_port(port):
         # differ on the name ("dialout" on Debian/Ubuntu, "uucp" on Arch and
         # Fedora), so the real owning group is read off the device itself
         # rather than guessed at.
-        if IS_LINUX and getattr(e,"errno",None)==13:
+        if getattr(e,"errno",None)==13:
             group="dialout"
             try:
                 import grp
@@ -1675,10 +1613,6 @@ def open_serial_port(port):
     attrs[4]=speed; attrs[5]=speed
     attrs[6][termios.VMIN]=0; attrs[6][termios.VTIME]=0
     termios.tcsetattr(fd,termios.TCSANOW,attrs)
-    # macOS needs IOSSIOSPEED to reach non-standard rates; Linux has a real
-    # B460800 constant (set via termios above), so no ioctl is needed here.
-    if IS_MAC:
-        fcntl.ioctl(fd,0x80045402,struct.pack("I",SERIAL_BAUD))
     try:
         termios.tcflush(fd,termios.TCIFLUSH)
     except Exception:
@@ -1786,7 +1720,6 @@ def _usb_import_device(port,id):
     payload=ir_file["text"].encode("utf-8")
     port_obj=None
     try:
-        port=normalize_usb_port(port)
         port_obj,fd=open_serial_port(port)
         hello=usb_handshake(port_obj,fd,timeout=30)
         require_usb_firmware(hello,"1.24")
@@ -1829,7 +1762,6 @@ def serial_read_chunked_file(port_obj,fd,size):
 def _usb_read_file(port,path):
     port_obj=None
     try:
-        port=normalize_usb_port(port)
         port_obj,fd=open_serial_port(port)
         hello=usb_handshake(port_obj,fd,timeout=30)
         require_usb_firmware(hello,"1.24")
@@ -1856,7 +1788,6 @@ def _usb_read_file(port,path):
 def _usb_ping_remote(port):
     port_obj=None
     try:
-        port=normalize_usb_port(port)
         port_obj,fd=open_serial_port(port)
         response=usb_handshake(port_obj,fd,timeout=30)
         response["port"]=port
@@ -1886,7 +1817,6 @@ def usb_ping_remote(port):
 def _usb_json_command(port,command):
     port_obj=None
     try:
-        port=normalize_usb_port(port)
         port_obj,fd=open_serial_port(port)
         hello=usb_handshake(port_obj,fd,timeout=30)
         require_usb_firmware(hello,"1.24")
@@ -1905,7 +1835,6 @@ def usb_json_command(port,command):
 def _usb_write_file(port,path,payload):
     port_obj=None
     try:
-        port=normalize_usb_port(port)
         port_obj,fd=open_serial_port(port)
         hello=usb_handshake(port_obj,fd,timeout=30)
         require_usb_firmware(hello,"1.24")
@@ -1922,7 +1851,6 @@ def usb_write_file(port,path,payload):
 def _usb_write_file_progress(port,path,payload,progress):
     port_obj=None
     try:
-        port=normalize_usb_port(port)
         port_obj,fd=open_serial_port(port)
         hello=usb_handshake(port_obj,fd,timeout=30)
         require_usb_firmware(hello,"1.24")
@@ -1936,7 +1864,6 @@ def _usb_write_file_progress(port,path,payload,progress):
 def _usb_factory_reset(port):
     port_obj=None
     try:
-        port=normalize_usb_port(port)
         port_obj,fd=open_serial_port(port)
         hello=usb_handshake(port_obj,fd,timeout=30)
         require_usb_firmware(hello,"1.24")
@@ -2036,8 +1963,7 @@ def send_recovery_file(port,remote_path,payload,label,ir_filename=None):
     uptime_before=None
     try:
         with USB_LOCK:
-            port_n=normalize_usb_port(port)
-            port_obj,fd=open_serial_port(port_n)
+            port_obj,fd=open_serial_port(port)
             hello=usb_handshake(port_obj,fd,timeout=30)
             uptime_before=hello.get("uptimeSec")
             require_usb_firmware(hello,"1.24")
@@ -2077,7 +2003,7 @@ def usb_restore_backup(port,name):
     port_obj=None
     try:
         with USB_LOCK:
-            port_obj,fd=open_serial_port(normalize_usb_port(port))
+            port_obj,fd=open_serial_port(port)
             usb_handshake(port_obj,fd,timeout=30)
             serial_write(port_obj,("ORUSB RESTORE %s\n"%name).encode("ascii"))
             result=read_json(90)
@@ -2119,7 +2045,7 @@ def usb_probe_after_failure(port,uptime_before=None):
     try:
         time.sleep(1.5)
         with USB_LOCK:
-            port_obj,fd=open_serial_port(normalize_usb_port(port))
+            port_obj,fd=open_serial_port(port)
             hello=usb_handshake(port_obj,fd,timeout=20)
         reason=str(hello.get("resetReason","?"))
         uptime=int(hello.get("uptimeSec",0) or 0)
@@ -2148,7 +2074,7 @@ def usb_file_exists(port,remote_path):
     port_obj=None
     try:
         with USB_LOCK:
-            port_obj,fd=open_serial_port(normalize_usb_port(port))
+            port_obj,fd=open_serial_port(port)
             usb_handshake(port_obj,fd,timeout=20)
             serial_write(port_obj,("ORUSB STAT %s\n"%remote_path).encode("ascii"))
             info=json.loads(serial_readline(port_obj,fd,timeout=15))
@@ -2222,7 +2148,7 @@ def prepare_remote_sd(port,recovery=False):
     internal flash, and a spare copy on the card only wasted minutes of a
     460800 baud transfer.
     """
-    port=normalize_usb_port((port or "").strip())
+    port=(port or "").strip()
     port_obj=None
     uptime_before=None
     try:
@@ -2485,8 +2411,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 html=usb_read_file(port,"/www/index.html")
-                USB_WEBCONFIG_CACHE.update({"html":html,"loaded_at":time.time(),"port":normalize_usb_port(port),"size":len(html)})
-                self.send_data(json.dumps({"ok":True,"url":"/usb/webconfig-view","size":len(html),"port":normalize_usb_port(port)}),"application/json")
+                USB_WEBCONFIG_CACHE.update({"html":html,"loaded_at":time.time(),"port":port,"size":len(html)})
+                self.send_data(json.dumps({"ok":True,"url":"/usb/webconfig-view","size":len(html),"port":port}),"application/json")
             except Exception as e:
                 self.send_data(json.dumps({"error":str(e)}),"application/json")
         elif self.path.startswith("/usb/webconfig-view"):
@@ -2766,45 +2692,15 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/"):
             self.send_data(json.dumps({"ok":False,"error":"This WebConfig action requires the remote Wi-Fi connection."}),"application/json",501)
         else: self.send_data("Not found",code=404)
-def open_app_window(url,title="OpenRemote Studio"):
-    # A real app window instead of webbrowser.open()'s plain browser tab: no
-    # URL bar, no tabs, and it uses the OS's own built-in web engine
-    # (WKWebView on Mac, WebView2 on Windows) rather than depending on some
-    # particular browser being installed - the engine is part of the OS
-    # itself and gets updated by the OS, not by this app.
-    import webview
-    return webview.create_window(title,url,width=1483,height=860,min_size=(900,600))
-
-def show_app_window_or_fallback(url,on_close=None):
-    # Best-effort native app window, not an assumed one. pywebview's Windows
-    # backend needs the WebView2 runtime (and .NET, via pythonnet) actually
-    # present on that machine - Mac's WKWebView backend is verified working
-    # here, Windows could not be tested at all (no Windows machine available
-    # to this build), so this has to degrade rather than fail outright on a
-    # machine where the native backend does not come up for any reason.
-    # Falling back to the plain browser tab this app always used before means
-    # a native-window failure is never worse than "works like it always did"
-    # - which matters more than always looking the same everywhere.
-    try:
-        import webview
-        window=open_app_window(url)
-        if on_close: window.events.closed+=on_close
-        webview.start()
-        return True
-    except Exception as error:
-        log(f"Native app window unavailable ({error}); opening in the default browser instead.")
-        webbrowser.open(url)
-        return False
-
 def main():
     global APP_SERVER
     if not acquire_instance_lock():
-        # Another instance already owns the server - open a window onto it
-        # rather than starting a second server. The window closing here does
+        # Another instance already owns the server - open a tab onto it
+        # rather than starting a second server. Closing that tab does
         # not touch the other process; that one keeps running exactly as it
         # was.
         url=existing_instance_url()
-        if url: show_app_window_or_fallback(url)
+        if url: webbrowser.open(url)
         return
     server=None
     serverThread=None
@@ -2814,32 +2710,13 @@ def main():
         APP_SERVER=server
         INSTANCE_STATE.write_text(json.dumps({"pid":os.getpid(),"port":port,"version":APP_VERSION}),encoding="utf-8")
         threading.Thread(target=idle_server_watchdog,args=(server,),daemon=True).start()
-        # serve_forever() now runs on its own thread rather than blocking
-        # main(): webview.start() must own the main thread itself (required
-        # by Cocoa's run loop on Mac; kept the same on Windows for one
-        # consistent code path rather than two).
+        # On its own thread, so it already answers when the browser opens.
         serverThread=threading.Thread(target=server.serve_forever,daemon=True)
         serverThread.start()
-        url=f"http://127.0.0.1:{port}/"
-        # idle_server_watchdog is still a real safety net (e.g. the window
-        # object failing to report its own close event), but a native window
-        # gives an actual "closed" signal a browser tab never could - passed
-        # as on_close so the app quits the moment its window does, like a
-        # normal desktop app, instead of waiting out the watchdog's 15s idle
-        # timer.
-        nativeWindowShown=show_app_window_or_fallback(url,on_close=server.shutdown)
-        if nativeWindowShown:
-            # webview.start() already blocked until the window closed and
-            # fired on_close; make sure serve_forever() has actually
-            # returned before falling through to cleanup.
-            server.shutdown()
-            serverThread.join(timeout=5)
-        else:
-            # No native window ever opened - behave exactly as this app
-            # always has: the browser tab is the app, and
-            # idle_server_watchdog alone decides when to shut down once the
-            # tab stops making requests.
-            serverThread.join()
+        webbrowser.open(f"http://127.0.0.1:{port}/")
+        # The browser tab is the app: idle_server_watchdog shuts the server
+        # down once the tab stops making requests.
+        serverThread.join()
     finally:
         APP_SERVER=None
         if server:

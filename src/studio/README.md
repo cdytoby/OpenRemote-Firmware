@@ -30,18 +30,16 @@ No installation, no accounts, and nothing to compile. Always the newest build:
 
 | Platform | Download |
 |---|---|
-| **macOS** — Intel and Apple Silicon | [**Download for macOS**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-macOS.zip) |
 | **Windows** — 10 and 11, 64-bit | [**Download for Windows**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Windows.zip) |
 | **Linux** — x86_64 | [**Download for Linux**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Linux.AppImage) |
 
-**macOS** — unzip and drag to Applications. The build is universal, so it runs
-on Apple Silicon and older Intel Macs alike.
-
 **Windows** — unzip the **whole folder** and run `OpenRemote Studio.exe` from
-inside it. The `app` and `runtime` folders must stay beside the `.exe`. Python
+inside it. The folders next to the `.exe` must stay there. Python
 is bundled; you do not need to install it.
 
-**Linux** — mark the AppImage executable (`chmod +x`) and run it.
+**Linux** — extract the `.tar.gz` and run `OpenRemote Studio` inside it. Up to
+2.88 the download is an AppImage instead: mark it executable (`chmod +x`) and
+run it.
 
 Studio opens in your default browser but runs entirely on your own machine.
 Nothing is sent anywhere.
@@ -117,15 +115,33 @@ necessarily passes straight through everything you have saved.
 
 ## For developers
 
-Sources live here; built applications are attached to
+Studio is one Python program, the same on Windows and Linux:
+
+    app/openremote_studio.py     the application
+    app/studio.html              its interface
+    app/factory/                 what it installs on a new remote and SD card
+    requirements.txt             the libraries it uses
+    requirements-build.txt       those, and what packaging needs
+    studio.spec                  what goes into the package
+    build-windows.ps1            makes the Windows package
+    build-linux.sh               makes the Linux package
+    BUILD-Windows.md, BUILD-Linux.md     build instructions
+    README-Windows.txt, README-Linux.txt the text shipped with each package
+
+The build scripts create a virtual environment with the libraries, `.venv`.
+After that, you can start Studio from its
+source, in `src/studio`. On Windows:
+
+```powershell
+.\.venv\Scripts\python app\openremote_studio.py
+```
+
+On Linux:
+
+```bash
+.venv/bin/python app/openremote_studio.py
+```
+
+Built applications are attached to
 [Releases](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest)
-rather than committed, because each macOS bundle is about 85 MB.
-
-    src/studio/app/openremote_studio.py    the application, for every system
-    src/studio/app/studio.html             its interface
-    src/studio/build-studio-windows.ps1    makes the Windows package
-    src/studio/BUILDING.md                 how each system's build is made
-
-The macOS build **must** be `universal2`. Three releases once shipped
-arm64-only and would not launch on Intel Macs at all, which looked like a macOS
-version problem and was not. `packaging/macos/BUILDING.txt` carries the check that catches it.
+rather than committed.

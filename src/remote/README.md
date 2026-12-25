@@ -138,7 +138,7 @@ macros and sleep management.
 ### 🖥️ [Studio](../studio/)
 **Desktop toolkit**
 
-Mac and Windows app. Builds the IR database, flashes firmware, prepares a new SD
+Windows and Linux app. Builds the IR database, flashes firmware, prepares a new SD
 card, and recovers a remote over USB.
 
 [→ Studio](../studio/)

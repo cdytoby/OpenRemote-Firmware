@@ -16,24 +16,14 @@ managed_components/
 # do not delta-compress, so they would stay that size forever. WebConfig
 # releases and built Studio apps go here too; each component's build script in
 # src/ puts them there.
-#
-# The one exception is releases/studio/windows-base/: the Windows launcher and
-# the Python runtime that src/studio/build-studio-windows.ps1 packages. The
-# launcher's source is not in this repository, so it cannot be rebuilt.
-/releases/*
-!/releases/studio/
-/releases/studio/*
-!/releases/studio/windows-base/
+/releases/
 *.bin
+# The images Studio installs; see docs/TODO.md for removing them again.
+!/src/studio/app/factory/*.bin
 
-# Built desktop applications. The Studio .app bundles are 85MB each and 32 of
-# them exist; the old Studio repo tracked 23,392 files from inside them, which
-# is why its history alone was 237MB. Source lives in src/studio/, builds go
-# to releases/studio/.
-*.app/
-*.AppImage
-
-# Python bytecode from the Studio sources.
+# Python virtual environments and bytecode.
+.venv/
+venv/
 __pycache__/
 *.pyc
 
