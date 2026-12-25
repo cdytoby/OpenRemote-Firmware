@@ -80,11 +80,7 @@ echo "Archiving builds:"
 archive "$ROOT/src/remote/.pio/build/openremote_rev5/firmware.bin" \
         "$ROOT/src/remote/OpenRemote_1.0.ino" OPENREMOTE_VERSION_STRING \
         "$ROOT/releases/remote-bin" "OpenRemote_"
-archive "$ROOT/src/dock/.pio/build/openremote_dock/firmware.bin" \
-        "$ROOT/src/dock/OpenRemote_Dock.ino" OPENREMOTE_DOCK_VERSION_STRING \
-        "$ROOT/releases/dock-bin" "OpenRemote_Dock_"
 
 echo "Mirroring to the NAS:"
 mirror "$ROOT/releases/remote-bin" "$NAS/SOFTWARE/FIRMWARE/BIN"
-mirror "$ROOT/releases/dock-bin"   "$NAS/DOCK/FIRMWARE/BIN"
 echo "Done."

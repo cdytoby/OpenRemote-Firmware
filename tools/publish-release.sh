@@ -16,7 +16,6 @@ TAG="latest-builds"
 
 ver_of() { grep -o "$2\"[0-9.]*\"" "$1" | grep -oE '[0-9]+\.[0-9]+'; }
 RV=$(ver_of src/remote/OpenRemote_1.0.ino 'OPENREMOTE_VERSION_STRING ')
-DV=$(ver_of src/dock/OpenRemote_Dock.ino 'OPENREMOTE_DOCK_VERSION_STRING ')
 WV=$(tr -d '[:space:]' < src/webconfig/version.txt)
 SMAC=$(ls -d releases/studio/*/"OpenRemote Studio "*.app | sed "s#.*/##" | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
 SWIN=$(ls releases/studio/*/OpenRemote-Studio-*-Windows.zip | sed "s#.*/##" | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
@@ -26,17 +25,15 @@ A_MAC="OpenRemote-Studio-$SMAC-macOS.zip"
 A_WIN="OpenRemote-Studio-$SWIN-Windows.zip"
 A_LIN="OpenRemote-Studio-$SLIN-Linux.AppImage"
 A_REM="OpenRemote-Remote-Firmware-$RV.bin"
-A_DOK="OpenRemote-Dock-Firmware-$DV.bin"
 A_WEB="OpenRemote-WebConfig-$WV.html"
 
-echo "remote $RV | dock $DV | webconfig $WV | studio mac $SMAC win $SWIN linux $SLIN"
+echo "remote $RV | webconfig $WV | studio mac $SMAC win $SWIN linux $SLIN"
 
 WEB="releases/webconfig/$WV/OpenRemote_WebConfig_$WV.html"
 [ -f "$WEB" ] || { echo "!! $WEB is missing - run src/webconfig/release-webconfig.ps1 first"; exit 1; }
 
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
 cp "releases/remote-bin/OpenRemote_$RV.bin"            "$STAGE/$A_REM"
-cp "releases/dock-bin/OpenRemote_Dock_$DV.bin"         "$STAGE/$A_DOK"
 cp "$WEB"                                              "$STAGE/$A_WEB"
 cp "releases/studio/$SLIN/OpenRemote Studio $SLIN x86_64.AppImage" "$STAGE/$A_LIN"
 # A .app is a bundle: ditto keeps the resource forks that plain zip drops.
@@ -45,20 +42,20 @@ ditto -c -k --sequesterRsrc --keepParent "releases/studio/$SMAC/OpenRemote Studi
 cp "releases/studio/$SWIN/$A_WIN"                      "$STAGE/$A_WIN"
 
 # Fail loudly rather than shipping a firmware image for the wrong chip.
-python3 - "$STAGE/$A_REM" "$STAGE/$A_DOK" "$RV" "$DV" <<'PY'
+python3 - "$STAGE/$A_REM" "$RV" <<'PY'
 import sys,struct,re
-for f,exp,want in [(sys.argv[1],0x0009,sys.argv[3]),(sys.argv[2],0x0005,sys.argv[4])]:
+for f,exp,want in [(sys.argv[1],0x0009,sys.argv[2])]:
     d=open(f,'rb').read()
-    got=re.search(rb"OPENREMOTE(?:_DOCK)?_(?:FIRMWARE_)?VERSION=([0-9.]+)",d).group(1).decode()
+    got=re.search(rb"OPENREMOTE_FIRMWARE_VERSION=([0-9.]+)",d).group(1).decode()
     chip=struct.unpack('<H',d[12:14])[0]
     assert chip==exp, f"{f}: chip 0x{chip:04x}, expected 0x{exp:04x}"
     assert got==want, f"{f}: marker {got}, expected {want}"
     print(f"  verified {f.split('/')[-1]}  v{got}  chip 0x{chip:04x}")
 PY
 
-python3 - "$A_MAC" "$A_WIN" "$A_LIN" "$A_REM" "$A_DOK" "$A_WEB" <<'PY'
+python3 - "$A_MAC" "$A_WIN" "$A_LIN" "$A_REM" "$A_WEB" <<'PY'
 import sys, re, pathlib
-mac,win,lin,rem,dok,web = sys.argv[1:7]
+mac,win,lin,rem,web = sys.argv[1:6]
 base = "https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/"
 # Each pattern matches the shape of a name, not a fixed version, so the link is
 # rewritten no matter which version it currently points at.
@@ -66,9 +63,8 @@ pats = [(r"OpenRemote-Studio-[0-9.]+-macOS\.zip", mac),
         (r"OpenRemote-Studio-[0-9.]+-Windows\.zip", win),
         (r"OpenRemote-Studio-[0-9.]+-Linux\.AppImage", lin),
         (r"OpenRemote-Remote-Firmware-[0-9.]+\.bin", rem),
-        (r"OpenRemote-Dock-Firmware-[0-9.]+\.bin", dok),
         (r"OpenRemote-WebConfig-[0-9.]+\.html", web)]
-for f in ["README.md","src/studio/README.md","src/webconfig/README.md","src/dock/README.md"]:
+for f in ["README.md","src/studio/README.md","src/webconfig/README.md"]:
     p = pathlib.Path(f); s = p.read_text(encoding="utf-8"); o = s
     for pat, new in pats:
         s = re.sub(pat, new, s)
@@ -86,18 +82,16 @@ Latest builds of every OpenRemote component. **You do not need to compile anythi
 | \`$A_WIN\` | $SWIN | Desktop app - Windows 10/11 (unzip the whole folder, then run the .exe) |
 | \`$A_LIN\` | $SLIN | Desktop app - Linux x86_64 |
 | \`$A_REM\` | $RV | Remote firmware, ESP32-S3 |
-| \`$A_DOK\` | $DV | Dock firmware, ESP32-C3 |
 | \`$A_WEB\` | $WV | Browser configurator, installed to the remote's SD card |
 
 ### Installing
 - **Remote firmware** - Studio > *Recovery* > *Update Firmware* (keeps every setting), or wirelessly from WebConfig.
-- **Dock firmware** - two ways, either is fine: wirelessly from WebConfig > *Update the dock wirelessly*, or over USB from Studio > *New Dock*. A dock that has never been flashed needs the Studio route once.
 - **WebConfig** - Studio > *Recovery* > *Install WebConfig*, or from WebConfig itself.
 
 Full details in the [README](https://github.com/LORDSn1per/OpenRemote-Firmware#readme).
 EOF
 
-TITLE="Latest builds - Studio $SMAC - Remote $RV - Dock $DV - WebConfig $WV"
+TITLE="Latest builds - Studio $SMAC - Remote $RV - WebConfig $WV"
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   for old in $(gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[].name'); do
     gh release delete-asset "$TAG" "$old" --repo "$REPO" --yes >/dev/null 2>&1 || true

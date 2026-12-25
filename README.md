@@ -73,7 +73,6 @@ Studio installs these for you, so you only need them for a manual update.
 | | Download |
 |---|---|
 | Remote firmware — ESP32-S3 | [**OpenRemote-Remote-Firmware-6.12.bin**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Remote-Firmware-6.12.bin) |
-| Dock firmware — ESP32-C3 | [**OpenRemote-Dock-Firmware-1.84.bin**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Dock-Firmware-1.84.bin) |
 | WebConfig — browser configurator | [**OpenRemote-WebConfig-3.50.html**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-WebConfig-3.50.html) |
 
 **[See all downloads and version numbers →](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest)**
@@ -205,36 +204,13 @@ BuyDisplay-ST7789V and asks before restarting, and cancelling changes nothing.
 
 [Read more →](src/remote/README.md)
 
-### Dock firmware — reach the rooms the remote cannot
+### Dock support
 
-<img src="docs/images/openremote-dock-rev6.jpg" alt="OpenRemote Rev 6 Dock" width="100%">
-
-Mains powered, sits with your equipment, and relays commands from the remote
-over its own radio link. It fires infrared into a closed cabinet or a second
-room, and sends **RF433** to gates, garage doors and sockets by learning the
-signal from your existing remote.
-
-It can also carry your **Home Assistant**, **MQTT** and **Homebridge**
-commands, and they arrive noticeably faster. Because it is mains powered it
-stays joined to your Wi-Fi permanently, so a command goes out on an
-already-open connection — where the remote, running on a battery, must wake its
-radio and join the network first.
-
-That permanent connection buys something the remote cannot do alone: the dock
-holds a Home Assistant WebSocket and an MQTT subscription open, so a tile
-showing whether a light is on stays right even while the remote sleeps. All of
-it is optional and off until you turn it on.
-
-It also keeps the **time and weather** for the remote. The dock syncs the clock
-and fetches the forecast on its always-on connection, holding only the newest
-reading, and the remote asks for it only when it is needed — a weather widget on
-screen, or its daily clock sync — so the remote's Wi-Fi stays off. The status
-LED's **brightness** is set from WebConfig.
-
-Update it whichever way suits: **wirelessly from WebConfig**, or **over USB
-from Studio**.
-
-[Read more →](src/dock/README.md)
+The remote works with the OpenRemote Dock, a mains-powered companion that sends
+infrared and RF433 from another room and carries smart home commands over its
+permanent Wi-Fi connection. The dock's own firmware is not part of this
+repository; it comes from the
+[upstream project](https://github.com/LORDSn1per/OpenRemote-Firmware).
 
 ---
 
@@ -321,13 +297,10 @@ infrared database. **WebConfig** does everything else, wirelessly. The
 | Component | Version | Source |
 |---|---|---|
 | Remote firmware — ESP32-S3 | 6.12 | [`src/remote/`](src/remote/) |
-| Dock firmware — ESP32-C3 | 1.84 | [`src/dock/`](src/dock/) |
 | WebConfig | 3.50 | [`src/webconfig/`](src/webconfig/) |
 | OpenRemote Studio | 2.88 | [`src/studio/`](src/studio/) |
 
     src/remote/       ESP32-S3 remote firmware (PlatformIO)
-    src/dock/         ESP32-C3 dock firmware (PlatformIO)
-    src/shared/       code compiled into both firmwares
     src/sensor-test/  hardware self-test firmware that Studio installs
     src/webconfig/    single-file HTML configurator
     src/studio/       desktop app (Mac, Windows, Linux)
@@ -338,15 +311,13 @@ infrared database. **WebConfig** does everything else, wirelessly. The
 
 Each component's folder holds its own build script and instructions.
 
-Both firmwares build with [PlatformIO](https://platformio.org/):
+The firmware builds with [PlatformIO](https://platformio.org/):
 
     cd src/remote && pio run -t upload
-    cd src/dock && pio run -t upload
 
-The remote and dock share an ESP-NOW wire format whose every struct is pinned
-by `static_assert` in **both** firmwares, which is why they live in one
-repository — a field added to one and not the other fails the build instead of
-letting the two misread each other on air.
+The remote talks to the dock in an ESP-NOW wire format that the upstream dock
+firmware must match exactly. `static_assert` pins the size of the structs; do
+not change them, or paired docks will misread the remote.
 
 ---
 

@@ -151,7 +151,7 @@ Move-Item -LiteralPath $log -Destination (Join-Path $debug 'build.log') -Force
 $commit = 'unknown'
 if (Get-Command git -ErrorAction SilentlyContinue) {
     $commit = git -C $root rev-parse --short HEAD
-    if (git -C $root status --porcelain -- src/remote src/shared) { $commit += ' + uncommitted changes' }
+    if (git -C $root status --porcelain -- src/remote) { $commit += ' + uncommitted changes' }
 }
 @(
     "Version:  $version"

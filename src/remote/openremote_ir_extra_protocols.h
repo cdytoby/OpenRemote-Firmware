@@ -12,7 +12,7 @@
   Pioneer 189, NEC42 137), and until now neither the remote nor the dock could
   send any of them.
 
-  ONE implementation, compiled into both firmwares from this file. The remote
+  The upstream dock firmware compiles its own copy of this file. The remote
   hands the result to IrSender.sendRaw() and the dock hands it to RMT, so the
   two cannot drift apart - which is the failure mode that made an RF433 button
   come out of an infrared LED, and that a duplicated encoder would invite back.

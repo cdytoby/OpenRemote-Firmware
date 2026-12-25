@@ -122,7 +122,7 @@ a half-written configurator you would need a cable to fix.
 
 ## The dock
 
-If a [dock](../dock/README.md) is paired, WebConfig gains its controls:
+If a dock is paired, WebConfig gains its controls:
 
 - **Transmit IR from** — this remote, the dock, or both at once.
 - **Dock RF433** — enable the 433 MHz transmitter, and **learn** a signal from
