@@ -1,195 +1,194 @@
-<p align="center">
-  <img src="../../docs/images/openremote-ecosystem.jpg" alt="OpenRemote — The Complete Open-Source Remote Ecosystem" width="100%">
-</p>
+# Remote firmware
 
-<h1 align="center">OpenRemote</h1>
+The firmware that runs on the remote: the touchscreen, the buttons, infrared,
+Bluetooth, Wi-Fi and power management. It also serves
+[WebConfig](../webconfig/README.md), where the remote is set up.
 
-<p align="center">
-  <strong>The universal remote that belongs to you.</strong><br>
-  One remote. Three powerful tools. Total local control.
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Remote-v6.12-2f8cff?style=flat-square" alt="Remote firmware v6.12">
-  <img src="https://img.shields.io/badge/Studio-v2.88-2f8cff?style=flat-square" alt="Studio v2.88">
-  <img src="https://img.shields.io/badge/WebConfig-v3.50-2f8cff?style=flat-square" alt="WebConfig v3.50">
-  <img src="https://img.shields.io/badge/100%25-Local-30d158?style=flat-square" alt="100% Local">
-  <img src="https://img.shields.io/badge/Cloud-None-30d158?style=flat-square" alt="No Cloud">
-</p>
+[Install](#install) · [Hardware](#hardware) · [Features](#features) ·
+[Smart home](#smart-home) · [The dock](#the-dock) · [Building](#building)
 
 ---
 
-## Everything the Harmony was. Nothing it took away.
+## Install
 
-If you owned a Logitech Harmony, you know how it ended. Logitech discontinued the
-hardware, and the whole experience depended on their servers — the setup software,
-the device database, the account you had to make just to program a remote sitting
-on your own coffee table.
-
-**OpenRemote is what comes next, and it improves on the Harmony in the ways that
-actually matter:**
-
-|  | Logitech Harmony | OpenRemote |
-|---|---|---|
-| **Cloud dependency** | Required for setup | **None — 100% local** |
-| **Account required** | Yes | **No** |
-| **If the company disappears** | Remote becomes a paperweight | **Nothing changes. It's yours.** |
-| **Configuration** | Desktop app tied to their service | **Any browser, on the remote itself** |
-| **Screen** | Small mono / basic colour | **240×320 colour LCD, custom themes** |
-| **Voice search** | No | **Yes — built-in mic over Bluetooth** |
-| **Smart home** | Cloud-linked hubs | **Homebridge, on your own network** |
-| **Source code** | Closed | **Fully open — this repo** |
-| **Cost to keep using it** | Subscription era pricing | **Free, forever** |
-
-Your remote never phones home, because there's no home to phone. Everything —
-your devices, your activities, your layouts — lives on the SD card in your hand.
-
-<p align="center">
-  <img src="../../docs/images/openremote-demo.gif" alt="OpenRemote in use — swiping between activities on the remote" width="270">
-</p>
-
-<p align="center">
-  <sub><em>Slide to activate — activities on the real hardware.</em></sub>
-</p>
-
----
-
-## No programming required. Ever.
-
-This is the part that matters most, and it's what makes OpenRemote different from
-most open-source remote projects — **including the one it's built on.**
-
-OpenRemote is a fork of the excellent [OMOTE](https://github.com/OMOTE-Community)
-project, which provides the open hardware design this runs on. But stock OMOTE is
-a *developer's* firmware: adding a device, changing a button, or tweaking a layout
-means editing C++ source and reflashing the remote.
-
-**OpenRemote replaces that entirely.** Every part of your remote is configured
-visually — point, click, done:
-
-- ✅ **Add a TV** — search a built-in database of thousands of devices
-- ✅ **Design your screens** — drag buttons onto a live canvas and see it on the remote
-- ✅ **Build activities** — "Watch TV" turns on three devices in the right order
-- ✅ **Custom icons and themes** — upload your own artwork
-- ✅ **Remap physical buttons** — per device, per activity
-- ❌ **Write code** — never
-
-No IDE. No compiler. No terminal. If you can use a web page, you can build your
-own universal remote.
-
----
-
-## Features
-
-### 🎛️ Control anything
-- **Infrared (IR)** — TVs, amplifiers, Blu-ray, projectors, anything with an IR receiver
-- **Bluetooth LE** — control a Chromecast / Android TV as a native remote, no IR line-of-sight needed
-- **Wi-Fi** — network control on your local network
-- **Homebridge** — trigger lights, switches and scenes on your own smart home, locally
-
-### 🎤 Voice search over Bluetooth
-Hold the mic button and speak straight into your Chromecast or Android TV.
-Audio streams over Bluetooth LE using the native Android TV Voice protocol — the
-same way a genuine Google remote does it. No cloud, no third-party service.
-
-### 🎨 A screen worth looking at
-- **240×320 colour LCD** with custom wallpapers and themes
-- **Activities** as full swipeable pages, not cramped button lists
-- **Custom icons** — upload your own artwork per device or button
-- **Adjustable gamma, saturation and brightness** to suit the panel
-
-### 📚 Massive offline IR database
-Build a searchable IR code database from four community sources — over 100,000
-codes — and load it onto the remote's SD card. It works **completely offline**,
-forever, with no lookup service to shut down.
-
-### 🔄 Backup and restore, two ways
-- **On the remote** — back up and restore straight from the LCD menu to the SD card
-- **From WebConfig** — full backup/restore in the browser, including embedded icons and themes
-
-Your entire configuration is a file you own. Copy it, archive it, move it to
-another remote.
-
-### 🕐 Set-and-forget conveniences
-- **Network time sync (NTP)** — the clock is always right, syncing once a day
-- **Motion wake** — lifts to life when you pick it up
-- **Deep sleep power management** — tuned for real battery life
-- **USB recovery** — a rescue path even if the remote's own web page is unreachable
-
----
-
-## The three pieces
-
-<table>
-<tr>
-<td width="33%" valign="top">
-
-### 📟 Firmware
-**On-device control**
-
-Runs on the remote itself. IR, Bluetooth, Wi-Fi, the LCD interface, activities,
-macros and sleep management.
-
-*This folder.*
-
-</td>
-<td width="33%" valign="top">
-
-### 🖥️ [Studio](../studio/)
-**Desktop toolkit**
-
-Windows and Linux app. Builds the IR database, flashes firmware, prepares a new SD
-card, and recovers a remote over USB.
-
-[→ Studio](../studio/)
-
-</td>
-<td width="33%" valign="top">
-
-### 🌐 [WebConfig](../webconfig/)
-**Design from any screen**
-
-Served by the remote itself. Configure everything from a browser on your phone or
-computer. No app to install.
-
-[→ WebConfig](../webconfig/)
-
-</td>
-</tr>
-</table>
-
----
-
-<p align="center">
-  <img src="../../docs/images/openremote-firmware.jpg" alt="OpenRemote Firmware — The Open-Source Universal Remote" width="100%">
-</p>
-
-## Firmware
-
-The ESP32-S3 firmware — a PlatformIO / Arduino project. This is what runs on the
-remote: the LCD interface, IR and Bluetooth transmission, activities and macros,
-Wi-Fi, Homebridge, voice capture, sleep management and the SD-card configuration
-system.
-
-You do not have to build it: take a finished `.bin` from
-[Releases](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest) and
-install it over USB with [OpenRemote Studio](../studio/README.md).
+You do not have to build it. Take `OpenRemote_<version>.bin` from the
+[releases page](../../../../releases) and install it over USB with
+[Studio](../studio/README.md).
 
 ---
 
 ## Hardware
 
-The remote is built on the open **OMOTE Rev 5** hardware platform:
+It runs on **OpenRemote Rev 6**, and should run on **OMOTE Rev 5** without voice
+search. It does not run on OMOTE Rev 4 or older. See
+[Hardware compatibility](../../docs/HARDWARE.md).
 
-- **ESP32-S3** — 16 MB flash, 8 MB PSRAM
-- **240×320 colour LCD** with capacitive touch
-- **IR transmitter and receiver**
-- **I²S microphone** for voice search
-- **Accelerometer** for motion wake
-- **microSD** for configuration, themes, icons and the IR database
-- **USB-C** charging with battery fuel gauge
+It uses:
 
-Hardware files: [OpenRemote-Hardware](https://github.com/LORDSn1per/OpenRemote-Hardware)
+- ESP32-S3 with 16 MB flash and 8 MB PSRAM
+- 240×320 colour LCD with capacitive touch
+- Infrared transmitter and receiver
+- microSD card for settings, WebConfig, themes, icons and the infrared database
+- Motion sensor to wake up when lifted, and battery gauge
+- I2S microphone for voice search (Rev 6)
+
+---
+
+## Features
+
+- **Infrared**: send commands, and learn them from an existing remote
+- **Bluetooth**: control Android TV and Chromecast like their own remote
+- **Voice search**: hold the microphone button and speak; the audio goes to the TV
+  over Bluetooth
+- **Smart home**: Home Assistant, MQTT and Homebridge
+- **Activities, devices and macros** as pages to swipe through
+- **Infrared database** on the SD card, searched by the remote itself, offline
+- **Backup and restore** on the SD card, from the remote or WebConfig. A backup
+  contains Wi-Fi passwords and logins in readable form
+- **Clock** set over the network once a day
+- **Power saving**: sleeps when idle, wakes when lifted
+
+<p align="center">
+  <img src="../../docs/images/openremote-demo.gif" alt="Swiping between activities on the remote" width="270">
+</p>
+
+### On the screen
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="../../docs/images/screen-settings-home.png" alt="Settings home with the battery card and connection switches" width="100%"><br><sub><b>Settings</b> — battery at a glance, then every connection one tap away</sub></td>
+    <td align="center" width="33%"><img src="../../docs/images/screen-display-settings.png" alt="Display settings with sliders, switches and dropdowns" width="100%"><br><sub><b>Display</b> — large slider knobs that are easy to grab</sub></td>
+    <td align="center" width="33%"><img src="../../docs/images/screen-brightness-panel.png" alt="Brightness panel over the Activities page" width="100%"><br><sub><b>Brightness panel</b> — tap the status pill from any page</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../../docs/images/screen-charging.png" alt="Charging animation showing 100 percent" width="100%"><br><sub><b>Charging</b> — shown for a few seconds when you plug in</sub></td>
+    <td align="center"><img src="../../docs/images/screen-backup-restore.png" alt="Backup and Restore page listing saved backups" width="100%"><br><sub><b>Backup / Restore</b> — full backups saved to the SD card, restored with one tap</sub></td>
+    <td align="center"><img src="../../docs/images/screen-backup-progress.png" alt="Backup progress started from Studio" width="100%"><br><sub><b>Progress</b> — shown on the remote, whether started from Studio, WebConfig or the remote itself</sub></td>
+  </tr>
+</table>
+
+### Widgets
+
+Live tiles that redraw themselves from real data: **Weather**, **Battery**,
+**Power** and **Media** from the library, or widgets you build yourself. Every widget comes in
+two sizes — **large**, three columns and two rows, or **slim**, a single row the
+height of a button. A slim widget keeps each element's headline value and leaves
+out media artwork. Tap any widget to open it full screen.
+
+**Custom widgets.** Combine up to three elements — **time and date**,
+**weather**, **battery** and **media** — into one widget, give it a name and a
+Widget Wallpaper, and place it large or slim. The time element can put the date
+before or after the time. A media element that shares a widget can:
+
+- **show only while something is playing** — the other elements fill the widget
+  until playback starts, then the media slides in beside them;
+- **take over the whole widget while playing** — the media slides across to show
+  the title, progress and artwork, and hands back when playback stops.
+
+**Auto hiding.** A media-only widget can take up no rows at all while nothing is
+playing. When playback starts it grows into place from its top edge and smoothly
+pushes everything below it down by its one or two rows; when playback stops the
+page closes up again. The screen designer always shows it at full size.
+
+With a dock paired, the weather is fetched and kept by the dock, and the remote
+only asks for it while a weather widget is on screen — so the remote's own Wi-Fi
+stays off.
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="../../docs/images/screen-custom-widgets.png" alt="Custom widgets for time, weather and battery, large and slim" width="100%"><br><sub><b>Custom widgets</b> — time, weather and battery, large and slim</sub></td>
+    <td align="center" width="33%"><img src="../../docs/images/screen-widget-media-idle.png" alt="A widget with media hidden while nothing plays" width="100%"><br><sub><b>Nothing playing</b> — weather and battery fill the widget</sub></td>
+    <td align="center" width="33%"><img src="../../docs/images/screen-widget-media-playing.png" alt="Media taking over the widget while playing" width="100%"><br><sub><b>Playing</b> — media slides in and takes the widget over</sub></td>
+  </tr>
+</table>
+
+<img src="../../docs/images/webconfig-custom-widget-editor.png" alt="The custom widget editor in WebConfig" width="100%">
+
+<sub><b>Built in WebConfig</b> — pick the elements, name and wallpaper, and preview <i>Nothing playing</i> and <i>Playing</i> before you save.</sub>
+
+### Button shortcuts
+
+Two button combinations work from anywhere, whatever page the remote is showing
+and whatever the buttons are bound to. Both also fire the buttons' own normal
+commands, so use keys whose commands are harmless to send.
+
+| Hold | Does |
+|---|---|
+| **Stop + Forward** together | Jumps straight into Settings and takes touch out of the way, so the D-pad and OK navigate the menus. Press Back from the Settings home to leave again. |
+| **Red + Blue** for 7 seconds | Restores the safe Adafruit display settings and reboots immediately, with no confirmation. |
+
+The Red + Blue reset exists for a screen you cannot read — the wrong panel
+driver, inverted colours, a bus clock the fitted panel will not take. A
+confirmation dialog on an unreadable screen would be no help, so there isn't
+one; holding two specific keys for seven seconds is the confirmation. It restores
+the Adafruit module, colour inversion off, the Arduino_GFX driver, a 20 MHz LCD
+clock, double buffering and default pressure — the combination that works on
+every supported panel. Nothing else is touched: your activities, devices, Wi-Fi
+and pairings are all left alone.
+
+If the screen is readable, **Settings > Display > LCD** is the better route. It
+sets a whole matched configuration for Adafruit, BuyDisplay-ILI9341 or
+BuyDisplay-ST7789V and asks before restarting, and cancelling changes nothing.
+
+---
+
+## Smart home
+
+Three integrations. They are independent, and none requires the others.
+
+### Home Assistant
+
+OpenRemote reads your entity list straight from the server, so you tick the
+lights, switches and scenes you want rather than typing anything. A light
+arrives already knowing what it is and how to turn it on.
+
+Tiles show **live state** — a light tile reads *on* or *off* from the server
+rather than assuming your last press worked, and a cover reads *open*, because
+Home Assistant does not use the same word for every kind of thing.
+
+You need a **long-lived access token**, created at the bottom of your Home
+Assistant profile page. The remote stores it in readable form, on its SD card too,
+and it is part of every backup.
+
+### MQTT
+
+A broker is a message noticeboard on your network. OpenRemote publishes a topic
+and a payload, and anything listening reacts. It reaches hardware no hub knows
+about — a bare ESP32 in the shed, a Tasmota plug, an MQTT-native doorbell — and
+needs no hub at all.
+
+Give a button a **state topic** as well and its tile shows the last value the
+broker reported, so a garage button can read *OPEN*.
+
+### Homebridge
+
+Import accessories from a Homebridge server on your network, the same way as
+Home Assistant entities. Useful if Homebridge is already your hub.
+
+### With or without the dock
+
+Every one of these works without a dock. Each has a switch deciding whether the
+**dock** or the **remote** does the talking, and the settings page tells you
+what the choice costs in your particular setup:
+
+| | Through the dock | From the remote |
+|---|---|---|
+| Sending a command | Immediate | A few seconds to wake Wi-Fi |
+| Live tile state | Arrives the moment it changes, even while the remote sleeps | Polled every few seconds, only while the screen is awake |
+| Battery | Costs nothing | Costs Wi-Fi time |
+
+---
+
+## The dock
+
+The remote works with the OpenRemote dock, a mains-powered companion that sends
+infrared and RF433 from another room and relays smart home commands over its own
+Wi-Fi connection. Its firmware is not part of this repository; it comes from the
+[original project](https://github.com/LORDSn1per/OpenRemote-Firmware/releases).
+
+They talk over ESP-NOW in a format that both must match exactly. `static_assert`
+pins the size of the structs; do not change them, or paired docks will misread the
+remote.
 
 ---
 
@@ -263,15 +262,5 @@ Change it in [`version.ini`](version.ini) only, and describe the change in
 
 ## Credits
 
-Built on the open hardware platform created by the
-[OMOTE Community](https://github.com/OMOTE-Community) — full credit to that
-project for the design this runs on. OpenRemote is an independent fork with
-substantial additions: the configuration system, Studio, WebConfig, Bluetooth
-voice, Homebridge support, and the no-code workflow that ties it together.
-
----
-
-<p align="center">
-  <strong>Open. Powerful. Yours.</strong><br>
-  <sub>No cloud · No accounts · No subscriptions · No compromises</sub>
-</p>
+The hardware comes from the [OMOTE community](https://github.com/OMOTE-Community)
+and [OpenRemote](https://github.com/LORDSn1per/OpenRemote-Hardware).

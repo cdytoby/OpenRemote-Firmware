@@ -1,11 +1,5 @@
 # To do
 
-## Rewrite the main README
-
-`README.md` at the top of the repository needs a rewrite. Also outdated there:
-the component versions, and the download links, which point to the original
-author's releases.
-
 ## Remove the dock from WebConfig
 
 Decided: WebConfig contains nothing about the dock. Studio keeps its ability to
@@ -22,7 +16,8 @@ flash the dock's firmware (*Set Up a New Dock*) exactly as it is.
   WebConfig no longer offers it. Raise the version.
 - **Texts**: "The dock" and other mentions in `src/webconfig/README.md`, and
   "Set Up a New Dock" in `src/studio/README.md`, which says later dock updates go
-  over the air: without this they need USB and Studio.
+  over the air: without this they need USB and Studio. Also the dock in the main
+  `README.md` and `src/remote/README.md`.
 
 ## Remove Update Firmware from Studio
 
@@ -37,14 +32,15 @@ may not be on the card yet.
   `/usb/flash-firmware` and `flash_remote_application()`; say on *Setup New Remote*
   that it also updates.
 - Texts: "Which firmware file" and "Recovery" in `src/studio/README.md`,
-  "Updating" in `src/webconfig/README.md`, and `require_complete_image()`.
+  "Updating" in `src/webconfig/README.md`, "Updating" and the compatibility table
+  in the main `README.md`, and `require_complete_image()`.
 
 ## Next release: warn about installing over Wi-Fi
 
 From 6.17 the remote's only file is the complete image. Firmware before 6.15 accepts
 it from an older WebConfig over Wi-Fi and writes it to the wrong place. Say in the
-release notes that it must be installed over USB with Studio. The download link in
-the main `README.md` still points to an application-only file.
+release notes that it must be installed over USB with Studio, as the main
+`README.md` does.
 
 ## Back up and restore the remote's settings
 
@@ -65,6 +61,16 @@ save everything to the computer and put it back.
   it, no encryption.
 - **To decide**: restore on a different remote? Bluetooth pairings may not work
   there, and the radio calibration belongs to one board.
+
+## Correct WebConfig's hints about backups
+
+WebConfig says below the Home Assistant token and the MQTT password "Kept on the
+remote itself, never written into a backup file" (`haTokenHint`,
+`mqttPasswordHint`). That is wrong: the firmware writes both, the Wi-Fi passwords
+and the Homebridge login into `runtime.json` and so into every backup.
+
+- **WebConfig**: say so in both hints, and warn when a backup is saved to the
+  computer. Raise its version.
 
 ## Keep settings in one place, the SD card
 
@@ -103,53 +109,11 @@ Only simulated: a card the remote cannot read (exFAT, or none), and the question
 Studio then asks. Not tried: a large card, where formatting takes longer, and
 whether a computer reads the formatted card.
 
-## OMOTE Rev 4 support
+## OMOTE Rev 5 and Rev 4
 
-**Finding (2026-12-26): the firmware in this repository does not run on an OMOTE
-Rev 4.** Neither the remote firmware nor the sensor test does. They are built for
-the ESP32-S3; Rev 4 has an original ESP32, a different processor. Studio also
-refuses that chip. Compared from the KiCad board files and parts lists of
-[OMOTE Rev 4](https://github.com/OMOTE-Community/OMOTE-Hardware) and
-[OpenRemote Rev 6](https://github.com/LORDSn1per/OpenRemote-Hardware), not on
-real boards:
+What is known about both boards is in [HARDWARE.md](HARDWARE.md).
 
-| | OMOTE Rev 4 | OpenRemote Rev 6 |
-|---|---|---|
-| Processor | ESP32-PICO-D4 | ESP32-S3-WROOM-1-N16R8 |
-| Flash | 4 MB | 16 MB |
-| Extra memory (PSRAM) | none | 8 MB |
-| Display connection | SPI: SCK 18, MOSI 23, CS 5, DC 9 | 8-bit parallel: data 48, 47, 21, 14, 13, 12, 11, 10; WR 41, RD 42, CS 39, DC 40 |
-| Display power, backlight | GPIO 10, 4 | GPIO 38, 9 |
-| Buttons | matrix wired directly to 10 GPIOs | TCA8418 keypad chip on I2C, interrupt on GPIO 8 |
-| Button backlight | none | GPIO 46 |
-| microSD card | none | yes |
-| Microphone | none | yes, shares the SD card's pins |
-| I2C (SDA, SCL) | GPIO 19, 22 | GPIO 20, 19 |
-| Infrared: LED, receiver, receiver power | GPIO 33, 15, 25 | GPIO 5, 4, 6 |
-| Motion interrupt, charge status | GPIO 13, 21 | GPIO 2, 1 |
-| Same on both | 2.8" 240x320 touchscreen, LIS3DH motion sensor, MAX17048 battery gauge, TP4056 charger, CH340C USB | |
-
-What stands in the way of a port:
-
-- **Flash**: the firmware is 2.8 MB, with two 3.2 MB slots for updates. In 4 MB
-  only one fits, so no updates over Wi-Fi.
-- **Memory**: the firmware counts on PSRAM for the screen, web server and
-  backups.
-- **No SD card**: configuration, WebConfig, icons, themes and the infrared
-  database all live on it. This alone would mean a different design.
-
-To do, only if Rev 4 is ever to be supported:
-
-- [ ] Decide whether it is worth it. The
-      [OMOTE firmware](https://github.com/OMOTE-Community/OMOTE-Firmware) already
-      supports Rev 1 to 4 and is the sensible choice for that board.
-- [ ] Find out how much works without an SD card and PSRAM.
-- [ ] Move the pins, display and keypad code behind a board selection, and add a
-      PlatformIO environment for the ESP32.
-- [ ] Teach Studio about the chip and a 4 MB flash layout.
-
-**OMOTE Rev 5** is a different matter: same ESP32-S3 module, and every GPIO the
-firmware uses is wired the same, except that Rev 5 has no microphone (GPIO 45
-only drives an LED). The firmware should run there without voice search.
-
-- [ ] Test the sensor test and the remote firmware on an OMOTE Rev 5.
+- [ ] **Rev 5** should work without voice search. Run the sensor test and the
+      remote firmware on one, then update `HARDWARE.md` and the main `README.md`.
+- [ ] **Rev 4** does not work. Decide whether a port is worth it; it would be close
+      to a rewrite.

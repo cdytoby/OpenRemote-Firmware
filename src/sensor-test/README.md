@@ -4,8 +4,14 @@ Hardware self-test firmware for the remote. It checks every display bus pin, the
 SD card and the microphone, prints a pass/fail report to the USB serial monitor
 (115200 baud), and then shows live sensor readings on the screen.
 
-To install it, open Studio, press **Detect**, then **Install Sensor Test**, and
-choose the file built below. The SD card, with the remote's settings, is not
+It runs on OpenRemote Rev 6. It should also run on OMOTE Rev 5, but the microphone
+check cannot pass there, because that board has none. See
+[Hardware compatibility](../../docs/HARDWARE.md).
+
+To install it, download `OpenRemote_SensorTest_<version>.bin` from the
+[releases page](../../../../releases), or build it as described below. In Studio's
+*Setup New Remote*, press **Detect**, then **Install Sensor Test**, and choose the
+file. The SD card, with the remote's settings, is not
 changed. Afterwards, choose the OpenRemote firmware on the same page and press
 **Install** to have everything back, except Bluetooth pairings and battery
 history.

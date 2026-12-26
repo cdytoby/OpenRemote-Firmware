@@ -1,7 +1,6 @@
 <div align="center">
-  <img src="../../docs/images/openremote-studio.jpg" alt="OpenRemote Studio — design, configure, control" width="100%">
 
-  ### The desktop toolkit
+  # OpenRemote Studio
 
   Turns a bare circuit board into a working remote, finds the infrared codes
   for your equipment, and rescues a remote that will not start.
@@ -16,27 +15,23 @@
 
 ---
 
-> **New in Studio 2.87: the entire Logitech Harmony IR database.** The remote
-> can now store ALL of it: **257,210 devices with over 13 million IR
-> commands**. Build it in *IRDB Builder* with *Logitech Harmony* ticked. It
-> goes into the same OpenRemote.irdb as the Flipper, IRDB and LIRC devices,
-> giving 271,761 devices in one 129 MB file, and the remote searches it
-> straight from WebConfig.
->
-> **You need the latest Studio (2.88 or newer) and WebConfig (3.45 or newer)**, plus remote
-> firmware 5.86 or newer. Older versions cannot read the new database format.
-
 ## Download
 
-Always the newest build:
+Studio, the firmware and WebConfig are on the
+[releases page](../../../../releases):
 
-| Platform | Download |
+| Platform | File |
 |---|---|
-| **Windows** — 10 and 11, 64-bit | [**Download for Windows**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Windows.zip) |
-| **Linux** — x86_64 | [**Download for Linux**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Linux.AppImage) |
+| **Windows** — 10 and 11, 64-bit | `OpenRemote-Studio-<version>-Windows.zip` |
+| **Linux** — x86_64 | `OpenRemote-Studio-<version>-Linux.tar.gz` |
 
 There is nothing to install and no account to make. Python and everything else
 Studio needs is included. Only *IRDB Builder* needs internet access.
+
+Studio works with OpenRemote Rev 6 and, untested, OMOTE Rev 5; see
+[Hardware compatibility](../../docs/HARDWARE.md). For use with the original
+project's firmware, see
+[Compare to the original](../../README.md#compare-to-the-original).
 
 ---
 
@@ -66,9 +61,6 @@ separately; delete these as well to remove every trace:
 | `%LOCALAPPDATA%\OpenRemote Studio` | `~/.cache/OpenRemoteStudio` |
 
 ### Linux notes
-
-Up to 2.88 the download is an AppImage: mark it executable (`chmod +x`) and run
-it. Later versions are a `.tar.gz` to extract.
 
 - **Nothing happens on a double-click.** Some file managers do not start
   programs. Open a terminal in the folder and type `./"OpenRemote Studio"`. If
@@ -110,7 +102,8 @@ and the Logitech Harmony archive. Together that is 271,761 devices in about
 adds, and you can search all of them or only Logitech Harmony.
 
 To put the database on a remote, use WebConfig: it sends it straight to the SD
-card, and the remote then searches it on its own.
+card, and the remote then searches it on its own. The database needs remote
+firmware 5.86 and WebConfig 3.45, or newer.
 
 ### Setup New Remote
 Writes the firmware, partition table and a complete SD card in one pass, to a
@@ -188,7 +181,8 @@ After Detect, **Install Sensor Test** installs a hardware self-test instead. It
 checks every display bus pin, the SD card and the microphone, and prints a
 pass/fail report to the USB serial monitor. The SD card, with your
 settings, is not changed; Bluetooth pairings are lost. Studio asks for its file,
-which is not included: build it from [`src/sensor-test/`](../sensor-test/).
+`OpenRemote_SensorTest_<version>.bin`, which is on the releases page. More in
+[Sensor Test](../sensor-test/README.md).
 
 Afterwards, choose the OpenRemote firmware and WebConfig and press **Install**.
 
@@ -266,6 +260,5 @@ Once a build script has created `.venv`, in `src/studio`:
 |---|---|
 | `.\.venv\Scripts\python app\openremote_studio.py` | `.venv/bin/python app/openremote_studio.py` |
 
-Packages are attached to
-[Releases](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest)
-rather than committed.
+Packages are attached to the [releases](../../../../releases) rather than
+committed.

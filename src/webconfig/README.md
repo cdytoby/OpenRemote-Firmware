@@ -1,7 +1,6 @@
 <div align="center">
-  <img src="../../docs/images/openremote-webconfig.jpg" alt="OpenRemote WebConfig — configure from any screen" width="100%">
 
-  ### Configure from any screen
+  # OpenRemote WebConfig
 
   The remote serves its own configurator over your Wi-Fi. Open it on a laptop
   or a phone — nothing to install, no app, no account.
@@ -36,7 +35,7 @@ you edit. Drag activities, buttons and macros onto a page, and set its theme.
 
 ### Widgets
 
-Place the **Weather**, **Battery** and **Media** widgets, or build your own on
+Place the **Weather**, **Battery**, **Power** and **Media** widgets, or build your own on
 the **Widgets** page: up to three elements — time and date, weather, battery and
 media — under a name of your choosing, on a Widget Wallpaper. Any widget can be
 **large** (three columns, two rows) or **slim** (one row, the height of a
@@ -95,6 +94,9 @@ identical whether it was made here or from the remote's own screen, and either
 one can restore the other. Backups can be kept on the computer or on the SD
 card, and progress is shown on both the page and the remote's display.
 
+A backup contains your Wi-Fi passwords and the logins for Home Assistant, MQTT and
+Homebridge in readable form. Do not share it.
+
 There is also a file manager for the SD card, with guards that refuse to delete
 anything the remote needs to start.
 
@@ -114,13 +116,17 @@ leaving you with a half-written configurator you would need a cable to fix.
 **The remote's firmware** is updated over USB, with *Recovery → Update Firmware*
 in [Studio](../studio/README.md).
 
-[**Download the latest WebConfig →**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-WebConfig-3.50.html)
+Both files are on the [releases page](../../../../releases). To use WebConfig with
+the original project's firmware, see
+[Compare to the original](../../README.md#compare-to-the-original).
 
 ---
 
 ## The dock
 
-If a dock is paired, WebConfig gains its controls:
+The dock's own firmware comes from the
+[original project](https://github.com/LORDSn1per/OpenRemote-Firmware/releases). If
+a dock is paired, WebConfig gains its controls:
 
 - **Transmit IR from** — this remote, the dock, or both at once.
 - **Dock RF433** — enable the 433 MHz transmitter, and **learn** a signal from
