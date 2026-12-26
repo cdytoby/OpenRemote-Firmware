@@ -148,6 +148,8 @@ This fork is based on these versions of the original:
 
 - Firmware is one file, for new remotes and for updates
 - Firmware is installed over USB with Studio only, no longer over Wi-Fi
+- All settings are on the SD card, Bluetooth pairings and logins included. The card
+  holds your passwords in readable form
 - Studio shows a console window on Windows, and is a `.tar.gz` instead of an AppImage
   on Linux
 - Sensor Test is a separate download, no longer included in Studio
@@ -186,6 +188,9 @@ projects.
     src/          the components; each README explains how to build it
     docs/         hardware notes, to-do list
     releases/     finished builds (not in Git)
+
+The remote firmware, WebConfig and Studio have tests that run without a remote; see
+"Testing" in each README.
 
 Each component has its own version, following [semantic versioning](https://semver.org):
 `major.minor.patch`, such as `7.0.0`. Raise

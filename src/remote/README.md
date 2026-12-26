@@ -23,6 +23,26 @@ It runs on OpenRemote Rev 6, and should run on OMOTE Rev 5 without voice search.
 If the remote runs the original project's firmware, do not install this file over
 Wi-Fi with the original WebConfig. It would be written to the wrong place.
 
+## Settings on the SD card
+
+All settings are on the SD card, in the folder `/config`, and move with it to another
+remote. Internal flash only has a copy, for the moment before the card is read and for a
+start without a card.
+
+| File | Holds |
+|---|---|
+| `settings.json` | Display, clock, sleep, buttons, paired docks and all other settings |
+| `credentials.json` | Wi-Fi networks and the Homebridge, MQTT and Home Assistant logins |
+| `bluetooth.json` | Bluetooth pairings, per remote: they only work with the remote that made them |
+| `runtime.json` | Not settings: devices, activities, macros and pages |
+
+`credentials.json` and `bluetooth.json` are readable for anyone who has the card. If a
+file is damaged, the remote uses the version before, `….previous.json`.
+
+Battery history is not a setting: it is kept in internal flash. The remote copies it to
+`/logs/battery-history.json` when a charger or USB cable is connected, once a day and
+before deep sleep, and reads that copy only when its flash has been erased.
+
 ## Features
 
 **New in this fork**
@@ -129,6 +149,20 @@ in it:
 
 If the wrong serial port is used, add `--upload-port` or `--port` with the right
 one.
+
+### Testing
+
+```sh
+python src/remote/test/run.py
+```
+
+This tests how settings, Bluetooth pairings and battery history are read from and written
+to the SD card, on the computer and without a remote. It compiles the functions out of
+`OpenRemote_1.0.ino` with a pretend SD card. It needs Python, a C++ compiler (g++, clang++
+or Visual Studio with C++), and one finished build, which downloads ArduinoJson.
+
+A new test is a `check(...)` in `test/settings_test.cpp`. If a tested function is renamed
+or moved, `run.py` says which marker to update.
 
 ### Project layout
 

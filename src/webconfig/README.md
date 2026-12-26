@@ -69,6 +69,7 @@ server, where every extra request is slow.
     release-webconfig.ps1        makes a release on Windows
     release-webconfig.sh         makes a release on Linux
     test-webconfig-upload.cjs    tests the upload code, with Node.js
+    test-webconfig-sync.cjs      tests which settings a sync sends, with Node.js
 
 ### Making a release
 
@@ -85,10 +86,11 @@ look for it.
 
 ### Testing
 
-After changing the upload code, run from the repository root:
+With [Node.js](https://nodejs.org) installed, run from the repository root:
 
 ```sh
 node src/webconfig/test-webconfig-upload.cjs src/webconfig/WebConfig.html
+node src/webconfig/test-webconfig-sync.cjs src/webconfig/WebConfig.html
 ```
 
 ### Editing with scripts

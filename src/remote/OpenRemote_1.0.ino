@@ -71,6 +71,7 @@ static constexpr char OPENREMOTE_FIRMWARE_MARKER[] =
 #include <driver/i2s_std.h>
 #include <driver/uart.h>
 #include <esp_pm.h>
+#include <esp_mac.h>
 #include <esp_rom_sys.h>
 #include <esp_sleep.h>
 #include <esp_sntp.h>
@@ -308,6 +309,12 @@ static const char *WEB_CONFIG_PATH = "/www/index.html";
 static const char *RUNTIME_CONFIG_PATH = "/config/runtime.json";
 static const char *RUNTIME_CONFIG_UPLOAD_PATH = "/tmp/runtime.upload.json";
 static const char *RUNTIME_CONFIG_BACKUP_PATH = "/config/runtime.previous.json";
+// The remote's own settings. See "Settings on the SD card".
+static const char *SETTINGS_PATH = "/config/settings.json";
+static const char *CREDENTIALS_PATH = "/config/credentials.json";
+static const char *BLUETOOTH_PATH = "/config/bluetooth.json";
+static const char *BATTERY_HISTORY_PATH = "/logs/battery-history.json";
+static const char *RUNTIME_EXPORT_PATH = "/tmp/runtime.export.json";
 static const char *DEVICE_INDEX_PATH = "/devices/index.txt";
 static const char *IRDB_PATH = "/irdb/OpenRemote.irdb";
 static const char *IRDB_SEARCH_INDEX_PATH = "/irdb/search.jsonl";
@@ -625,6 +632,10 @@ Arduino_GFX *agfx = agfxLcd;
 // 0 = LovyanGFX (DMA), 1 = Arduino_GFX (synchronous, no DMA). Loaded from
 // Preferences at boot; changing it requires a reboot to take effect.
 uint8_t displayDriverChoice = 0;
+// The driver that is running. displayDriverChoice is the saved choice, which a
+// menu, a sync or a restored backup can change long before the restart that
+// applies it; drawing with the other driver meanwhile would break the screen.
+uint8_t activeDisplayDriver = 0;
 // Settings > Debug "Module": which physical LCD panel is fitted, not which
 // driver renders to it (displayDriverChoice, above). 0 = Adafruit (this
 // firmware's original hardware). 1 = BuyDisplay's 2.8" 240x320 capacitive
@@ -747,7 +758,7 @@ bool backlightPwmFrequencyValid(uint32_t hz) {
 // of the GPIO matrix routing LCD_CAM uses, so this can be set after init
 // without conflicting with it.
 void applyLcdDriveStrength() {
-  if (displayDriverChoice != 0) return;
+  if (activeDisplayDriver != 0) return;
   gpio_drive_cap_t cap = (gpio_drive_cap_t)constrain((int)lcdDriveStrength, 0, 3);
   static const int busPins[] = {
     PIN_LCD_WR, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2, PIN_LCD_D3,
@@ -1736,16 +1747,16 @@ bool homebridgeViaDock = false;
 
   Configured from WebConfig rather than compiled in the way OMOTE's
   secrets.h was, so it can be changed without a rebuild and is covered by
-  backup and restore. The credentials live in NVS beside the Homebridge
-  ones and never travel in runtime.json.
+  backup and restore. The credentials are in /config/credentials.json on the
+  SD card, beside the Homebridge ones.
 */
 /*
   Home Assistant.
 
   A different thing from MQTT rather than a layer on top of it: HA knows what
   an entity is, so WebConfig can list them and the user can pick. The token is
-  a long-lived access token created in HA's own profile page; it lives in NVS
-  and never travels in runtime.json.
+  a long-lived access token created in HA's own profile page; it is in
+  /config/credentials.json on the SD card.
 */
 bool haEnabled = false;
 String haBaseUrl;
@@ -2216,8 +2227,17 @@ bool stationFallbackToSetupAp = false;
 unsigned long ntpSyncStartedMs = 0;
 unsigned long networkShutdownAtMs = 0;
 int16_t lastNtpSyncYDay = -1;
-bool runtimeSettingsSavePending = false;
-unsigned long runtimeSettingsSaveAtMs = 0;
+volatile bool settingsSavePending = false;
+volatile bool widgetRangesSavePending = false;
+volatile bool pairingsSavePending = false;
+bool batteryHistorySavePending = false;
+volatile bool settingsSaveBlocked = false;   // factory reset: nothing may be written back
+bool cardSettingsLoaded = false;             // the card's settings are in memory
+bool cardPairingsLoaded = false;
+unsigned long settingsSaveAtMs = 0;
+unsigned long pairingsSaveAtMs = 0;
+unsigned long batteryHistorySaveAtMs = 0;
+uint32_t batteryHistorySavedEpoch = 0;
 bool customKeyboardCaps = false;
 bool customKeyboardSymbols = false;
 int wifiScanCount = -2;
@@ -3484,10 +3504,14 @@ void neutraliseRev5DisplayBusForDeepSleep();
 void suspendBacklightPwmForSleep();
 void restoreBacklightPwmAfterSleep();
 void saveSettings();
-void scheduleRuntimeSettingsSave();
+void cacheSettings();
+void scheduleSettingsSave();
+void scheduleBluetoothPairingsSave(uint32_t delayMs);
+void scheduleBatteryHistorySave();
+void flushSettingsToCard();
+void savePendingSettings();
 void saveWeatherReading();
 void loadWeatherReading();
-bool persistSettingsToRuntimeConfig();
 void rebuildDisplayColourLut();
 void applyDisplayControllerSettings();
 bool bluetoothRuntimeRequired();
@@ -3527,7 +3551,7 @@ void deleteSdTree(const String &path);
 void applyDisplayPanelPreset(const DisplayPanelPreset &preset);
 void serviceDisplayRescueCombo(unsigned long now);
 // Both Display page renderers build the LCD Panel row, and both sit above the
-// implementation, which needs preferences and persistSettingsToRuntimeConfig().
+// implementation, which needs saveSettings() and flushSettingsToCard().
 uint8_t lcdPanelDropdownSelection();
 void lcdPanelDropdownEvent(lv_event_t *e);
 bool relayIrToDock(const DeviceCommand &command);
@@ -4270,6 +4294,7 @@ void serviceHardwarePowerHold(unsigned long now) {
       (uint32_t)(now - hardwarePowerPressedMs) < 7000UL) return;
   hardwarePowerLongTriggered = true;
   Serial.println("Hardware power held for seven seconds: rebooting");
+  flushSettingsToCard();
   Serial.flush();
   delay(40);
   ESP.restart();
@@ -5213,6 +5238,7 @@ void resetBatteryDischargeLearning() {
   } else {
     saveBatteryDischargeModel();
   }
+  scheduleBatteryHistorySave();
   Serial.println("Battery model: learned discharge average reset by user");
 }
 
@@ -5929,6 +5955,9 @@ void serviceBatteryHistory(unsigned long now, bool force) {
   batteryHistory.next = (batteryHistory.next + 1) % 49;
   if (batteryHistory.count < 49) batteryHistory.count++;
   saveBatteryHistory();
+  if ((uint32_t)epoch - batteryHistorySavedEpoch >= 24UL * 60UL * 60UL) {
+    scheduleBatteryHistorySave();
+  }
   Serial.printf("Battery history: %.1f%% at %lu\n", percent, (unsigned long)epoch);
 }
 
@@ -6053,6 +6082,7 @@ void saveWifiProfiles() {
   preferences.putString("ssid", selected >= 0 ? selectedWifiSsid : "");
   preferences.putString("pass", selected >= 0 ? wifiProfiles[selected].password : "");
   preferences.end();
+  scheduleSettingsSave();
 }
 
 void saveWifiCredentials(const String &ssid, const String &password) {
@@ -6270,6 +6300,7 @@ void saveHomeAssistantCredentials(const String &baseUrl, const String &token) {
   preferences.putString("haUrl", haBaseUrl);
   preferences.putString("haToken", haToken);
   preferences.end();
+  scheduleSettingsSave();
 }
 
 void saveMqttCredentials(const String &host, uint16_t port, const String &username,
@@ -6286,6 +6317,7 @@ void saveMqttCredentials(const String &host, uint16_t port, const String &userna
   preferences.putString("mqPass", mqttPassword);
   preferences.putString("mqCid", mqttClientId);
   preferences.end();
+  scheduleSettingsSave();
 }
 
 void saveHomebridgeCredentials(const String &address, const String &username,
@@ -6298,9 +6330,17 @@ void saveHomebridgeCredentials(const String &address, const String &username,
   preferences.putString("hbUser", homebridgeUsername);
   preferences.putString("hbPass", homebridgePassword);
   preferences.end();
+  scheduleSettingsSave();
 }
 
+// Saves a changed setting. The SD card holds the settings; internal flash gets
+// the copy the remote starts with before it can read the card.
 void saveSettings() {
+  cacheSettings();
+  scheduleSettingsSave();
+}
+
+void cacheSettings() {
   preferences.begin(PREFERENCES_NAMESPACE, false);
   preferences.putBool("wifi", wifiOn);
   preferences.putBool("wifiKeep", keepWifiConnected);
@@ -6313,6 +6353,10 @@ void saveSettings() {
   preferences.putBool("dockLed", dockLedOnTransmit);
   preferences.putUChar("dockLedBri", dockLedBrightness);
   preferences.putBool("hbViaDock", homebridgeViaDock);
+  preferences.putBool("mqEn", mqttEnabled);
+  preferences.putBool("mqViaDock", mqttViaDock);
+  preferences.putBool("haEn", haEnabled);
+  preferences.putBool("haViaDock", haViaDock);
   preferences.putUChar("enTxPwr", espNowTxPower);
   preferences.putBool("clock", clockEnabled);
   preferences.putBool("ntp", clockUseInternetTime);
@@ -6353,11 +6397,8 @@ void saveSettings() {
   preferences.putString("city", clockCityName);
   preferences.putShort("utcOffset", clockUtcOffsetMinutes);
   preferences.putString("remoteName", remoteName);
-  // Written here as well as from their own dropdowns. applySettingsJson()
-  // restores these from runtime.json and is followed by a saveSettings() call;
-  // if that call did not carry them to NVS, the very next boot would read the
-  // old NVS value back over the restored one, because loadSettings() runs long
-  // before the SD copy is consulted.
+  // The display starts before the SD card can be read, so it always starts from
+  // this copy.
   preferences.putUChar("menuStyle", menuStyle);
   preferences.putUChar("swipeStyle", pageSwipeStyle);
   preferences.putUShort("swipeMs", pageSwipeMs);
@@ -8636,9 +8677,16 @@ void serviceBluetoothLinkSetup(unsigned long now) {
 void serviceBluetooth(unsigned long now) {
   serviceBluetoothLinkSetup(now);
   serviceForgetBluetoothPairing(now);
+  static bool wasConnected = false;
+  if (wasConnected != bleConnected) {
+    wasConnected = bleConnected;
+    scheduleBluetoothPairingsSave(bleConnected ? 30000 : 1000);
+  }
   if (bleBondStateSavePending) {
     bleBondStateSavePending = false;
     saveSettings();
+    // The host stores the last records shortly after this.
+    scheduleBluetoothPairingsSave(3000);
   }
   if (bleDeviceProvisionPending) {
     bleDeviceProvisionPending = false;
@@ -9309,40 +9357,21 @@ void copyDisplayTextAscii(const char *source, char *destination, size_t size) {
   destination[out] = '\0';
 }
 
+bool saveSettingsToCard(JsonObjectConst incoming = JsonObjectConst());
+bool saveRuntimeConfigDocument(JsonDocument &doc, String &error);
+
 void applySettingsJson(JsonVariantConst settings) {
   if (settings.isNull()) return;
   bool previousWifiOn = wifiOn;
 
-  /*
-    Credentials, if this config carries any.
-
-    Every field is applied only when the block actually contains it, and the
-    block only when it exists at all - so a backup written before 5.10, or a
-    sync from a WebConfig that does not model these, leaves what the remote
-    already has. Silently blanking a working Homebridge login because an older
-    file did not mention it would be a far worse failure than not restoring it.
-  */
+  // Everything here comes from the SD card, which decides: an empty value is a
+  // value too, such as a network that was forgotten. What arrives from WebConfig
+  // or a backup has already been filtered by mergeIncomingSettings().
   JsonObjectConst credentials = settings["credentials"].as<JsonObjectConst>();
   if (!credentials.isNull()) {
-    /*
-      An empty string is not a value, it is the absence of one.
-
-      "" is a perfectly valid const char *, so testing the pointer alone
-      applied it and blanked the target. WebConfig does not model this block
-      and re-uploads whatever it read at page load, so once runtime.json held
-      an empty credentials block - which it does after a factory reset, since
-      persistSettingsToRuntimeConfig() writes the current values whatever they
-      are - every sync wiped the Homebridge, MQTT and Home Assistant logins
-      that had just been saved. Saving worked; the next sync undid it.
-
-      Skipping empties means a credential cannot be cleared by restoring a file
-      that omits it, which is the safer direction and what the note above this
-      block already said was intended. Clearing one is done from its own
-      settings page.
-    */
     auto takeString = [&](const char *key, String &target) {
       const char *value = credentials[key].as<const char *>();
-      if (value && value[0]) target = value;
+      if (value) target = value;
     };
     takeString("homebridgeAddress", homebridgeAddress);
     takeString("homebridgeUsername", homebridgeUsername);
@@ -9353,27 +9382,25 @@ void applySettingsJson(JsonVariantConst settings) {
     takeString("mqttClientId", mqttClientId);
     takeString("homeAssistantUrl", haBaseUrl);
     takeString("homeAssistantToken", haToken);
-    if (credentials["mqttPort"].is<uint16_t>()) {
-      mqttPort = credentials["mqttPort"] | mqttPort;
-    }
+    mqttPort = (uint16_t)constrain((int)(credentials["mqttPort"] | (int)mqttPort), 1, 65535);
     takeString("wifiSsid", selectedWifiSsid);
     JsonArrayConst wifiIn = credentials["wifiProfiles"].as<JsonArrayConst>();
-    if (!wifiIn.isNull() && wifiIn.size()) {
+    if (!wifiIn.isNull()) {
       wifiProfileCount = 0;
       for (JsonObjectConst profile : wifiIn) {
         if (wifiProfileCount >= MAX_WIFI_PROFILES) break;
         const char *ssid = profile["ssid"].as<const char *>();
         if (!ssid || !ssid[0]) continue;
         wifiProfiles[wifiProfileCount].ssid = ssid;
-        wifiProfiles[wifiProfileCount].password = profile["password"].as<const char *>()
-          ? profile["password"].as<const char *>() : "";
+        wifiProfiles[wifiProfileCount].password = profile["password"] | "";
         wifiProfileCount++;
       }
-      Serial.printf("Restore: %u Wi-Fi network(s) and service credentials restored\n",
-                    (unsigned)wifiProfileCount);
     }
-    // Straight to NVS, which is where every one of these is read from at boot.
-    saveSettings();
+    // The copy in internal flash, for a start without a card.
+    saveWifiProfiles();
+    saveHomebridgeCredentials(homebridgeAddress, homebridgeUsername, homebridgePassword);
+    saveMqttCredentials(mqttHost, mqttPort, mqttUsername, mqttPassword, mqttClientId);
+    saveHomeAssistantCredentials(haBaseUrl, haToken);
   }
   const char *configuredName = settings["remoteName"].as<const char *>();
   if (configuredName && configuredName[0]) remoteName = configuredName;
@@ -9429,25 +9456,10 @@ void applySettingsJson(JsonVariantConst settings) {
   dockLedBrightness = (uint8_t)constrain(
     (int)(settings["dockLedBrightness"] | (int)dockLedBrightness), 5, 100);
   homebridgeViaDock = settings["homebridgeViaDock"] | homebridgeViaDock;
-  /* Host and port are not secret and ride in runtime.json so a restore puts
-     them back; the username and password stay in NVS. */
   mqttEnabled = settings["mqttEnabled"] | mqttEnabled;
   mqttViaDock = settings["mqttViaDock"] | mqttViaDock;
   haEnabled = settings["homeAssistantEnabled"] | haEnabled;
   haViaDock = settings["homeAssistantViaDock"] | haViaDock;
-  if (settings["homeAssistantUrl"].is<const char *>()) {
-    haBaseUrl = String((const char *)(settings["homeAssistantUrl"] | ""));
-  }
-  if (settings["mqttHost"].is<const char *>()) {
-    mqttHost = String((const char *)(settings["mqttHost"] | ""));
-  }
-  if (settings["mqttPort"].is<int>()) {
-    int port = settings["mqttPort"] | 1883;
-    mqttPort = (uint16_t)constrain(port, 1, 65535);
-  }
-  if (settings["mqttClientId"].is<const char *>()) {
-    mqttClientId = String((const char *)(settings["mqttClientId"] | ""));
-  }
   // Push straight to the dock when either changed, so WebConfig's switches
   // take effect immediately rather than at the next reboot.
   if (previousRf != dockRfEnabled || previousLed != dockLedOnTransmit ||
@@ -9488,31 +9500,8 @@ void applySettingsJson(JsonVariantConst settings) {
   activityTextSize = constrain((int)(settings["activityTextSize"] | activityTextSize), 10, 24);
   buttonBoxesEnabled = settings["buttonBoxesEnabled"] | buttonBoxesEnabled;
   activityBoxesEnabled = settings["activityBoxesEnabled"] | activityBoxesEnabled;
-  // See persistSettingsToRuntimeConfig() for why these are here. Each is range
-  // checked rather than trusted: this JSON can come from a hand-edited backup
-  // or an older firmware, and a bad display value costs a readable screen.
-  /*
-    WebConfig has no UI for the nine settings below, so currentRemoteSettings()
-    does not include them and a sync POSTs a settings object without them. The
-    "| current" default means the in-memory values survive that intact - but the
-    runtime.json WebConfig just wrote does NOT contain them any more, and that
-    file is what both backups carry. A backup taken between a WebConfig sync and
-    the next time one of these happened to be saved would silently be missing
-    them again, which is the whole fault this change exists to fix.
-
-    So notice when they are absent and write the complete set back. Deferred
-    through scheduleRuntimeSettingsSave() because this runs on the HTTP worker
-    during a sync and the SD write belongs to the main loop.
-  */
-  bool settingsIncomplete = false;
-  static const char *ownedSettingKeys[] = {
-    "menuStyle", "displayModule", "displayDriver", "lcdBusHz", "lcdBufferMode",
-    "lcdDriveStrength", "backlightPwmHz", "debugMenuVisible", "espNowTxPower",
-    "pageSwipeStyle", "pageSwipeMs"
-  };
-  for (const char *key : ownedSettingKeys) {
-    if (settings[key].isNull()) { settingsIncomplete = true; break; }
-  }
+  // Range checked rather than trusted: this JSON can come from a hand-edited
+  // file or an older firmware, and a bad display value costs a readable screen.
   // 2 was the Stormy preview, which is now the OpenRemote style (0).
   menuStyle = ((int)(settings["menuStyle"] | menuStyle)) == 1 ? 1 : 0;
   {
@@ -9533,19 +9522,14 @@ void applySettingsJson(JsonVariantConst settings) {
   lcdDriveStrength = constrain(
     (int)(settings["lcdDriveStrength"] | lcdDriveStrength), 0, 3);
   uint32_t restoredPwmHz = settings["backlightPwmHz"] | backlightPwmHz;
-  if (backlightPwmFrequencyValid(restoredPwmHz)) backlightPwmHz = restoredPwmHz;
+  if (backlightPwmFrequencyValid(restoredPwmHz) && restoredPwmHz != backlightPwmHz) {
+    backlightPwmHz = restoredPwmHz;
+    applyBacklightPwmFrequency();
+  }
   debugMenuVisible = settings["debugMenuVisible"] | debugMenuVisible;
   espNowTxPower = constrain((int)(settings["espNowTxPower"] | espNowTxPower), 0, 2);
-  // Only when a real settings object was actually handed over. Rewriting on the
-  // strength of an absent or empty one would push a defaults-only block onto a
-  // card whose real configuration may only be temporarily unreadable, turning a
-  // recoverable bad read into a permanent loss.
-  if (settingsIncomplete && settings.is<JsonObjectConst>() &&
-      settings.as<JsonObjectConst>().size() > 0) {
-    scheduleRuntimeSettingsSave();
-  }
   raiseToWake = true;
-  saveSettings();
+  cacheSettings();
   applyBrightness();
   rebuildDisplayColourLut();
   applyDisplayControllerSettings();
@@ -12274,7 +12258,7 @@ void appendRuntimeSequenceStep(ActivityStep *steps, uint8_t &stepCount,
   }
 }
 
-void loadRuntimeModel(JsonDocument &doc) {
+void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
   activitySequenceActive = false;
   activitySequenceMacro = -1;
   // Runtime indexes point into arrays that are about to be rebuilt. Returning
@@ -12348,7 +12332,7 @@ void loadRuntimeModel(JsonDocument &doc) {
   // Before the files, because loadIrDeviceFileIntoRuntime() consults it as it
   // names each device. applySettingsJson() runs later in this same function,
   // so the map is read straight from the document rather than waiting for it.
-  loadIrDeviceNameOverrides(doc["settings"]["irDeviceNames"].as<JsonObjectConst>());
+  loadIrDeviceNameOverrides(settings["irDeviceNames"].as<JsonObjectConst>());
   uint32_t irFilesStartMs = millis();
   loadIrDeviceFilesIntoRuntime();
   uint32_t irFilesMs = millis() - irFilesStartMs;
@@ -12837,7 +12821,7 @@ void loadRuntimeModel(JsonDocument &doc) {
     }
   }
 
-  applySettingsJson(doc["settings"]);
+  applySettingsJson(settings);
   applyWidgetSettingsJson(doc["widgets"], doc["widgetWallpapers"].as<JsonArrayConst>());
   applyRuntimeThemeRowCalibration();
   rebuildPages();
@@ -12867,38 +12851,210 @@ void loadRuntimeModel(JsonDocument &doc) {
                 DEVICE_COUNT, ACTIVITY_COUNT, (unsigned long)irFilesMs);
 }
 
-bool loadRuntimeConfig() {
-  if (!sdReady || !SD.exists(RUNTIME_CONFIG_PATH)) return false;
-  uint32_t readStartMs = millis();
-  File file = SD.open(RUNTIME_CONFIG_PATH, FILE_READ);
+/*
+  Settings on the SD card.
+
+  The card is where settings live. Internal flash only keeps a copy, renewed
+  from the card at every start, for what is needed before the card can be read
+  (the display) and for a start without a card.
+
+    /config/settings.json     everything that is not secret
+    /config/credentials.json  Wi-Fi networks and logins, in readable form
+    /config/bluetooth.json    Bluetooth pairings, per remote
+    /config/*.previous.json   the version before, used if a file is damaged
+
+  runtime.json holds what is set up: devices, activities, macros, pages. A
+  "settings" block in it is something that has just arrived, from a WebConfig
+  sync, a restored backup or a card used with firmware before 7.1.
+  loadRuntimeConfig() moves it into the files above. WebConfig, Studio and
+  backups still see one document: composeSettings() puts the block back in.
+*/
+bool readConfigFile(const char *path, JsonDocument &doc) {
+  if (!SD.exists(path)) return false;
+  File file = SD.open(path, FILE_READ);
   if (!file) return false;
   size_t rawSize = 0;
   uint8_t *raw = readSdFileToPsramBuffer(file, rawSize);
   file.close();
-  if (!raw) {
-    Serial.println("Runtime config read failed");
-    return false;
-  }
-  uint32_t parseStartMs = millis();
-  JsonDocument doc(&psramJsonAllocator);
+  if (!raw) return false;
   DeserializationError error = deserializeJson(doc, raw, rawSize);
   free(raw);
-  if (error) {
-    Serial.printf("Runtime config parse failed: %s\n", error.c_str());
-    return false;
+  if (!error && doc.is<JsonObject>()) return true;
+  Serial.printf("Config: %s is damaged (%s)\n", path, error.c_str());
+  doc.clear();
+  return false;
+}
+
+String previousConfigPath(const char *path) {
+  String previous(path);
+  previous.replace(".json", ".previous.json");
+  return previous;
+}
+
+// Uploading an .ir file reloads the configuration on the web server's task, while
+// the main loop may be saving. Without this, a reader could meet the moment in
+// which a file is being replaced and take the version before for the current one.
+struct ConfigFileLock {
+  static SemaphoreHandle_t mutex() {
+    static SemaphoreHandle_t handle = xSemaphoreCreateMutex();
+    return handle;
   }
+  ConfigFileLock() { xSemaphoreTake(mutex(), portMAX_DELAY); }
+  ~ConfigFileLock() { xSemaphoreGive(mutex()); }
+};
+
+// Leaves an empty object when neither the file nor the version before can be read.
+bool loadConfigFile(const char *path, JsonDocument &doc) {
+  ConfigFileLock lock;
+  if (readConfigFile(path, doc)) return true;
+  if (readConfigFile(previousConfigPath(path).c_str(), doc)) {
+    Serial.printf("Config: using the previous version of %s\n", path);
+    return true;
+  }
+  doc.to<JsonObject>();
+  return false;
+}
+
+// Writes only when the content differs, and never leaves the card without a
+// complete version of the file.
+bool saveConfigFile(const char *path, JsonDocument &doc) {
+  ConfigFileLock lock;
+  size_t size = measureJsonPretty(doc);
+  char *text = static_cast<char *>(psramFound() ? ps_malloc(size + 1) : malloc(size + 1));
+  if (!text) return false;
+  bool ok = serializeJsonPretty(doc, text, size + 1) == size;
+  if (ok && SD.exists(path)) {
+    File current = SD.open(path, FILE_READ);
+    if (current && current.size() == size) {
+      size_t rawSize = 0;
+      uint8_t *raw = readSdFileToPsramBuffer(current, rawSize);
+      bool same = raw && rawSize == size && memcmp(raw, text, size) == 0;
+      free(raw);
+      if (same) {
+        current.close();
+        free(text);
+        return true;
+      }
+    }
+    if (current) current.close();
+  }
+  static const char *temporaryPath = "/tmp/config.part";
+  if (ok) {
+    if (!SD.exists("/tmp")) SD.mkdir("/tmp");
+    if (!SD.exists("/config")) SD.mkdir("/config");
+    File file = SD.open(temporaryPath, FILE_WRITE);
+    ok = file && file.write(reinterpret_cast<const uint8_t *>(text), size) == size;
+    if (file) file.close();
+  }
+  free(text);
+  if (ok) {
+    File check = SD.open(temporaryPath, FILE_READ);
+    ok = check && check.size() == size;
+    if (check) check.close();
+  }
+  if (ok) {
+    String previous = previousConfigPath(path);
+    // A damaged file must not replace the good version before it.
+    JsonDocument current(&psramJsonAllocator);
+    bool hadCurrent = readConfigFile(path, current);
+    if (!hadCurrent) SD.remove(path);
+    if (hadCurrent) {
+      SD.remove(previous);
+      ok = SD.rename(path, previous);
+    }
+    if (ok && !SD.rename(temporaryPath, path)) {
+      if (hadCurrent) SD.rename(previous, path);
+      ok = false;
+    }
+  }
+  if (!ok) SD.remove(temporaryPath);
+  Serial.printf("Config: %s %s\n", path, ok ? "saved" : "could not be saved");
+  return ok;
+}
+
+void loadCardSettings(JsonDocument &settings) {
+  loadConfigFile(SETTINGS_PATH, settings);
+  JsonDocument credentials(&psramJsonAllocator);
+  if (loadConfigFile(CREDENTIALS_PATH, credentials)) settings["credentials"].set(credentials);
+}
+
+/*
+  Puts settings from WebConfig, a backup or an old card over the current ones.
+
+  Key by key, so whatever the sender does not know keeps its value. An empty
+  login or an empty list of networks is not a value but the absence of one:
+  WebConfig sends empty fields for what it has not loaded, and a backup made
+  after a factory reset is full of them. Clearing one is done on its own page.
+*/
+void mergeIncomingSettings(JsonDocument &settings, JsonObjectConst incoming) {
+  auto mergeCredential = [&](const char *key, JsonVariantConst value) {
+    if (value.is<const char *>() ? !value.as<const char *>()[0]
+        : value.is<JsonArrayConst>() ? value.as<JsonArrayConst>().size() == 0
+        : value.isNull()) return;
+    settings["credentials"][key] = value;
+  };
+  // Service addresses came outside the credentials block as well. The block is
+  // the newer of the two, so it goes last.
+  static const char *addressKeys[] = {
+    "mqttHost", "mqttPort", "mqttClientId", "homeAssistantUrl"
+  };
+  for (JsonPairConst entry : incoming) {
+    if (entry.key() == "credentials" || entry.key() == "savedBy") continue;
+    bool isAddress = false;
+    for (const char *key : addressKeys) isAddress = isAddress || entry.key() == key;
+    if (!isAddress) settings[entry.key()] = entry.value();
+  }
+  for (const char *key : addressKeys) mergeCredential(key, incoming[key]);
+  for (JsonPairConst entry : incoming["credentials"].as<JsonObjectConst>()) {
+    mergeCredential(entry.key().c_str(), entry.value());
+  }
+}
+
+bool loadRuntimeConfig() {
+  if (!sdReady) return false;
+  // A change that is not on the card yet would be undone by reading it.
+  if (cardSettingsLoaded) savePendingSettings();
+
+  uint32_t readStartMs = millis();
+  JsonDocument doc(&psramJsonAllocator);
+  bool loaded = readConfigFile(RUNTIME_CONFIG_PATH, doc);
+  uint32_t settingsStartMs = millis();
+  JsonDocument settings(&psramJsonAllocator);
+  loadCardSettings(settings);
+  bool complete = strcmp(settings["savedBy"] | "", OPENREMOTE_VERSION_TEXT) == 0 &&
+                  !settings["credentials"].isNull();
+  bool damaged = settings.size() == 0 &&
+                 (SD.exists(SETTINGS_PATH) || SD.exists(CREDENTIALS_PATH));
+  JsonObjectConst incoming = doc["settings"].as<JsonObjectConst>();
+  if (!incoming.isNull()) mergeIncomingSettings(settings, incoming);
+
   uint32_t modelStartMs = millis();
-  loadRuntimeModel(doc);
-  // Splits loadRuntimeConfig() into its three real costs so a slow boot can be
-  // traced to a specific one instead of guessing between "the SD read is
-  // slow" (I/O), "ArduinoJson's PSRAM allocator is slow for a tree this size"
-  // (parse), and "loadRuntimeModel()'s own work is slow" (model), which have
-  // completely different fixes.
-  Serial.printf("Runtime config timing: read=%lums parse=%lums model=%lums\n",
-                (unsigned long)(parseStartMs - readStartMs),
-                (unsigned long)(modelStartMs - parseStartMs),
+  if (loaded) loadRuntimeModel(doc, settings);
+  else applySettingsJson(settings);
+  // Applying renews the copy in internal flash, which asks for a save as well.
+  if (!cardSettingsLoaded) settingsSavePending = false;
+  cardSettingsLoaded = true;
+
+  if (!incoming.isNull()) {
+    // Settings first: until they are saved, the block stays in runtime.json.
+    if (saveSettingsToCard(incoming)) {
+      doc.remove("settings");
+      String error;
+      if (!saveRuntimeConfigDocument(doc, error)) {
+        Serial.printf("Config: settings moved, but runtime.json was not updated: %s\n",
+                      error.c_str());
+      }
+    }
+  } else if (!complete && !damaged) {
+    // A card without settings gets the ones this remote has. Damaged files stay
+    // as they are until a setting changes.
+    scheduleSettingsSave();
+  }
+  Serial.printf("Runtime config timing: runtime=%lums settings=%lums model=%lums\n",
+                (unsigned long)(settingsStartMs - readStartMs),
+                (unsigned long)(modelStartMs - settingsStartMs),
                 (unsigned long)(millis() - modelStartMs));
-  return true;
+  return loaded;
 }
 
 /*
@@ -12954,42 +13110,8 @@ bool saveRuntimeConfigDocument(JsonDocument &doc, String &error) {
   return true;
 }
 
-void scheduleRuntimeSettingsSave() {
-  runtimeSettingsSavePending = true;
-  runtimeSettingsSaveAtMs = millis() + 600UL;
-}
-
-bool persistSettingsToRuntimeConfig() {
-  if (!sdReady || !SD.exists(RUNTIME_CONFIG_PATH)) return false;
-  File file = SD.open(RUNTIME_CONFIG_PATH, FILE_READ);
-  if (!file) return false;
-  size_t rawSize = 0;
-  uint8_t *raw = readSdFileToPsramBuffer(file, rawSize);
-  file.close();
-  if (!raw) return false;
-  JsonDocument doc(&psramJsonAllocator);
-  DeserializationError parseError = deserializeJson(doc, raw, rawSize);
-  free(raw);
-  if (parseError) {
-    Serial.printf("Settings runtime parse failed: %s\n", parseError.c_str());
-    return false;
-  }
-
-  JsonObject settings = doc["settings"].as<JsonObject>();
-  if (settings.isNull()) settings = doc["settings"].to<JsonObject>();
-  // The Power widget's history length, which the LCD's full-screen menu
-  // can change (6.07) - written back so WebConfig shows the same choice.
-  JsonObject widgetsOut = doc["widgets"].as<JsonObject>();
-  if (widgetsOut.isNull()) widgetsOut = doc["widgets"].to<JsonObject>();
-  JsonObject powerOut = widgetsOut["power"].as<JsonObject>();
-  if (powerOut.isNull()) powerOut = widgetsOut["power"].to<JsonObject>();
-  powerOut["range"] = POWER_RANGE_KEYS[widgetSettings.powerRange % POWER_RANGE_COUNT];
-  for (JsonObject row : doc["customWidgets"].as<JsonArray>()) {
-    uint8_t index = findCustomWidgetIndex(row["id"] | "");
-    if (index >= customWidgetCount) continue;
-    uint8_t range = customWidgets[index].powerRange;
-    row["powerRange"] = range < POWER_RANGE_COUNT ? POWER_RANGE_KEYS[range] : "inherit";
-  }
+// What the remote is using now, as it is stored on the card.
+void describeSettings(JsonDocument &settings) {
   settings["wifiEnabled"] = wifiOn;
   settings["keepWifiConnected"] = keepWifiConnected;
   settings["bluetoothEnabled"] = bluetoothOn;
@@ -13025,59 +13147,16 @@ bool persistSettingsToRuntimeConfig() {
   settings["dockLedOnTransmit"] = dockLedOnTransmit;
   settings["dockLedBrightness"] = dockLedBrightness;
   settings["homebridgeViaDock"] = homebridgeViaDock;
+  settings["mqttEnabled"] = mqttEnabled;
+  settings["mqttViaDock"] = mqttViaDock;
+  settings["homeAssistantEnabled"] = haEnabled;
+  settings["homeAssistantViaDock"] = haViaDock;
   JsonArray espNowDevicesOut = settings["espNowDevices"].to<JsonArray>();
   for (uint8_t i = 0; i < espNowDeviceCount; i++) {
     JsonObject entry = espNowDevicesOut.add<JsonObject>();
     entry["mac"] = formatMacAddress(espNowDevices[i].mac);
     entry["name"] = espNowDevices[i].name;
   }
-  /*
-    Beside espNowDevices deliberately. Both are things WebConfig does not model
-    and would otherwise drop on every sync; writing them here means the
-    post-sync rewrite (see scheduleRuntimeReloadAfterSync) restores both, and
-    both travel inside runtimeConfig in an LCD backup and inside
-    currentRemoteSettings() in a WebConfig one - so the two backup paths behave
-    identically without either needing to know about this key.
-  */
-  /*
-    Credentials, which nothing used to back up at all.
-
-    Wi-Fi, Homebridge, MQTT and Home Assistant secrets live only in NVS, and
-    NVS is not in any backup - so a factory reset and restore brought back
-    every device, activity and theme and left the remote unable to reach the
-    Homebridge that half of them talk to. That is what "my Homebridge devices
-    no longer work" was: not lost devices, lost credentials.
-
-    Written here so both backup paths carry them with no special handling, the
-    same trick used for espNowDevices and irDeviceNames - the LCD backup embeds
-    runtime.json whole, and a WebConfig backup is built from what the remote
-    reports.
-
-    They are stored in clear, alongside everything else in runtime.json. That
-    file already sits unencrypted on a removable card, so this does not change
-    who can read a card they are holding - but it does put the passwords into
-    any backup copied to a computer, and into what WebConfig receives. Said
-    plainly because it is a real change in where those secrets travel.
-  */
-  JsonObject credentials = settings["credentials"].to<JsonObject>();
-  credentials["wifiSsid"] = selectedWifiSsid;
-  JsonArray wifiOut = credentials["wifiProfiles"].to<JsonArray>();
-  for (uint8_t i = 0; i < wifiProfileCount; i++) {
-    JsonObject profile = wifiOut.add<JsonObject>();
-    profile["ssid"] = wifiProfiles[i].ssid;
-    profile["password"] = wifiProfiles[i].password;
-  }
-  credentials["homebridgeAddress"] = homebridgeAddress;
-  credentials["homebridgeUsername"] = homebridgeUsername;
-  credentials["homebridgePassword"] = homebridgePassword;
-  credentials["mqttHost"] = mqttHost;
-  credentials["mqttUsername"] = mqttUsername;
-  credentials["mqttPassword"] = mqttPassword;
-  credentials["mqttClientId"] = mqttClientId;
-  credentials["mqttPort"] = mqttPort;
-  credentials["homeAssistantUrl"] = haBaseUrl;
-  credentials["homeAssistantToken"] = haToken;
-
   if (irNameOverrideCount) {
     JsonObject irNamesOut = settings["irDeviceNames"].to<JsonObject>();
     for (uint8_t i = 0; i < irNameOverrideCount; i++) {
@@ -13100,22 +13179,9 @@ bool persistSettingsToRuntimeConfig() {
   settings["buttonBoxesEnabled"] = buttonBoxesEnabled;
   settings["activityBoxesEnabled"] = activityBoxesEnabled;
   settings["remoteName"] = remoteName;
-  /*
-    Display, menu and radio settings that used to live only in NVS.
-
-    NVS is not backed up by anything - neither the LCD's own backup nor
-    WebConfig's can see it - so every one of these was silently absent from a
-    "full" backup and came back as a default after a restore. They are all
-    ordinary user choices and belong in the backup like any other. Mirrored here
-    so they travel in runtime.json, which the LCD backup embeds wholesale as
-    runtimeConfig and WebConfig reads through /api/config.
-
-    The five display values only take effect at boot, so restoring them onto a
-    running remote is correct but not visible until it restarts. Restoring a
-    backup taken from a remote with a DIFFERENT panel fitted can therefore leave
-    this one with an unreadable screen - which is exactly what the Red+Blue
-    rescue combo exists to undo, and why it is safe to back these up at all.
-  */
+  // The display values take effect at the next start. A card or backup from a
+  // remote with a different panel can therefore leave this one with an
+  // unreadable screen, which the Red+Blue rescue combo undoes.
   settings["menuStyle"] = menuStyle;
   settings["pageSwipeStyle"] = pageSwipeStyle;
   settings["pageSwipeMs"] = pageSwipeMs;
@@ -13127,12 +13193,339 @@ bool persistSettingsToRuntimeConfig() {
   settings["backlightPwmHz"] = backlightPwmHz;
   settings["debugMenuVisible"] = debugMenuVisible;
   settings["espNowTxPower"] = espNowTxPower;
+}
 
+void describeCredentials(JsonDocument &credentials) {
+  credentials["wifiSsid"] = selectedWifiSsid;
+  JsonArray wifiOut = credentials["wifiProfiles"].to<JsonArray>();
+  for (uint8_t i = 0; i < wifiProfileCount; i++) {
+    JsonObject profile = wifiOut.add<JsonObject>();
+    profile["ssid"] = wifiProfiles[i].ssid;
+    profile["password"] = wifiProfiles[i].password;
+  }
+  credentials["homebridgeAddress"] = homebridgeAddress;
+  credentials["homebridgeUsername"] = homebridgeUsername;
+  credentials["homebridgePassword"] = homebridgePassword;
+  credentials["mqttHost"] = mqttHost;
+  credentials["mqttUsername"] = mqttUsername;
+  credentials["mqttPassword"] = mqttPassword;
+  credentials["mqttClientId"] = mqttClientId;
+  credentials["mqttPort"] = mqttPort;
+  credentials["homeAssistantUrl"] = haBaseUrl;
+  credentials["homeAssistantToken"] = haToken;
+}
+
+// incoming: settings that just arrived, for the keys this firmware does not know.
+bool saveSettingsToCard(JsonObjectConst incoming) {
+  if (settingsSaveBlocked) return true;
+  if (!sdReady) return false;
+  if (!cardSettingsLoaded) {
+    // The card was inserted after the start. It decides, so read it first.
+    pendingRuntimeReload = true;
+    runtimeReloadAfterMs = millis();
+    return true;
+  }
+  JsonDocument settings(&psramJsonAllocator);
+  loadConfigFile(SETTINGS_PATH, settings);
+  if (!incoming.isNull()) {
+    mergeIncomingSettings(settings, incoming);
+    settings.remove("credentials");
+  }
+  describeSettings(settings);
+  settings["savedBy"] = OPENREMOTE_VERSION_TEXT;
+  JsonDocument credentials(&psramJsonAllocator);
+  loadConfigFile(CREDENTIALS_PATH, credentials);
+  describeCredentials(credentials);
+  bool settingsSaved = saveConfigFile(SETTINGS_PATH, settings);
+  return saveConfigFile(CREDENTIALS_PATH, credentials) && settingsSaved;
+}
+
+// Adds the settings to a copy of runtime.json, for WebConfig, Studio and backups.
+void composeSettings(JsonDocument &runtime, bool withCredentials) {
+  JsonDocument settings(&psramJsonAllocator);
+  loadConfigFile(SETTINGS_PATH, settings);
+  describeSettings(settings);
+  JsonDocument credentials(&psramJsonAllocator);
+  describeCredentials(credentials);
+  settings["credentials"].set(credentials);
+  JsonObjectConst incoming = runtime["settings"].as<JsonObjectConst>();
+  if (!incoming.isNull()) mergeIncomingSettings(settings, incoming);
+  settings.remove("savedBy");
+  if (!withCredentials) settings.remove("credentials");
+  runtime["settings"].set(settings);
+}
+
+// runtime.json as Studio expects it over USB: with the settings in it.
+bool exportRuntimeConfig() {
+  JsonDocument runtime(&psramJsonAllocator);
+  if (!readConfigFile(RUNTIME_CONFIG_PATH, runtime)) return false;
+  composeSettings(runtime, false);
+  File file = SD.open(RUNTIME_EXPORT_PATH, FILE_WRITE);
+  if (!file) return false;
+  size_t written = serializeJson(runtime, file);
+  file.close();
+  return written == measureJson(runtime);
+}
+
+// The Power widgets' history length, which the LCD can change. It belongs to
+// the widgets, so it stays in runtime.json.
+bool saveWidgetRanges() {
+  if (!sdReady) return false;
+  JsonDocument doc(&psramJsonAllocator);
+  if (!readConfigFile(RUNTIME_CONFIG_PATH, doc)) return false;
+  doc["widgets"]["power"]["range"] =
+    POWER_RANGE_KEYS[widgetSettings.powerRange % POWER_RANGE_COUNT];
+  for (JsonObject row : doc["customWidgets"].as<JsonArray>()) {
+    uint8_t index = findCustomWidgetIndex(row["id"] | "");
+    if (index >= customWidgetCount) continue;
+    uint8_t range = customWidgets[index].powerRange;
+    row["powerRange"] = range < POWER_RANGE_COUNT ? POWER_RANGE_KEYS[range] : "inherit";
+  }
   String error;
-  bool saved = saveRuntimeConfigDocument(doc, error);
-  Serial.printf("LCD settings runtime save: %s%s%s\n", saved ? "ok" : "failed",
-                error.length() ? " - " : "", error.c_str());
-  return saved;
+  return saveRuntimeConfigDocument(doc, error);
+}
+
+/*
+  Bluetooth pairings.
+
+  NimBLE keeps them in internal flash, in the NVS namespace "nimble_bond", and
+  has no other storage to offer. So the records are copied to the card after
+  they change, and put back before Bluetooth starts if the card has others,
+  such as after a complete installation of the firmware.
+
+  A pairing belongs to the Bluetooth address of one board. The file therefore
+  keeps them per board, and a card moved to another remote neither offers it
+  pairings that cannot work nor loses the ones of the first.
+*/
+static const char *BLUETOOTH_BOND_NAMESPACE = "nimble_bond";
+
+String remoteBoardId() {
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_BT);
+  return formatMacAddress(mac);
+}
+
+bool readBluetoothRecords(JsonObject records) {
+  nvs_handle_t handle;
+  esp_err_t error = nvs_open(BLUETOOTH_BOND_NAMESPACE, NVS_READONLY, &handle);
+  if (error == ESP_ERR_NVS_NOT_FOUND) return true;   // never paired
+  if (error != ESP_OK) return false;
+  bool ok = true;
+  nvs_iterator_t iterator = nullptr;
+  error = nvs_entry_find_in_handle(handle, NVS_TYPE_BLOB, &iterator);
+  while (error == ESP_OK) {
+    nvs_entry_info_t info;
+    nvs_entry_info(iterator, &info);
+    uint8_t blob[256];
+    size_t length = sizeof(blob);
+    if (nvs_get_blob(handle, info.key, blob, &length) == ESP_OK) {
+      String hex;
+      hex.reserve(length * 2);
+      for (size_t i = 0; i < length; i++) {
+        char digits[3];
+        snprintf(digits, sizeof(digits), "%02x", blob[i]);
+        hex += digits;
+      }
+      records[String(info.key)] = hex;
+    } else {
+      ok = false;
+    }
+    error = nvs_entry_next(&iterator);
+  }
+  nvs_release_iterator(iterator);
+  nvs_close(handle);
+  return ok && error == ESP_ERR_NVS_NOT_FOUND;
+}
+
+bool sameBluetoothRecords(JsonObjectConst a, JsonObjectConst b) {
+  if (a.size() != b.size()) return false;
+  for (JsonPairConst entry : a) {
+    if (strcmp(entry.value() | "", b[entry.key()] | "") != 0) return false;
+  }
+  return true;
+}
+
+bool writeBluetoothRecords(JsonObjectConst records) {
+  nvs_handle_t handle;
+  if (nvs_open(BLUETOOTH_BOND_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) return false;
+  bool ok = nvs_erase_all(handle) == ESP_OK;
+  for (JsonPairConst entry : records) {
+    const char *hex = entry.value() | "";
+    uint8_t blob[256];
+    size_t length = strlen(hex) / 2;
+    if (!length || length > sizeof(blob)) continue;
+    for (size_t i = 0; i < length; i++) {
+      char digits[3] = {hex[i * 2], hex[i * 2 + 1], '\0'};
+      blob[i] = (uint8_t)strtoul(digits, nullptr, 16);
+    }
+    ok = nvs_set_blob(handle, entry.key().c_str(), blob, length) == ESP_OK && ok;
+  }
+  ok = nvs_commit(handle) == ESP_OK && ok;
+  nvs_close(handle);
+  return ok;
+}
+
+// At the start only, before Bluetooth is running.
+void loadBluetoothPairingsFromCard() {
+  if (!sdReady) return;
+  cardPairingsLoaded = true;
+  JsonDocument doc(&psramJsonAllocator);
+  loadConfigFile(BLUETOOTH_PATH, doc);
+  JsonObjectConst saved = doc["remotes"][remoteBoardId()].as<JsonObjectConst>();
+  if (saved.isNull()) {
+    scheduleBluetoothPairingsSave(5000);
+    return;
+  }
+  JsonDocument current(&psramJsonAllocator);
+  if (readBluetoothRecords(current.to<JsonObject>()) &&
+      sameBluetoothRecords(saved, current.as<JsonObjectConst>())) return;
+  bool ok = writeBluetoothRecords(saved);
+  bleBonded = false;
+  for (JsonPairConst entry : saved) {
+    if (strncmp(entry.key().c_str(), "peer_sec", 8) == 0) bleBonded = true;
+  }
+  Serial.printf("BLE HID: pairings read from the SD card (%u records, %s)\n",
+                (unsigned)saved.size(), ok ? "ok" : "failed");
+}
+
+bool saveBluetoothPairingsToCard() {
+  if (settingsSaveBlocked) return true;
+  if (!sdReady) return false;
+  if (!cardPairingsLoaded) return true;   // card inserted later: it is read at the next start
+  JsonDocument current(&psramJsonAllocator);
+  if (!readBluetoothRecords(current.to<JsonObject>())) return false;
+  JsonDocument doc(&psramJsonAllocator);
+  loadConfigFile(BLUETOOTH_PATH, doc);
+  String board = remoteBoardId();
+  JsonObjectConst saved = doc["remotes"][board].as<JsonObjectConst>();
+  if (!saved.isNull() && sameBluetoothRecords(saved, current.as<JsonObjectConst>())) return true;
+  doc["remotes"][board].set(current);
+  if (!saveConfigFile(BLUETOOTH_PATH, doc)) return false;
+  // Look again: after pairing, a TV subscribes to the buttons one by one, and
+  // those records arrive over many seconds.
+  scheduleBluetoothPairingsSave(30000);
+  return true;
+}
+
+/*
+  Battery history.
+
+  Measured values, not settings, so it is the other way round here: flash is
+  where they are written, at any time and also while the microphone has the
+  card's pins, and the card has a copy for when flash has been erased.
+
+  Per remote, as the pairings are: it belongs to one battery. Only the samples
+  and the learned average are copied. The time since the last full charge and
+  the discharge being measured end when a charger is connected, and flash
+  cannot be erased without one.
+*/
+bool batteryHistoryEmpty() {
+  return batteryHistory.count == 0 && batteryDischargePercentTotal == 0.0f &&
+         batteryDischargeHoursTotal == 0.0f;
+}
+
+void loadBatteryHistoryFromCard() {
+  if (!sdReady || !batteryHistoryEmpty()) return;
+  JsonDocument doc(&psramJsonAllocator);
+  loadConfigFile(BATTERY_HISTORY_PATH, doc);
+  JsonObjectConst saved = doc["remotes"][remoteBoardId()].as<JsonObjectConst>();
+  if (saved.isNull()) return;
+  for (JsonVariantConst sample : saved["samples"].as<JsonArrayConst>()) {
+    uint32_t epoch = sample[0] | 0UL;
+    float percent = sample[1] | -1.0f;
+    if (!epoch || percent < 0.0f || percent > 100.0f) continue;
+    if (batteryHistory.count >= 49) break;
+    batteryHistory.samples[batteryHistory.count++] = {epoch, percent};
+  }
+  batteryHistory.next = batteryHistory.count % 49;
+  float percentTotal = saved["dischargePercent"] | 0.0f;
+  float hoursTotal = saved["dischargeHours"] | 0.0f;
+  if (percentTotal > 0.0f && hoursTotal > 0.0f) {
+    batteryDischargePercentTotal = percentTotal;
+    batteryDischargeHoursTotal = hoursTotal;
+  }
+  saveBatteryHistory();
+  saveBatteryDischargeModel();
+  Serial.printf("Battery history: %u samples read from the SD card\n",
+                (unsigned)batteryHistory.count);
+}
+
+bool saveBatteryHistoryToCard() {
+  if (settingsSaveBlocked || batteryHistoryEmpty()) return true;
+  if (!sdReady) return false;
+  JsonDocument doc(&psramJsonAllocator);
+  loadConfigFile(BATTERY_HISTORY_PATH, doc);
+  JsonObject entry = doc["remotes"][remoteBoardId()].to<JsonObject>();
+  entry["dischargePercent"] = batteryDischargePercentTotal;
+  entry["dischargeHours"] = batteryDischargeHoursTotal;
+  JsonArray samples = entry["samples"].to<JsonArray>();
+  uint8_t oldest = batteryHistory.count < 49 ? 0 : batteryHistory.next;
+  for (uint8_t i = 0; i < batteryHistory.count; i++) {
+    const BatteryHistorySample &from = batteryHistory.samples[(oldest + i) % 49];
+    JsonArray sample = samples.add<JsonArray>();
+    sample.add(from.epoch);
+    sample.add(roundf(from.percent * 100.0f) / 100.0f);
+  }
+  if (!saveConfigFile(BATTERY_HISTORY_PATH, doc)) return false;
+  batteryHistorySavedEpoch = batteryClockEpoch();
+  return true;
+}
+
+void scheduleBatteryHistorySave() {
+  batteryHistorySaveAtMs = millis() + 2000UL;
+  batteryHistorySavePending = true;
+}
+
+void savePendingBatteryHistory() {
+  if (!batteryHistorySavePending) return;
+  batteryHistorySavePending = !saveBatteryHistoryToCard();
+  if (batteryHistorySavePending) batteryHistorySaveAtMs = millis() + 3000UL;
+}
+
+void scheduleSettingsSave() {
+  settingsSaveAtMs = millis() + 600UL;
+  settingsSavePending = true;
+}
+
+void scheduleBluetoothPairingsSave(uint32_t delayMs) {
+  pairingsSaveAtMs = millis() + delayMs;
+  pairingsSavePending = true;
+}
+
+// The flags go down before saving, so that a change made meanwhile is not lost.
+void savePendingSettings() {
+  bool settingsDue = settingsSavePending, rangesDue = widgetRangesSavePending;
+  settingsSavePending = false;
+  widgetRangesSavePending = false;
+  bool settingsFailed = settingsDue && !saveSettingsToCard();
+  bool rangesFailed = rangesDue && !saveWidgetRanges();
+  if (!settingsFailed && !rangesFailed) return;
+  settingsSaveAtMs = millis() + 3000UL;
+  if (settingsFailed) settingsSavePending = true;
+  if (rangesFailed) widgetRangesSavePending = true;
+}
+
+void savePendingPairings() {
+  if (!pairingsSavePending) return;
+  pairingsSavePending = false;
+  if (!saveBluetoothPairingsToCard()) scheduleBluetoothPairingsSave(3000);
+}
+
+// Writes what is waiting, now. Called before every sleep and restart.
+void flushSettingsToCard() {
+  savePendingSettings();
+  savePendingPairings();
+  savePendingBatteryHistory();
+}
+
+void serviceSettingsSave(unsigned long now) {
+  if ((settingsSavePending || widgetRangesSavePending) &&
+      (int32_t)(now - settingsSaveAtMs) >= 0) savePendingSettings();
+  // Later than the settings: NimBLE needs a moment to store all its records.
+  if (pairingsSavePending && (int32_t)(now - pairingsSaveAtMs) >= 0) savePendingPairings();
+  if (batteryHistorySavePending && (int32_t)(now - batteryHistorySaveAtMs) >= 0) {
+    savePendingBatteryHistory();
+  }
 }
 
 bool ensureBluetoothRuntimeDevice() {
@@ -13971,13 +14364,19 @@ void clearUsbDownload(UsbSerialSession &session) {
 void beginUsbSdFileDownload(Stream &port, UsbSerialSession &session, const String &path) {
   clearUsbDownload(session);
   bool allowedPath = path == WEB_CONFIG_PATH || path == RUNTIME_CONFIG_PATH ||
-                     path == LCD_SCREENSHOT_PATH ||
+                     path == SETTINGS_PATH || path == CREDENTIALS_PATH ||
+                     path == BLUETOOTH_PATH || path == LCD_SCREENSHOT_PATH ||
                      path == BATTERY_LOG_PATH || path == BATTERY_LOG_OLD_PATH;
   if (!sdReady || !allowedPath || !SD.exists(path)) {
     usbImportReply(port, "{\"ok\":false,\"error\":\"Requested SD file is unavailable\"}");
     return;
   }
-  session.downloadFile = SD.open(path, FILE_READ);
+  if (path == RUNTIME_CONFIG_PATH && !exportRuntimeConfig()) {
+    usbImportReply(port, "{\"ok\":false,\"error\":\"Could not read the configuration\"}");
+    return;
+  }
+  session.downloadFile = SD.open(path == RUNTIME_CONFIG_PATH ? String(RUNTIME_EXPORT_PATH) : path,
+                                 FILE_READ);
   if (!session.downloadFile) {
     usbImportReply(port, "{\"ok\":false,\"error\":\"Could not open SD file\"}");
     return;
@@ -14150,7 +14549,7 @@ void handleUsbCommand(Stream &port, UsbSerialSession &session, String command) {
     port.flush();
     // Restart at once instead of through hardRestartPending: the loop could
     // still save the old devices and settings from memory to the empty card.
-    if (displayDriverChoice == 0) tft.waitDMA();
+    if (activeDisplayDriver == 0) tft.waitDMA();
     delay(100);
     esp_rom_software_reset_system();
     while (true) delay(1000);
@@ -14249,9 +14648,7 @@ void handleUsbCommand(Stream &port, UsbSerialSession &session, String command) {
       return;
     }
     menuStyle = style == 1 ? 1 : 0;
-    // Into runtime.json as well as NVS, or the next boot restores the old style.
     saveSettings();
-    scheduleRuntimeSettingsSave();
     pendingUiRefresh = true;
     usbImportReply(port, String("{\"ok\":true,\"menuStyle\":") + String(style) + "}");
   } else if (command.startsWith("ORUSB SETTINGS ")) {
@@ -14696,6 +15093,7 @@ void handleRuntimeConfigDownload() {
     doc["activities"].to<JsonArray>();
     doc["macros"].to<JsonArray>();
   }
+  composeSettings(doc, false);
   JsonArray configDevices = doc["devices"].as<JsonArray>();
   if (configDevices.isNull()) configDevices = doc["devices"].to<JsonArray>();
   appendIrDeviceFileSummaries(configDevices);
@@ -16609,6 +17007,8 @@ bool createLcdFullBackup(String &createdName, String &error) {
     return false;
   }
 
+  composeSettings(runtime, true);
+
   char stamp[32];
   char exportedAt[32];
   backupDateStrings(stamp, sizeof(stamp), exportedAt, sizeof(exportedAt));
@@ -17176,7 +17576,8 @@ bool sdBrowserPathOk(const String &path) {
   recover by itself:
 
     /config             the runtime configuration folder
-    /config/runtime.json  every device, activity, macro, page and setting
+    /config/runtime.json  every device, activity, macro and page
+    /config/settings.json, credentials.json, bluetooth.json  the settings
     /www                the folder WebConfig is served from
     /www/index.html     WebConfig itself - delete it and the page that would
                         let you put it back is the page you just deleted
@@ -17189,7 +17590,8 @@ bool sdBrowserPathOk(const String &path) {
 */
 bool sdBrowserProtectedPath(const String &path) {
   static const char *protectedPaths[] = {
-    "/config", "/config/runtime.json", "/www", "/www/index.html"
+    "/config", "/config/runtime.json", "/config/settings.json",
+    "/config/credentials.json", "/config/bluetooth.json", "/www", "/www/index.html"
   };
   String lower = path;
   lower.toLowerCase();
@@ -17801,7 +18203,7 @@ void handleIrDeviceRenameApi() {
     String applied = name.length() ? name : irDeviceDisplayName(path);
     copyDisplayTextAscii(applied.c_str(), device->name, sizeof(device->name));
   }
-  scheduleRuntimeSettingsSave();
+  scheduleSettingsSave();
   pendingUiRefresh = true;
   Serial.printf("IR device rename: %s -> %s\n", path.c_str(),
                 name.length() ? name.c_str() : "(filename)");
@@ -19638,7 +20040,10 @@ bool performFactoryReset() {
     "/config", "/devices", "/activities", "/macros",
     "/icons/Custom", "/themes/Custom", "/widgets/Wallpapers", "/logs", "/tmp"
   };
+  // Nothing in memory may be written back before the restart.
+  settingsSaveBlocked = true;
   for (const char *folder : userFolders) deleteSdTree(folder);
+  writeBluetoothRecords(JsonObjectConst());
   bool ok = true;
   for (uint8_t i = 0; i < SD_FOLDER_COUNT; i++) ok = createSdFolderIfMissing(sdFolders[i]) && ok;
 
@@ -19682,6 +20087,7 @@ bool performFactoryReset() {
   preferences.putBool("dbgFps", savedDbgFps);
   preferences.putBool("prefMig1", savedPrefMig1);
   preferences.end();
+  if (!ok) settingsSaveBlocked = false;
   return ok;
 }
 
@@ -21073,9 +21479,7 @@ void handleHomebridgeConfigApi() {
   }
   saveHomebridgeCredentials(address, username, password);
   homebridgeViaDock = request["viaDock"] | homebridgeViaDock;
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putBool("hbViaDock", homebridgeViaDock);
-  preferences.end();
+  saveSettings();
   homebridgeToken = "";
   if (homebridgeViaDock) homebridgeConfigPushWanted = true;
 
@@ -21088,9 +21492,8 @@ void handleHomebridgeConfigApi() {
 }
 
 /*
-  Broker details. The username and password go to NVS and never travel in
-  runtime.json, exactly as the Homebridge credentials do - a backup carries
-  the host and port so a restore puts the setup back, but not the secret.
+  Broker details. Saved to /config/credentials.json on the SD card, as the
+  Homebridge and Home Assistant logins are.
 */
 /* Domains a remote can actually act on. A sensor has nothing to press, and
    listing hundreds of them buries the handful of lights the user wants. */
@@ -21143,10 +21546,7 @@ void handleHomeAssistantConfigApi() {
   saveHomeAssistantCredentials(url, token);
   haEnabled = request["enabled"] | haEnabled;
   haViaDock = request["viaDock"] | haViaDock;
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putBool("haEn", haEnabled);
-  preferences.putBool("haViaDock", haViaDock);
-  preferences.end();
+  saveSettings();
   if (haViaDock) haConfigPushWanted = true;
 
   JsonDocument response;
@@ -21320,10 +21720,7 @@ void handleMqttConfigApi() {
                       password, clientId);
   mqttEnabled = request["enabled"] | mqttEnabled;
   mqttViaDock = request["viaDock"] | mqttViaDock;
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putBool("mqEn", mqttEnabled);
-  preferences.putBool("mqViaDock", mqttViaDock);
-  preferences.end();
+  saveSettings();
 
   if (mqttClient.connected()) mqttClient.disconnect();
   mqttNextConnectMs = 0;
@@ -23400,7 +23797,7 @@ bool addEspNowDevice(const uint8_t mac[6], const char *name) {
   }
 
   espNowDevicesModalDirty = true;
-  scheduleRuntimeSettingsSave();
+  scheduleSettingsSave();
   return true;
 }
 
@@ -23413,7 +23810,7 @@ bool removeEspNowDevice(const uint8_t mac[6]) {
   }
   espNowDeviceCount--;
   espNowDevicesModalDirty = true;
-  scheduleRuntimeSettingsSave();
+  scheduleSettingsSave();
   return true;
 }
 
@@ -24070,7 +24467,7 @@ void rebuildDisplayColourLut() {
 void applyDisplayControllerSettings() {
   if (!lcdControllerReady) return;
   ensureDisplayFlushBuffers();
-  if (displayDriverChoice == 1) {
+  if (activeDisplayDriver == 1) {
     // Arduino_GFX's draw16bitRGBBitmap() is always RGB565 with no runtime
     // pixel-format switch; RGB666 is LovyanGFX-only in this build.
     agfx->invertDisplay(displayInverted);
@@ -24087,7 +24484,7 @@ void applyDisplayControllerSettings() {
 
 void setLcdControllerSleeping(bool sleeping) {
   if (!lcdControllerReady) return;
-  if (displayDriverChoice == 1) {
+  if (activeDisplayDriver == 1) {
     // Arduino_GFX has no sleep()/wakeup() of its own; send the same ILI9341
     // sleep-in/out + display off/on commands firmware 2.06 used directly.
     if (sleeping) {
@@ -24139,7 +24536,7 @@ void lvFlush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *colour) {
     }
   }
 
-  if (displayDriverChoice == 1) {
+  if (activeDisplayDriver == 1) {
     if (displayColourLutActive && ensureDisplayFlushBuffers(pixelCount)) {
       for (uint32_t i = 0; i < pixelCount; i++) displayFlush565[i] = displayColourLut[source[i]];
       source = displayFlush565;
@@ -26334,6 +26731,9 @@ bool updateChargingState() {
       batterySinceFullStartPercent = -1.0f;
       saveBatterySinceFull();
       batteryReachedFullThisSession = false;   // a fresh session to watch
+      // Flash is only ever erased over this cable, so this copy is the one that
+      // a complete installation of the firmware brings back.
+      scheduleBatteryHistorySave();
     }
   }
   return chargingState;
@@ -26764,7 +27164,6 @@ void switchEvent(lv_event_t *e) {
     pendingUiRefresh = settingsView == SETTINGS_DISPLAY;
   }
   saveSettings();
-  scheduleRuntimeSettingsSave();
 }
 
 lv_obj_t *makeSettingRow(const char *name, const char *sub, int y, bool *switchTarget,
@@ -27862,7 +28261,6 @@ void serviceWebControlRequests(unsigned long now) {
     }
     applyClockMode(!clockUseInternetTime && clockRequest.hasManualEpoch);
     saveSettings();
-    scheduleRuntimeSettingsSave();
     if (clockUseInternetTime) requestInternetTimeSync();
     pendingUiRefresh = true;
     Serial.printf("WebConfig Clock: %s, %s, %s, %s, UTC offset %+d min\n",
@@ -28011,7 +28409,7 @@ void wifiKeyboardEvent(lv_event_t *e) {
       if (name.length() && dockRenameIndex < espNowDeviceCount) {
         strlcpy(espNowDevices[dockRenameIndex].name, name.c_str(),
                 sizeof(espNowDevices[dockRenameIndex].name));
-        scheduleRuntimeSettingsSave();
+        scheduleSettingsSave();
         Serial.printf("ESP-NOW: dock renamed to %s\n",
                       espNowDevices[dockRenameIndex].name);
       }
@@ -28399,7 +28797,6 @@ void setManualClockEvent(lv_event_t *e) {
     manualClockEpoch = (uint64_t)epoch;
     clockUseInternetTime = false;
     saveSettings();
-    scheduleRuntimeSettingsSave();
     applyClockMode(true);
     pendingUiRefresh = true;
   }
@@ -28411,7 +28808,6 @@ void chooseClockCity(lv_event_t *e) {
   clockCityName = city;
   clockUseInternetTime = true;
   saveSettings();
-  scheduleRuntimeSettingsSave();
   applyClockMode();
   requestInternetTimeSync();
   openSettingsView(SETTINGS_CLOCK);
@@ -28689,7 +29085,6 @@ void displaySliderEvent(lv_event_t *e) {
       lv_obj_invalidate(lv_scr_act());
     }
     saveSettings();
-    scheduleRuntimeSettingsSave();
   }
   lastWakeMs = millis();
 }
@@ -28746,7 +29141,6 @@ void wakeModeDropdownEvent(lv_event_t *e) {
   wakeMode = selected == 1 ? WAKE_MODE_BUTTON : WAKE_MODE_MOTION;
   lastWakeMs = millis();
   saveSettings();
-  scheduleRuntimeSettingsSave();
 }
 
 void renderDisplayPageOmote() {
@@ -28945,7 +29339,6 @@ void buttonSliderEvent(lv_event_t *e) {
     lv_indev_get_type(sliderActiveIndev) == LV_INDEV_TYPE_KEYPAD;
   if (lv_event_get_code(e) == LV_EVENT_RELEASED || sliderKeypadDriven) {
     saveSettings();
-    scheduleRuntimeSettingsSave();
   }
   lastWakeMs = millis();
 }
@@ -29060,7 +29453,6 @@ void renderButtonsPage() {
 void microphoneSourceDropdownEvent(lv_event_t *e) {
   microphoneTestAudioEnabled = lv_dropdown_get_selected(lv_event_get_target(e)) == 1;
   saveSettings();
-  scheduleRuntimeSettingsSave();
   lastWakeMs = millis();
 }
 
@@ -29117,16 +29509,9 @@ void debugRebootButtonEvent(lv_event_t *e) {
 /*
   Writes a whole panel configuration to both places it has to live.
 
-  displayInverted is the trap here, and it has caught this project once before
-  (see the 3.15 changelog): it is persisted in NVS AND in settings{} inside
-  runtime.json on the SD card, and applySettingsJson() treats the SD copy as
-  authoritative at every boot - it reads it and then calls saveSettings(), which
-  writes what it just read straight back over NVS. An NVS-only write here would
-  therefore be silently reverted by the very reboot that is meant to apply it.
-  persistSettingsToRuntimeConfig() pushes the in-memory value to the SD copy so
-  the two agree before the remote restarts.
-
-  The other five are NVS-only hardware config with no SD counterpart.
+  Saved to the card as well as to internal flash: the card decides at the next
+  start, so a value that is only in internal flash would be undone by the very
+  restart that is meant to apply it.
 */
 void applyDisplayPanelPreset(const DisplayPanelPreset &preset) {
   displayModuleChoice = preset.module;
@@ -29135,15 +29520,8 @@ void applyDisplayPanelPreset(const DisplayPanelPreset &preset) {
   lcdFreqHz = preset.busHz;
   lcdBufferMode = preset.bufferMode;
   lcdDriveStrength = preset.driveStrength;
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putUChar("dispMod", displayModuleChoice);
-  preferences.putBool("invert", displayInverted);
-  preferences.putUChar("dispDrv", displayDriverChoice);
-  preferences.putULong("lcdFreqHz", lcdFreqHz);
-  preferences.putUChar("lcdBufMode", lcdBufferMode);
-  preferences.putUChar("lcdDriveStr", lcdDriveStrength);
-  preferences.end();
-  persistSettingsToRuntimeConfig();
+  saveSettings();
+  flushSettingsToCard();   // the caller restarts the remote right after this
   Serial.printf("Display preset applied: %s - module %u, invert %s, driver %s, "
                 "%luMHz, %s buffered, pressure %u\n",
                 preset.name, (unsigned)preset.module,
@@ -29181,11 +29559,11 @@ void serviceDisplayRescueCombo(unsigned long now) {
   displayRescueComboStartedMs = 0;
   Serial.println("Display rescue: Red+Blue held for seven seconds - restoring the "
                  "Adafruit panel configuration and rebooting");
-  // Read BEFORE the preset overwrites displayDriverChoice. Whether a DMA
+  // The running driver, not the one the preset selects. Whether a DMA
   // transfer has to be waited out depends on the driver that is running now,
   // not the one that will run after the reboot, and calling tft.waitDMA() on
   // the strength of the new value would be asking the wrong driver.
-  bool lovyanRunning = displayDriverChoice == 0;
+  bool lovyanRunning = activeDisplayDriver == 0;
   applyDisplayPanelPreset(LCD_PANEL_PRESETS[LCD_PANEL_ADAFRUIT]);
   Serial.flush();
   if (lovyanRunning) tft.waitDMA();
@@ -29255,7 +29633,7 @@ void confirmLcdPanelChange(lv_event_t *e) {
     Serial.println("LCD Panel: change cancelled, nothing written");
     return;
   }
-  bool lovyanRunning = displayDriverChoice == 0;
+  bool lovyanRunning = activeDisplayDriver == 0;
   applyDisplayPanelPreset(LCD_PANEL_PRESETS[lcdPanelPendingPreset]);
   Serial.flush();
   if (lovyanRunning) tft.waitDMA();
@@ -29302,7 +29680,7 @@ void lcdPanelDropdownEvent(lv_event_t *e) {
 
 // LCD driver, clock and buffering choices only take effect at boot (the
 // display bus is configured once in setup()), so each of the three writes
-// its choice to Preferences immediately and then prompts for the same hard-
+// its choice immediately and then prompts for the same hard-
 // reboot confirmation used by the existing reboot buttons below.
 void displayModuleDropdownEvent(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
@@ -29314,19 +29692,10 @@ void displayModuleDropdownEvent(lv_event_t *e) {
   // ST7789 driver that compensation is wrong, and silently rewriting a setting
   // the user can also change themselves made the two disagree. Invert Colours
   // is its own switch on this page now and nothing else touches it.
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putUChar("dispMod", displayModuleChoice);
-  // Nothing written here for the clock. effectiveLcdBusHz() enforces the
-  // ST7789's 20MHz ceiling wherever the bus is actually started, which covers
-  // the cases a write here would miss - a backup restored later, or a value
-  // already sitting in NVS from an ILI9341. The user's own choice stays saved
-  // and comes back if they switch to a panel that can use it.
-  // Settings that live in settings{} in runtime.json on the SD card are read
-  // back at boot by applySettingsJson() and treated as authoritative, so an
-  // NVS-only write here would be silently reverted on the next boot. This
-  // pushes the in-memory values to the SD copy immediately, before the reboot
-  // prompt below can be confirmed, so the two cannot disagree.
-  persistSettingsToRuntimeConfig();
+  // The clock is left alone. effectiveLcdBusHz() enforces the ST7789's 20MHz
+  // ceiling wherever the bus is started, and the user's own choice comes back
+  // if they switch to a panel that can use it.
+  saveSettings();
   lastWakeMs = millis();
   showDebugRebootConfirmation(true);
 }
@@ -29334,9 +29703,8 @@ void displayModuleDropdownEvent(lv_event_t *e) {
 void displayDriverDropdownEvent(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
   uint16_t selected = lv_dropdown_get_selected(lv_event_get_target(e));
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putUChar("dispDrv", (uint8_t)selected);
-  preferences.end();
+  displayDriverChoice = (uint8_t)selected;
+  saveSettings();
   lastWakeMs = millis();
   showDebugRebootConfirmation(true);
 }
@@ -29351,9 +29719,8 @@ void lcdFreqDropdownEvent(lv_event_t *e) {
   // setting that bricks the display until it is found again is worth blocking
   // in more than one place.
   if (displayModuleChoice == DISPLAY_MODULE_ST7789 && options[selected] > ST7789_BUS_HZ) return;
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putULong("lcdFreqHz", options[selected]);
-  preferences.end();
+  lcdFreqHz = options[selected];
+  saveSettings();
   lastWakeMs = millis();
   showDebugRebootConfirmation(true);
 }
@@ -29361,9 +29728,8 @@ void lcdFreqDropdownEvent(lv_event_t *e) {
 void lcdBufferDropdownEvent(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
   uint16_t selected = lv_dropdown_get_selected(lv_event_get_target(e));
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putUChar("lcdBufMode", (uint8_t)selected);
-  preferences.end();
+  lcdBufferMode = (uint8_t)selected;
+  saveSettings();
   lastWakeMs = millis();
   showDebugRebootConfirmation(true);
 }
@@ -29372,9 +29738,8 @@ void lcdDriveStrengthDropdownEvent(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
   uint16_t selected = lv_dropdown_get_selected(lv_event_get_target(e));
   if (selected > 3) return;
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putUChar("lcdDriveStr", (uint8_t)selected);
-  preferences.end();
+  lcdDriveStrength = (uint8_t)selected;
+  saveSettings();
   lastWakeMs = millis();
   showDebugRebootConfirmation(true);
 }
@@ -29387,9 +29752,7 @@ void backlightPwmDropdownEvent(lv_event_t *e) {
   uint16_t selected = lv_dropdown_get_selected(lv_event_get_target(e));
   if (selected >= BACKLIGHT_PWM_OPTION_COUNT) return;
   backlightPwmHz = BACKLIGHT_PWM_OPTIONS[selected];
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putULong("blPwmHz", backlightPwmHz);
-  preferences.end();
+  saveSettings();
   applyBacklightPwmFrequency();
   lastWakeMs = millis();
 }
@@ -29401,11 +29764,7 @@ void menuStyleDropdownEvent(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
   uint16_t selected = lv_dropdown_get_selected(lv_event_get_target(e));
   menuStyle = (uint8_t)selected;
-  // NVS alone does not survive a reboot: applySettingsJson() reads settings{}
-  // from runtime.json at every boot and writes it back over NVS, so a style
-  // saved only to Preferences reverted to whatever the SD copy held.
   saveSettings();
-  scheduleRuntimeSettingsSave();
   lastWakeMs = millis();
   pendingUiRefresh = true;
 }
@@ -29418,7 +29777,6 @@ void pageSwipeStyleDropdownEvent(lv_event_t *e) {
   pageSwipeStyle = selected < PAGE_SWIPE_STYLE_COUNT ? (uint8_t)selected : (uint8_t)PAGE_SWIPE_GLIDE;
   configurePageStripDirections();
   saveSettings();
-  scheduleRuntimeSettingsSave();
   lastWakeMs = millis();
   Serial.printf("Page swipe: %s\n",
                 pageSwipeStyle == PAGE_SWIPE_NONE ? "None" :
@@ -29559,7 +29917,6 @@ void irRouteDropdownEvent(lv_event_t *e) {
   uint16_t selected = lv_dropdown_get_selected(lv_event_get_target(e));
   irRoute = (uint8_t)(selected > IR_ROUTE_SEQUENTIAL ? IR_ROUTE_REMOTE : selected);
   saveSettings();
-  scheduleRuntimeSettingsSave();
   const char *routeName = irRoute == IR_ROUTE_REMOTE ? "remote" :
                           irRoute == IR_ROUTE_BOTH ? "remote and dock" :
                           irRoute == IR_ROUTE_DOCK ? "dock only" :
@@ -29597,7 +29954,6 @@ void serviceDockSettingsSync() {
   if (relayChanged && homebridgeViaDock) sendHomebridgeConfigToDock();
 
   saveSettings();
-  scheduleRuntimeSettingsSave();
   // Only the dock's own settings need sending; wake-warm is the remote's
   // business and would bring the radio up purely to announce itself.
   if (dockSideChanged) sendDockSettings();
@@ -29708,7 +30064,7 @@ void espNowTxPowerDropdownEvent(lv_event_t *e) {
   // Takes effect at once when the radio is up, and is applied by startEspNow()
   // for every bring-up after that.
   if (espNowRadioActive) applyEspNowTxPower();
-  scheduleRuntimeSettingsSave();
+  scheduleSettingsSave();
 }
 
 void renderDockPage() {
@@ -33346,7 +33702,7 @@ void refreshWidgetInstance(WidgetInstance &instance) {
   The full-screen menu's history length is kept (6.07): it becomes the
   widget's own setting - the Power widget's, or the custom widget's it sits
   in - so the tile behind it, the next full-screen view and the next boot
-  all show it, and it is written to runtime.json where WebConfig reads it.
+  all show it, and saveWidgetRanges() writes it where WebConfig reads it.
 */
 void powerRangeChosenOnLcd(PowerWidgetUi *ui) {
   if (!ui) return;
@@ -33361,7 +33717,8 @@ void powerRangeChosenOnLcd(PowerWidgetUi *ui) {
     refreshPowerWidget(other);
   }
   Serial.printf("Power widget: history %s saved\n", POWER_RANGE_NAME[range % POWER_RANGE_COUNT]);
-  scheduleRuntimeSettingsSave();
+  settingsSaveAtMs = millis() + 600UL;
+  widgetRangesSavePending = true;
 }
 
 void refreshExpandedWidgetInstances() {
@@ -35399,7 +35756,6 @@ void brightnessEvent(lv_event_t *e) {
   }
   if (lv_event_get_code(e) == LV_EVENT_RELEASED) {
     saveSettings();
-    scheduleRuntimeSettingsSave();
   }
   lastWakeMs = millis();
   brightnessLastActivityMs = millis();
@@ -35772,6 +36128,8 @@ bool enterDeepPowerSleep(bool allowQrPage) {
   }
   saveDeepSleepRuntimeState();
   serviceBatteryHistory(millis(), true);
+  scheduleBatteryHistorySave();
+  flushSettingsToCard();
   batteryLog("deep-sleep", clockUseInternetTime ? "wake=motion/button/charger/3am" : "wake=motion/button/charger");
   if (bleReady) stopBluetoothRadio("deep sleep");
   stopNetworkStack();
@@ -36212,17 +36570,16 @@ void enterDisplaySleep() {
   // down puts the dock's LED out at the same moment as the LCD instead of
   // seven seconds later.
   releaseEspNowLink("display sleep");
-  if (runtimeSettingsSavePending) {
-    runtimeSettingsSavePending = !persistSettingsToRuntimeConfig();
-    if (runtimeSettingsSavePending) runtimeSettingsSaveAtMs = millis() + 1000UL;
-  }
+  // NimBLE adds records on its own, such as when a TV changes its address.
+  if (bleReady) scheduleBluetoothPairingsSave(0);
+  flushSettingsToCard();
 
   captureSleepBaseline();
   fadeBacklightsToOff();
   sleepTouchController();
   lv_obj_add_flag(uiRoot, LV_OBJ_FLAG_HIDDEN);
   lv_refr_now(nullptr);
-  if (displayDriverChoice == 1) agfx->fillScreen(0x0000); else tft.fillScreen(TFT_BLACK);
+  if (activeDisplayDriver == 1) agfx->fillScreen(0x0000); else tft.fillScreen(TFT_BLACK);
   setLcdControllerSleeping(true);
   stopIrReceiver();
   digitalWrite(PIN_IR_VCC, LOW);
@@ -36301,7 +36658,7 @@ void setupLvgl() {
   // Arduino_GFX's flush is synchronous (no DMA in flight when it returns), so
   // there is nothing for a second buffer to overlap with - it is always
   // effectively single-buffered there regardless of lcdBufferMode.
-  bool useDoubleBuffer = displayDriverChoice == 0 && lcdBufferMode != 0;
+  bool useDoubleBuffer = activeDisplayDriver == 0 && lcdBufferMode != 0;
   lvBuf2 = useDoubleBuffer ? lvFallbackBuf2 : nullptr;
   lvDrawBufferPixels = LCD_W * 32;
   if (displayColourLutActive) ensureDisplayFlushBuffers(lvDrawBufferPixels);
@@ -36577,6 +36934,7 @@ void setup() {
   }
 
   loadSettings();
+  activeDisplayDriver = displayDriverChoice;
   loadBatteryHistory();
   if (configureApplicationPowerMode(false)) {
     Serial.println("Power manager: 240 MHz awake; auto light sleep + BLE modem sleep in BLE idle");
@@ -36589,7 +36947,7 @@ void setup() {
   // setup() runs, not after the SD card and runtime.json have loaded. Every
   // display setting used here (displayDriverChoice, lcdFreqHz, lcdBufferMode,
   // lcdDriveStrength) already comes from NVS via
-  // loadSettings() above, not from runtime.json, so nothing later in setup()
+  // loadSettings() above, not from the SD card, so nothing later in setup()
   // needs to run first. The backlight is still held off by lcdPowerOn()/
   // initBacklightPwm() until lcdBacklight(true) near the end of this
   // function, same as before - moving this earlier does not change when the
@@ -36599,7 +36957,7 @@ void setup() {
   // black under any gamma curve, so doing this before rebuildDisplayColourLut()
   // has applied the real theme's calibration (still done later, unchanged)
   // cannot show the wrong colour - black has no colour to get wrong.
-  if (displayDriverChoice == 1) {
+  if (activeDisplayDriver == 1) {
     if (!agfx->begin()) {
       Serial.println("LCD init failed (Arduino_GFX)");
     } else {
@@ -36656,7 +37014,35 @@ void setup() {
   clearStaleUploadStaging();
   loadIrdbMetadata();
   uint32_t runtimeConfigStartMs = millis();
+  loadBluetoothPairingsFromCard();
+  loadBatteryHistoryFromCard();
+  const uint32_t startedDisplay[] = {
+    displayDriverChoice, displayModuleChoice, lcdFreqHz, lcdBufferMode, lcdDriveStrength
+  };
   bool runtimeConfigLoaded = loadRuntimeConfig();
+  const uint32_t savedDisplay[] = {
+    displayDriverChoice, displayModuleChoice, lcdFreqHz, lcdBufferMode, lcdDriveStrength
+  };
+  if (memcmp(startedDisplay, savedDisplay, sizeof(savedDisplay)) != 0) {
+    // The display started from a copy that does not match the card: after a
+    // complete installation, or with a card from another remote. Start again
+    // with the right values, but only if the copy really holds them now.
+    preferences.begin(PREFERENCES_NAMESPACE, true);
+    bool copied = preferences.getUChar("dispDrv", 255) == displayDriverChoice &&
+                  preferences.getUChar("dispMod", 255) == displayModuleChoice &&
+                  preferences.getULong("lcdFreqHz", 0) == lcdFreqHz &&
+                  preferences.getUChar("lcdBufMode", 255) == lcdBufferMode &&
+                  preferences.getUChar("lcdDriveStr", 255) == lcdDriveStrength;
+    preferences.end();
+    if (copied) {
+      Serial.println("Display settings on the SD card differ: restarting to apply them");
+      Serial.flush();
+      if (activeDisplayDriver == 0) tft.waitDMA();
+      delay(100);
+      esp_rom_software_reset_system();
+      while (true) delay(1000);
+    }
+  }
   // Refresh an existing bonded Android TV device immediately so newly added
   // HID commands are visible in WebConfig without first opening a BLE page.
   if (bleBonded) bleDeviceProvisionPending = true;
@@ -36694,7 +37080,7 @@ void setup() {
 
   ensureDisplayFlushBuffers();
   // A successful loadRuntimeConfig() already built this: loadRuntimeModel()
-  // unconditionally ends with applySettingsJson(doc["settings"]), which reads
+  // unconditionally ends with applySettingsJson(), which reads
   // displayGamma/displaySaturation and calls rebuildDisplayColourLut() itself.
   // Nothing between that call and this one can change either value, so
   // calling it again here recomputed an identical 65536-entry table - roughly
@@ -36943,26 +37329,6 @@ void loop() {
       restoreReloadRestartsSleepTimer = false;
       lastWakeMs = millis();
     }
-    /*
-      Write the firmware's own settings back into the file WebConfig just
-      uploaded, because that file does not contain all of them.
-
-      WebConfig parses runtime.json into its own model and rebuilds the upload
-      from it, so any key it does not model is dropped - and it does not model
-      espNowDevices. The pairing therefore vanished from the file on every
-      sync. Nothing looked wrong at the time, because loadRuntimeModel() only
-      replaces the paired list when the incoming config actually carries the
-      key, so the docks stayed paired in RAM and kept working. The loss only
-      showed up at the next boot, when the list was read back from a file that
-      no longer had it - which is exactly how it presented: "the remote lost
-      its pairing after a reboot", with no obvious connection to the sync that
-      really caused it.
-
-      persistSettingsToRuntimeConfig() rewrites the settings block from live
-      state, so scheduling it here puts espNowDevices - and anything else the
-      firmware owns and WebConfig does not model - straight back.
-    */
-    if (loaded) scheduleRuntimeSettingsSave();
     now = millis();
   }
   if (pendingNetworkApply) {
@@ -36977,12 +37343,8 @@ void loop() {
   LOOP_TIMED("serviceUsbWebConfigRequest", serviceUsbWebConfigRequest());
   LOOP_TIMED("serviceQueuedBackup", serviceQueuedBackup());
   now = millis();
-  if (runtimeSettingsSavePending &&
-      (int32_t)(now - runtimeSettingsSaveAtMs) >= 0) {
-    runtimeSettingsSavePending = !persistSettingsToRuntimeConfig();
-    if (runtimeSettingsSavePending) runtimeSettingsSaveAtMs = millis() + 1000UL;
-    now = millis();
-  }
+  LOOP_TIMED("serviceSettingsSave", serviceSettingsSave(now));
+  now = millis();
 
   LOOP_TIMED("serviceWebControlRequests", serviceWebControlRequests(now));
   now = millis();
@@ -37043,11 +37405,13 @@ void loop() {
   }
 
   if (restartPending) {
+    flushSettingsToCard();
     delay(600);
     ESP.restart();
   }
   if (hardRestartPending) {
-    if (displayDriverChoice == 0) tft.waitDMA();
+    flushSettingsToCard();
+    if (activeDisplayDriver == 0) tft.waitDMA();
     delay(100);
     esp_rom_software_reset_system();
     while (true) delay(1000);

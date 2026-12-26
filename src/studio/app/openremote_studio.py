@@ -351,6 +351,74 @@ def identify_chip(esptool_output):
     raise RuntimeError("Studio found "+name+" on this port. It flashes the OpenRemote "
                        "remote (ESP32-S3) and dock (ESP32-C3) only.")
 
+# Ports whose board was seen running since Studio last had reason to doubt it.
+RUNNING_PORTS=set()
+
+def restart_board(port):
+    """Restarts the board into its firmware, out of the ESP32's download mode.
+
+    In download mode the chip only waits for a flashing tool: the remote's screen
+    is dark, buttons and movement do nothing, and its battery keeps it that way
+    when the cable is pulled. Only a reset ends it.
+    """
+    import serial as pyserial   # not imported at the top on Linux
+    connection=pyserial.Serial()
+    connection.port=port
+    connection.dtr=False   # IO0 high: start the firmware
+    connection.rts=False
+    connection.open()
+    try:
+        connection.rts=True    # EN low: hold in reset
+        connection.dtr=False   # some Windows drivers send RTS only with DTR
+        time.sleep(0.1)
+        connection.rts=False
+        connection.dtr=False
+    finally:
+        connection.close()
+
+def leave_download_mode(port):
+    """restart_board() for the end of a job. Never hides that job's own result."""
+    RUNNING_PORTS.discard(port)
+    try:
+        restart_board(port)
+        return True
+    except Exception as error:
+        factory_log("Could not restart the board: "+str(error))
+        return False
+
+# The bootloader's SYNC command. Only a chip in download mode answers it.
+DOWNLOAD_SYNC=b"\xc0\x00\x08\x24\x00\x00\x00\x00\x00\x07\x07\x12\x20"+b"\x55"*32+b"\xc0"
+
+def in_download_mode(port):
+    import serial as pyserial
+    connection=pyserial.Serial()
+    connection.port=port
+    connection.baudrate=115200   # what esptool leaves the bootloader at
+    connection.timeout=0.15
+    connection.write_timeout=1
+    connection.dtr=False
+    connection.rts=False
+    connection.open()
+    try:
+        connection.reset_input_buffer()
+        for _ in range(3):
+            connection.write(DOWNLOAD_SYNC)
+            if b"\xc0\x01\x08" in connection.read(256): return True
+        return False
+    finally:
+        connection.close()
+
+def wake_from_download_mode(port):
+    """Restarts a remote that an interrupted installation left in download mode."""
+    if port in RUNNING_PORTS: return
+    try:
+        if in_download_mode(port):
+            restart_board(port)
+            print("The board on "+port+" was in download mode and has been restarted.")
+    except Exception:
+        return   # such as a busy port, which opening it for the job reports better
+    RUNNING_PORTS.add(port)
+
 def detect_factory_board(port):
     port=(port or "").strip()
     if not port: raise RuntimeError("Choose the ESP32 USB serial port first.")
@@ -364,7 +432,12 @@ def detect_factory_board(port):
         with USB_LOCK:
             output=run_esptool(["--chip","auto","--port",port,"--baud","115200",
                                 "--before","default_reset","--after","no_reset","chip_id"])
-        device,chip=identify_chip(output)
+            device,chip=identify_chip(output)
+            # Asking the chip puts it in download mode. Installing does that by
+            # itself, so do not leave the remote dark until then, or for good if
+            # nothing is installed. A dock runs on USB power, where unplugging
+            # helps, and its USB port would disappear for a moment here.
+            if device=="remote": leave_download_mode(port)
         SETUP_SELECTION.update({"boardDetected":True,"detectedPort":port,
                                 "detectedDevice":device,"detectedChip":chip})
         label=DEVICE_SPECS[device]["label"]
@@ -374,6 +447,7 @@ def detect_factory_board(port):
         return {"ok":True,"port":port,"chip":chip,"device":device,
                 "deviceLabel":label,"selection":SETUP_SELECTION}
     except Exception as error:
+        with USB_LOCK: leave_download_mode(port)
         message=(str(error)+" Studio could not enter programming mode automatically. "
                  "Tap the remote's Reset button once, wait a moment, then press Detect again.")
         FACTORY_STATE.update({"running":False,"done":False,"error":message,"status":"Board not detected."})
@@ -447,6 +521,7 @@ def flash_remote_application(port, payload):
             "status":"Firmware "+str(info.get("version"))+" installed. Settings, Wi-Fi "
                      "and Bluetooth pairings were not touched."})
     except Exception as error:
+        with USB_LOCK: leave_download_mode(port)
         message=(str(error)+" Keep the USB cable connected. Tap the remote's Reset "
                  "button once, wait a moment, then try again.")
         FACTORY_STATE.update({"running":False,"done":False,"error":message,
@@ -458,19 +533,23 @@ def write_complete_image(port,image,spec,flash_freq,flash_size):
     """Writes a complete image: bootloader, partition table and application.
 
     In one piece from 0x0, so it also erases the NVS partition at 0x9000-0xE000.
-    The remote keeps its settings on the SD card as well and loads them from
-    there at every start. Only what is not on the card is lost: Bluetooth
-    pairings and battery history.
+    The remote keeps its settings on the SD card and loads them from there at
+    every start; since firmware 7.1 that includes Bluetooth pairings and a copy
+    of the battery history. From older firmware, those two are lost.
     """
     with USB_LOCK:
-        run_esptool([
-            "--chip",spec["esptool_chip"],"--port",port,"--baud",str(SERIAL_BAUD),
-            "--before","default_reset","--after","hard_reset","write_flash",
-            "--flash_mode",str(factory_manifest().get("flashMode","dio")),
-            "--flash_freq",flash_freq,
-            "--flash_size",flash_size,
-            "0x0",str(image)
-        ])
+        try:
+            run_esptool([
+                "--chip",spec["esptool_chip"],"--port",port,"--baud",str(SERIAL_BAUD),
+                "--before","default_reset","--after","hard_reset","write_flash",
+                "--flash_mode",str(factory_manifest().get("flashMode","dio")),
+                "--flash_freq",flash_freq,
+                "--flash_size",flash_size,
+                "0x0",str(image)
+            ])
+        except Exception:
+            leave_download_mode(port)
+            raise
 
 def flash_factory_board(port):
     port=(port or "").strip()
@@ -1563,6 +1642,7 @@ def busy_port_hint(port):
             pass
     return hint
 def open_serial_port(port):
+    wake_from_download_mode(port)
     if os.name=="nt":
         if serial is None:
             raise RuntimeError("The bundled Windows serial driver is missing.")
@@ -1660,6 +1740,7 @@ def usb_handshake(port_obj,fd,timeout=30):
         except Exception as e:
             last_error=str(e)
         time.sleep(0.35)
+    RUNNING_PORTS.clear()   # look for download mode at the next attempt
     raise TimeoutError((last_error or "No OpenRemote USB response")+". Make sure firmware 1.24 or newer is installed, the remote is awake, and Arduino Serial Monitor is closed.")
 def version_parts(version):
     """Compares old versions such as 6.17 and new ones such as 7.0.0 correctly."""

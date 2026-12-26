@@ -118,8 +118,9 @@ You need the firmware `.bin` and the WebConfig `.html` from the
 If only the SD card part fails, press **Install** again.
 
 **On a remote already in use**, the settings, devices, activities and backups on the SD
-card are kept, unless you format it. Bluetooth pairings and battery history are lost.
-To keep those too, use *Recovery → Update Firmware*.
+card are kept, unless you format it. If the remote ran firmware before 7.1, Bluetooth
+pairings and battery history are lost; to keep those too, use *Recovery → Update
+Firmware*.
 
 **To check the hardware first**, press **Install Sensor Test** after **Detect** and
 choose its file. Afterwards, install the firmware as above. See
@@ -137,15 +138,22 @@ port at the top.
 | **Prepare SD Card** | **Erases the whole card, backups included**, formats it, and installs WebConfig, icons and themes. For a new card, one in the wrong format, or a clean start |
 | **Load Backup** | Copies a backup to the SD card and restores it. A full backup replaces the configuration; a backup of one kind, such as devices, is added to it |
 | **Load .IR File** | Adds a Flipper `.ir` file as a device |
-| **Restore Factory Settings** | Erases devices, activities, macros, own icons and themes, Wi-Fi and settings. Keeps the firmware, WebConfig and the backups on the card |
+| **Restore Factory Settings** | Erases devices, activities, macros, own icons and themes, and all settings with Wi-Fi, logins and Bluetooth pairings. Keeps the firmware, WebConfig and the backups on the card |
 
 *Prepare SD Card* needs a remote that already runs firmware 6.16 or newer. On a blank
 board, use *Setup New Remote*.
 
 **Before giving a remote away**, use *Restore Factory Settings* and then *Prepare SD
-Card*: backups contain your Wi-Fi password and logins. Formatting does not overwrite
+Card*: the card and its backups contain your Wi-Fi password and logins. Formatting does not overwrite
 the old data, so recovery software may still find it. Keep or replace a card that
 matters.
+
+### If the remote's screen stays dark
+
+If the screen went dark while Studio used the remote, and no button brings it back, the
+remote is waiting for a firmware installation. Studio before 3.0.1 left it like that after
+**Detect** if nothing was installed. Nothing is lost and no new firmware is needed:
+connect the USB cable and press **Detect** in Studio 3.0.1 or newer, which restarts it.
 
 ### Infrared database
 
@@ -167,6 +175,7 @@ Studio is one Python program, the same on Windows and Linux:
     requirements.txt             the libraries it uses
     requirements-build.txt       those, and what packaging needs
     studio.spec                  what goes into the package
+    test/                        the tests
     build-windows.ps1            makes the Windows package
     build-linux.sh               makes the Linux package
 
@@ -211,6 +220,15 @@ Run the build script once; it creates `.venv`. Then, in `src/studio`:
 | `.\.venv\Scripts\python app\openremote_studio.py` | `.venv/bin/python app/openremote_studio.py` |
 
 Changes to `studio.html` or the program show after restarting Studio.
+
+### Testing
+
+The tests check that Studio never leaves a remote in the ESP32's download mode. They need
+no remote. Run the build script once, then, from the top of the repository:
+
+| Windows | Linux |
+|---|---|
+| `src\studio\.venv\Scripts\python -m unittest discover src/studio/test` | `src/studio/.venv/bin/python -m unittest discover src/studio/test` |
 
 ## Credits
 

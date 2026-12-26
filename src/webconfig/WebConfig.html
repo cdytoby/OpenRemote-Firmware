@@ -4613,7 +4613,7 @@
           <label style="display:block;margin-top:12px">
             <span class="fieldLabel">Long-lived access token</span>
             <input class="textInput" id="haToken" type="password" autocomplete="off" placeholder="Paste the token from your HA profile page">
-            <div class="settingHint" id="haTokenHint">Kept on the remote itself, never written into a backup file.</div>
+            <div class="settingHint" id="haTokenHint">Saved on the remote's SD card in readable form, and part of the backups the remote makes.</div>
           </label>
 
           <div class="settingRow" style="margin-top:18px">
@@ -4685,7 +4685,7 @@
           <label style="display:block;margin-top:12px">
             <span class="fieldLabel">Password</span>
             <input class="textInput" id="mqttPassword" type="password" autocomplete="current-password" placeholder="Leave empty for an open broker">
-            <div class="settingHint" id="mqttPasswordHint">Kept on the remote itself, never written into a backup file.</div>
+            <div class="settingHint" id="mqttPasswordHint">Saved on the remote's SD card in readable form, and part of the backups the remote makes.</div>
           </label>
           <label style="display:block;margin-top:12px">
             <span class="fieldLabel">Client ID</span>
@@ -7886,14 +7886,19 @@
      Homebridge cannot see.
 
      Broker credentials are handled by /api/mqtt/config rather than the
-     normal sync, so they land in the remote's NVS and never sit in a backup
-     file - the same split the Homebridge credentials use.
+     normal sync, as the Homebridge credentials are. The remote saves them
+     to /config/credentials.json on its SD card.
    * ------------------------------------------------------------------ */
   function mqttFieldValue(id){
     var el=document.getElementById(id);
     return el && el.value ? String(el.value).trim() : "";
   }
 
+  /* False until the remote has reported them. Until then the fields and switches
+     below show this page's defaults, which a sync must not send: over USB the
+     remote never reports them, and a sync used to turn MQTT and Home Assistant
+     off and empty their addresses. */
+  var mqttStatusLoaded=false, haStatusLoaded=false;
   var mqttSavedConnection={configured:false,enabled:false,host:"",port:1883,username:"",clientId:"",passwordSaved:false,viaDock:true};
 
   function setMqttStatus(message,kind){
@@ -7905,6 +7910,7 @@
 
   function loadMqttStatus(){
     return remoteFetch("/api/mqtt/status").then(function(data){
+      mqttStatusLoaded=true;
       mqttSavedConnection={
         configured:data.configured===true,
         enabled:data.enabled===true,
@@ -8013,7 +8019,7 @@
      what an entity is, so the list can be browsed, while MQTT moves a topic
      and a payload and understands neither. Someone may run either or both.
 
-     The token goes to the remote's NVS through /api/homeassistant/config and
+     The token goes to the remote's SD card through /api/homeassistant/config and
      never appears in runtime.json or a backup - the same split Homebridge
      and MQTT credentials use.
    * ------------------------------------------------------------------ */
@@ -8093,6 +8099,7 @@
 
   function loadHomeAssistantStatus(){
     return remoteFetch("/api/homeassistant/status").then(function(data){
+      haStatusLoaded=true;
       haSavedConnection={
         configured:data.configured===true,
         enabled:data.enabled===true,
@@ -8643,9 +8650,9 @@
       dockLedOnTransmit:!document.getElementById("dockLedOnTransmit") || !!document.getElementById("dockLedOnTransmit").checked,
       dockLedBrightness:Math.max(5,Math.min(100,Number((document.getElementById("dockLedBrightness")||{}).value)||100)),
       homebridgeViaDock:!!document.getElementById("homebridgeViaDock") && !!document.getElementById("homebridgeViaDock").checked,
-      /* Host, port and client id are not secret, so they ride in runtime.json
-         and a restore puts the setup back. The username and password go to
-         the remote's NVS through /api/mqtt/config and never appear here. */
+      /* Host, port and client id are not secret, so a sync carries them and a
+         restore puts the setup back. The username and password go to the
+         remote through /api/mqtt/config and never appear here. */
       homeAssistantEnabled:!!document.getElementById("haEnabled") && !!document.getElementById("haEnabled").checked,
       homeAssistantViaDock:!document.getElementById("haViaDock") || !!document.getElementById("haViaDock").checked,
       homeAssistantUrl:mqttFieldValue("haUrl"),
@@ -8674,6 +8681,10 @@
       buttonBoxesEnabled:!buttonBoxesEnabled || !!buttonBoxesEnabled.checked,
       activityBoxesEnabled:!activityBoxesEnabled || !!activityBoxesEnabled.checked
     };
+    if(!mqttStatusLoaded) ["mqttEnabled","mqttViaDock","mqttHost","mqttPort","mqttClientId"]
+      .forEach(function(key){ delete owned[key]; });
+    if(!haStatusLoaded) ["homeAssistantEnabled","homeAssistantViaDock","homeAssistantUrl"]
+      .forEach(function(key){ delete owned[key]; });
     Object.keys(owned).forEach(function(key){ merged[key]=owned[key]; });
     /*
       Rebuild the file-backed name map from the devices on screen rather than
@@ -8706,8 +8717,8 @@
       just been saved. Saving worked; the next sync wiped it, which read as
       WebConfig refusing to save credentials at all.
 
-      Credentials reach the remote through their own endpoints and are held in
-      NVS. Omitting the key entirely leaves whatever the remote has, which is
+      Credentials reach the remote through their own endpoints, and firmware
+      7.1 no longer reports them here. Omitting the key entirely leaves whatever the remote has, which is
       the only correct thing WebConfig can do with a value it cannot see.
 
       Firmware 5.14 also ignores empty strings when restoring this block, so a
@@ -8853,8 +8864,8 @@
     Push whatever is typed into the Homebridge, MQTT and Home Assistant forms
     to the remote as part of a sync.
 
-    These credentials do not travel in runtime.json - they go to the remote's
-    NVS through their own endpoints - so a sync never carried them, and each
+    These credentials do not travel in runtime.json - they go to the remote
+    through their own endpoints - so a sync never carried them, and each
     form needed its own Save click. The fields sit on the Settings page next to
     everything a sync DOES save, so typing them in and pressing Synchronise
     looked like it had worked and saved nothing at all: the remote reported
