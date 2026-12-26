@@ -301,8 +301,8 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <div id="setupChoices" class="setupChoices" hidden>
                 <div class="setupChoice"><button class="secondary setupAction" onclick="chooseSetupFirmware()">Choose Firmware</button><span id="setupFirmwareChoice"></span></div>
                 <div class="setupChoice"><button class="secondary setupAction" onclick="chooseSetupWebConfig()">Choose WebConfig</button><span id="setupWebConfigChoice"></span></div>
-                <label class="setupChoice setupSensorChoice" id="setupClearChoice" hidden><input type="checkbox" id="setupClearSettings" class="setupAction" onchange="renderSetupSelection()"><span><strong>Clear settings</strong>Erases all settings, in the remote and on its SD card: Wi-Fi networks, Bluetooth pairings, Home Assistant, MQTT and Homebridge logins, and display options. Leave it off to keep them. Devices, activities and backups are kept either way.</span></label>
-                <div class="setupChoice setupSensorChoice"><button id="setupSensorInstall" class="secondary setupAction" onclick="flashSensorTest()" disabled>Install Sensor Test…</button><span>Choose a Sensor Test .bin and install that instead, to check the hardware. The SD card and saved settings are kept. To return to OpenRemote, install it below with Clear settings off.</span></div>
+                <div class="setupChoice setupSensorChoice"><button id="setupSensorInstall" class="secondary setupAction" onclick="flashSensorTest()" disabled>Install Sensor Test…</button><span>Choose a Sensor Test .bin and install that instead, to check the hardware. The SD card, with your settings, is not changed. To return to OpenRemote, install it below. Bluetooth pairings and battery history are lost.</span></div>
+                <label class="setupChoice setupSensorChoice"><input type="checkbox" id="setupFormatCard" class="setupAction"><span><strong>Format SD card</strong>Erases everything on the card, backups included, and sets it up from scratch. Leave it off to keep what is on the card. Turns itself off after each installation. Needs firmware 6.16 or newer.</span></label>
               </div>
               <div class="setupStep locked" id="setupStep2"><span class="stepNumber">2</span><div><b>Install OpenRemote</b><small id="setupFirmwareText">Installs the firmware, waits for the remote to restart, then prepares the SD card inside it.</small></div><button id="setupInstall" class="primary setupAction" style="padding:12px 16px" onclick="installEverything()" disabled>Install</button></div>
             </div>
@@ -311,7 +311,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <div class="progress"><div id="setupBar" class="bar"></div></div>
               <pre id="setupLog" class="setupLog"></pre>
             </div>
-            <p class="formatNote"><b>The SD card stays inside the remote.</b> The card must already be <b>FAT32 / MS-DOS (FAT)</b> with <b>Master Boot Record</b> - a card formatted NTFS or exFAT cannot be reformatted over USB, so if Studio reports the card is unreadable, format it on this computer first, put it back, and finish from the Recovery tab. No firmware .bin is copied to the card; the remote runs from its internal flash.</p>
+            <p class="formatNote"><b>The SD card stays inside the remote.</b> Files already on it are kept. If the remote cannot read the card, because it is new or not FAT32, Studio asks before formatting it. No firmware .bin is copied to the card; the remote runs from its internal flash.</p>
           </div>
         </section>
         <section id="dock" class="view">
@@ -350,10 +350,10 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <button class="secondary" onclick="loadRecoveryPorts()">Refresh USB</button>
             </div>
             <div class="setupSteps">
-              <div class="setupStep"><span class="stepNumber">1</span><div><b>Update Firmware</b><small>Installs a firmware <b>.bin</b> over USB and <b>keeps every setting</b> - saved Wi-Fi, Bluetooth pairings, devices, activities and display options all survive. Use this when WebConfig cannot be reached to do it wirelessly. This is not Set Up a New Remote: that writes a blank board from scratch and erases the lot.</small></div><button id="recoveryFirmwareBtn" class="primary setupAction" style="padding:12px 16px" onclick="document.getElementById('recoveryFirmwareFile').click()">Choose Firmware</button></div>
+              <div class="setupStep"><span class="stepNumber">1</span><div><b>Update Firmware</b><small>Installs a firmware <b>.bin</b> over USB and <b>keeps every setting</b> - saved Wi-Fi, Bluetooth pairings, devices, activities and display options all survive. Set Up a New Remote writes the complete image instead, which erases Bluetooth pairings.</small></div><button id="recoveryFirmwareBtn" class="primary setupAction" style="padding:12px 16px" onclick="document.getElementById('recoveryFirmwareFile').click()">Choose Firmware</button></div>
               <input type="file" id="recoveryFirmwareFile" accept=".bin" hidden onchange="flashFirmwareOverUsb(this)">
               <div class="setupStep"><span class="stepNumber">2</span><div><b>Install WebConfig</b><small>Writes a WebConfig .html to the SD card as <b>www/index.html</b>. Use this when a WebConfig installed incompletely - the remote's own web page cannot replace itself once it is broken.</small></div><button id="webConfigUsbBtn" class="primary setupAction" style="padding:12px 16px" onclick="document.getElementById('webConfigUsbFile').click()">Choose WebConfig</button></div>
-              <div class="setupStep"><span class="stepNumber">3</span><div><b>Prepare SD Card</b><small>Creates any missing folders and installs WebConfig, Default icons and Default themes onto the card inside the remote. Asks for the WebConfig .html file. Existing files are skipped and your data is left alone. Useful if setup step 3 could not finish - for example the card had to be reformatted to FAT32 on a computer.</small></div><button id="recoveryPrepareSd" class="primary setupAction" style="padding:12px 16px" onclick="prepareRemoteSdCard(recoveryPortValue(),true)">Prepare over USB</button></div>
+              <div class="setupStep"><span class="stepNumber">3</span><div><b>Prepare SD Card</b><small><b>Erases the whole SD card</b>, backups included, and sets it up again: formats it, then installs WebConfig, Default icons and Default themes. Use it for a new card, one in the wrong format, or to start clean. Asks for the WebConfig .html file. The remote must already run firmware 6.16 or newer.</small></div><button id="recoveryPrepareSd" class="primary setupAction" style="padding:12px 16px" onclick="prepareRemoteSdCard(recoveryPortValue(),true)">Prepare over USB</button></div>
               <div class="setupStep"><span class="stepNumber">4</span><div><b>Load Backup</b><small>Copies an OpenRemote backup to <b>/backups</b> on the card and applies it straight away, while the remote shows its progress on screen. Full backups replace the configuration; single-category exports (devices, learned, activities, macros, icons, themes) and WebConfig's per-device learned <b>.ir</b> exports merge into it, leaving everything else alone. Anything unrecognised is rejected before sending.</small></div><button id="recoveryLoadBackupBtn" class="secondary setupAction" onclick="document.getElementById('recoveryBackupFile').click()">Choose Backup</button></div>
               <input type="file" id="recoveryBackupFile" accept=".json,.ir,application/json" hidden onchange="loadBackupOverUsb(this)">
               <div class="setupStep"><span class="stepNumber">5</span><div><b>Load .IR File</b><small>Copies a Flipper-format <b>.ir</b> signals file straight into <b>/devices</b>, where the remote picks it up as a device. You are warned before overwriting a file of the same name. A WebConfig-exported learned device is OpenRemote JSON rather than a Flipper file, so it is sent to <b>/backups</b> and applied instead - either slot accepts either kind.</small></div><button id="recoveryLoadIrBtn" class="secondary setupAction" onclick="document.getElementById('recoveryIrFile').click()">Choose .IR File</button></div>
@@ -467,7 +467,6 @@ renderRecent();
 
 let setupBusy=false,setupSelection={boardDetected:false,detectedPort:'',firmwareInstalled:false,firmware:null,webConfig:null};
 function setupPortValue(){return(document.getElementById('setupPort')?.value||'').trim()}
-function setupClearSettings(){return !!document.getElementById('setupClearSettings')?.checked}
 function setSetupMessage(message,type=''){ setViewMessage('setup',message,type); }
 function setSetupBusy(busy){
   setupBusy=busy;
@@ -486,7 +485,6 @@ function renderSetupSelection(){
   let readyToInstall=boardReady&&firmware&&web&&setupPortValue();
   let firmwareChoice=document.getElementById('setupFirmwareChoice');
   if(firmwareChoice)firmwareChoice.innerHTML=firmware?`<strong>Firmware ${esc(firmware.version)}</strong>${esc(firmware.name)}${firmware.bundled?' · included':''}`:'No firmware selected - choose the complete image, its name ends in factory.bin';
-  let clearChoice=document.getElementById('setupClearChoice');if(clearChoice)clearChoice.hidden=!firmware;
   let webChoice=document.getElementById('setupWebConfigChoice');
   if(webChoice)webChoice.innerHTML=web?`<strong>WebConfig ${esc(web.version)}</strong>${esc(web.name)}${web.bundled?' · included':''}`:'No WebConfig selected';
   let install=document.getElementById('setupInstall');if(install)install.disabled=setupBusy||!readyToInstall;
@@ -507,7 +505,7 @@ function renderSetupSelection(){
     if(!setupPortValue())blockers.push('select the USB port');
     firmwareText.textContent=blockers.length
       ? 'Waiting on: '+blockers.join(', ')+'.'
-      : `Installs firmware ${firmware.version}, ${setupClearSettings()?'erases the saved settings':'keeps the saved settings'}, waits for the remote to restart, then prepares its SD card with WebConfig ${web.version}, Default icons and themes.`;
+      : `Installs firmware ${firmware.version}, waits for the remote to restart, then prepares its SD card with WebConfig ${web.version}, Default icons and themes.`;
   }
   let webText=document.getElementById('setupWebConfigText');
   let step2=document.getElementById('setupStep2');
@@ -673,8 +671,11 @@ async function installEverything(){
   if(!port){setSetupMessage('Plug in the remote and choose its USB serial port.','err');return;}
   let fw=setupSelection.firmware?.version||'selected';
   let wc=setupSelection.webConfig?.version||'selected';
-  let clearSettings=setupClearSettings();
-  if(!confirm(`Install OpenRemote ${fw} and prepare the SD card?\n\n${clearSettings?'ALL SETTINGS WILL BE ERASED, in the remote and on its SD card: Wi-Fi, Bluetooth pairings, logins and display options.':'All settings are kept.'}\n\nThis replaces the firmware, then creates any missing folders on the card and installs WebConfig ${wc}, Default icons and themes. Existing devices, activities and backups are left alone.\n\nLeave the SD card in the remote and close Arduino Serial Monitor.`))return;
+  let formatBox=document.getElementById('setupFormatCard'),formatCard=!!formatBox.checked;
+  let cardText=formatCard
+    ?`Studio then FORMATS THE SD CARD. EVERYTHING on it is erased: settings, devices, activities, macros, custom icons and themes, the infrared database and all backups on the card. This cannot be undone. WebConfig ${wc}, Default icons and themes are installed on the empty card.`
+    :`Studio then creates any missing folders on the SD card and installs WebConfig ${wc}, Default icons and themes. Settings, devices, activities and backups on the card are left alone, and the remote uses them again.`;
+  if(!confirm(`Install OpenRemote ${fw} and prepare the SD card?\n\nThis writes the complete firmware image, which erases the data in the remote's internal flash. Bluetooth pairings and battery history are lost.\n\n${cardText}\n\nLeave the SD card in the remote and close Arduino Serial Monitor.`))return;
   /* Clear anything left over from a previous failure so a retry always
      starts clean - a stuck busy flag or stale progress used to make Install
      look dead until Studio was restarted. */
@@ -683,7 +684,8 @@ async function installEverything(){
   try{ setSetupBusy(true); }catch(e){ setupBusy=true; }
   setSetupMessage('Installing firmware…');
   try{
-    let data=await setupPost('/setup/install-all',{port,clearSettings});
+    let data=await setupPost('/setup/install-all',{port,formatCard});
+    if(!data.error)formatBox.checked=false;
     if(data.error){setupBusy=false;try{setSetupBusy(false);}catch(e){}
       setSetupMessage(data.error,'err');alert('Install could not start\n\n'+data.error+'\n\nPress Install again to retry.');}
   }catch(error){setupBusy=false;try{setSetupBusy(false);}catch(e){}
@@ -708,7 +710,7 @@ async function flashSensorTest(){
     if(data.error||data.cancelled){setSetupMessage(data.error||'Sensor Test selection cancelled.',data.error?'err':'');setSetupBusy(false);return;}
   }catch(error){setSetupMessage(error.message,'err');setSetupBusy(false);return;}
   setSetupBusy(false);setSetupMessage(setupSelection.sensorTest.name+' selected.');
-  if(!confirm('Install '+setupSelection.sensorTest.name+' on this ESP32-S3? This temporarily replaces OpenRemote in internal flash. Your SD card and saved settings are not changed. To return to OpenRemote, install it here with Clear settings off.'))return;
+  if(!confirm('Install '+setupSelection.sensorTest.name+' on this ESP32-S3? This temporarily replaces OpenRemote in internal flash. The SD card, with your settings, is not changed. Bluetooth pairings and battery history are lost. To return to OpenRemote, install it here.'))return;
   setSetupBusy(true);setSetupMessage('Starting Sensor Test installation…');
   try{
     let data=await setupPost('/setup/flash-sensor',{port});
@@ -749,6 +751,15 @@ async function pollSetup(){
   setTimeout(pollSetup,500);
 }
 loadSetupPorts();loadSetupInfo();pollSetup();
+
+/* Studio stops when no page has contacted it for 15 seconds. An open dialog
+   (alert, confirm) pauses this page and its polling, but not a worker, so
+   this keeps Studio running while a question waits for its answer. */
+try{
+  window.keepAliveWorker=new Worker(URL.createObjectURL(new Blob(
+    ['setInterval(function(){fetch('+JSON.stringify(location.origin+'/setup/status')+').catch(function(){});},3000);'],
+    {type:'text/javascript'})));
+}catch(error){}
 
 async function startBuild(){
   document.getElementById('buildBtn').disabled=true;
@@ -1081,7 +1092,7 @@ async function prepareRemoteSdCard(port,fromRecovery){
       if(data.error||data.cancelled){say(data.error||'WebConfig selection cancelled.',data.error?'err':'');return;}
     }catch(error){say(error.message,'err');return;}
   }
-  if(!confirm('Prepare the SD card inside the remote?\n\nStudio creates any missing folders and installs WebConfig '+setupSelection.webConfig.version+', Default icons and Default themes. Files already present are skipped, and your devices, activities and backups are left alone.\n\nClose Arduino Serial Monitor first.'))return;
+  if(!confirm('Erase and set up the SD card inside the remote?\n\nThis formats the card. EVERYTHING on it is erased: devices, activities, macros, custom icons and themes, the infrared database and all backups on the card. This cannot be undone.\n\nStudio then installs WebConfig '+setupSelection.webConfig.version+', Default icons and Default themes.\n\nTo keep your setup, cancel and save a backup to this computer in WebConfig first. Close Arduino Serial Monitor before continuing.'))return;
   setupBusy=false; setupSummaryShown=false;
   try{ setSetupBusy(true); }catch(e){ setupBusy=true; }
   renderJobProgress(view,{progress:0,status:'Starting…',log:[]});
@@ -1098,6 +1109,22 @@ async function prepareRemoteSdCard(port,fromRecovery){
   }
 }
 
+/* Setup New Remote installed the firmware, but the remote cannot read its SD
+   card. Returns false if the user does not want it formatted. */
+function offerCardFormat(state){
+  if(!confirm('The firmware is installed, but the remote cannot read its SD card.\n\nFormat the card now and finish the setup? Everything on it will be erased.\n\nIf no card is inserted, insert one first. If the card should already hold your OpenRemote files, cancel, reinsert it and press Install again.'))return false;
+  setupBusy=false; setupSummaryShown=false;
+  try{ setSetupBusy(true); }catch(e){ setupBusy=true; }
+  renderJobProgress('setup',{progress:0,status:'Starting…',log:[]});
+  setupPost('/setup/prepare-remote-sd',{port:state.port,recovery:false,formatUnreadable:true}).then(function(data){
+    if(data.error)throw new Error(data.error);
+  }).catch(function(error){
+    setViewMessage('setup',error.message,'err');setSetupBusy(false);
+    alert('The SD card could not be formatted\n\n'+error.message);
+  });
+  return true;
+}
+
 let setupSummaryShown=false;
 function formatSummaryBytes(n){
   n=Number(n)||0;
@@ -1106,9 +1133,12 @@ function formatSummaryBytes(n){
   return n+' bytes';
 }
 function showRemoteSdSummary(state){
+  if(state.cardUnreadable&&offerCardFormat(state))return;
   if(state.error){
-    alert('Prepare SD Card failed\n\n'+state.error+
-      '\n\nIf the card cannot be read at all it is probably not FAT32. Format it on this computer as FAT32 / MS-DOS (FAT) with Master Boot Record, put it back in the remote, and run this again from the Recovery tab.');
+    alert((state.view==='recovery'?'Prepare SD Card failed':'Setup did not finish')+'\n\n'+state.error+
+      (state.view==='recovery'
+        ?'\n\nCheck that the card is inserted properly and try again. If it keeps failing, try another card, or format it on a computer as FAT32 with Master Boot Record and run Setup New Remote.'
+        :'\n\nCheck that the card is inserted properly and press Install again. Recovery > Prepare SD Card formats the card, which erases everything on it.'));
     return;
   }
   var foldersCreated=Number(state.foldersCreated)||0;

@@ -4,10 +4,11 @@ Hardware self-test firmware for the remote. It checks every display bus pin, the
 SD card and the microphone, prints a pass/fail report to the USB serial monitor
 (115200 baud), and then shows live sensor readings on the screen.
 
-To install it, open Studio 2.90 or newer, press **Detect**, then **Install Sensor
-Test**, and choose the file built below. The remote's SD card and saved settings
-stay as they are. Afterwards, choose the OpenRemote firmware on the same page and
-press **Install**, with *Clear settings* off, to have everything back.
+To install it, open Studio, press **Detect**, then **Install Sensor Test**, and
+choose the file built below. The SD card, with the remote's settings, is not
+changed. Afterwards, choose the OpenRemote firmware on the same page and press
+**Install** to have everything back, except Bluetooth pairings and battery
+history.
 
 ## Build
 

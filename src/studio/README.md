@@ -134,55 +134,59 @@ Every firmware version comes as two files:
 
 | File | Use it for | Your settings |
 |---|---|---|
-| Plain `.bin` | Updating a remote that already works, with *Recovery → Update Firmware* or WebConfig | **Kept** |
-| Name ends in `factory.bin` | *Setup New Remote*: any board, blank or not | **Kept**, unless you tick *Clear settings* |
+| Plain `.bin` | Updating a remote that already works, with *Recovery → Update Firmware* | **Kept** |
+| Name ends in `factory.bin` | *Setup New Remote*: any board, blank or not | **Kept on the SD card**; Bluetooth pairings and battery history are lost |
 
 The plain file holds only the application. The factory file also has the
-bootloader and partition table a blank board needs. Studio leaves out the area
-with your settings when it writes it. Other flashing tools write the whole file
-and erase them.
+bootloader and partition table a blank board needs, and writing it erases the
+data in the remote's internal flash. The remote keeps a copy of its settings on
+the SD card, Wi-Fi networks and logins included, and loads them from there when
+it starts.
 
 ---
 
 ## Setting up a brand-new remote
 
 You need the `factory.bin` firmware file, a WebConfig `.html`, a USB cable, and
-an SD card formatted as FAT32 with Master Boot Record.
+an SD card. It does not have to be formatted: if the remote cannot read the card,
+Studio asks whether to format it, which erases it, and then finishes the setup.
+That needs remote firmware 6.16 or newer. A card the remote can read is only
+formatted if you turn on **Format SD card**.
 
 1. Put the SD card in the remote and plug the remote in over USB. Close the
    Arduino Serial Monitor if it is open.
 2. In *Setup New Remote*, choose the USB port and press **Detect**. There is no
    button to hold down; if Studio cannot find the board, tap Reset once and try
    again.
-3. Choose the firmware and WebConfig files.
-4. **Clear settings** appears once a firmware is chosen. It is off, which keeps
-   Wi-Fi networks, Bluetooth pairings, Home Assistant, MQTT and Homebridge
-   logins, and display options. Tick it to erase them, both in the remote and in
-   the copy it has on the SD card. Devices, activities and backups are kept
-   either way.
-
-   Backups on the card contain your Wi-Fi password and logins, and so may the
-   previous configuration, `/config/runtime.previous.json`. Before giving a
-   remote away, format the card as well.
-5. Press **Install**. Studio writes the firmware, waits for the remote to
+3. Choose the firmware and WebConfig files. Turn on **Format SD card** only to
+   erase everything on the card, backups included, and start from scratch.
+4. Press **Install**. Studio writes the firmware, waits for the remote to
    restart, and puts the folders, WebConfig, icons and themes on the card.
-6. When it restarts, join it to your Wi-Fi and switch to
+5. When it restarts, join it to your Wi-Fi and switch to
    [WebConfig](../webconfig/README.md) for everyday changes.
 
-If only the SD card part fails, fix the card and finish with
-*Recovery → Prepare SD Card*.
+On a remote that was already in use, the settings, devices, activities and backups
+on the SD card stay, unless you turned on **Format SD card**, and the remote uses
+them again. Pair Bluetooth devices again afterwards.
+
+To start over, use *Recovery → Restore Factory Settings*. It keeps the backups on
+the card, which contain your Wi-Fi password and logins. Before giving a remote
+away, use *Prepare SD Card* as well. It formats the card without overwriting the
+old data, which recovery software may still find, so keep or replace a card that
+matters.
+
+If only the SD card part fails, press **Install** again.
 
 ### Checking the hardware first
 
 After Detect, **Install Sensor Test** installs a hardware self-test instead. It
 checks every display bus pin, the SD card and the microphone, and prints a
-pass/fail report to the USB serial monitor. The SD card and the remote's saved
-settings are kept. Studio asks for its file, which is not included: build it from
-[`src/sensor-test/`](../sensor-test/) and choose the file whose name ends in
-`factory.bin`.
+pass/fail report to the USB serial monitor. The SD card, with your
+settings, is not changed; Bluetooth pairings are lost. Studio asks for its file,
+which is not included: build it from [`src/sensor-test/`](../sensor-test/) and
+choose the file whose name ends in `factory.bin`.
 
 Afterwards, choose the OpenRemote firmware and WebConfig and press **Install**.
-With *Clear settings* off, everything is as it was before.
 
 ---
 
@@ -193,8 +197,11 @@ These work over USB, with the SD card left in the remote:
 - **Update Firmware** — installs a plain `.bin` and keeps every setting: saved
   Wi-Fi, Bluetooth pairings, devices, activities and display options.
 - **Install WebConfig** — restores the browser configurator to the SD card.
-- **Prepare SD Card** — asks for a WebConfig `.html`, installs it, and rebuilds the folder structure a remote expects. Your own
-  files are left alone.
+- **Prepare SD Card** — **erases the whole card, backups included**, and sets it
+  up again: the remote formats it, then Studio installs the folders, a WebConfig
+  `.html` you choose, icons and themes. For a new card, one in the wrong format
+  (exFAT, NTFS), or a clean start. Needs remote firmware 6.16 or newer, so on a
+  blank board use *Setup New Remote* first.
 - **Load Backup** and **Load .IR File** — restore a saved configuration.
 - **Restore Factory Settings** — start over.
 
