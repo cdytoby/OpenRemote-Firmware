@@ -19,8 +19,8 @@ function settingsSent(page) {
   });
   return new Function('scope', `with (scope) { ${source}; return currentRemoteSettings(); }`)(scope);
 }
-const services = ['mqttEnabled', 'mqttViaDock', 'mqttHost', 'mqttPort', 'mqttClientId',
-  'homeAssistantEnabled', 'homeAssistantViaDock', 'homeAssistantUrl'];
+const services = ['mqttEnabled', 'mqttHost', 'mqttPort', 'mqttClientId',
+  'homeAssistantEnabled', 'homeAssistantUrl'];
 
 let sent = settingsSent({mqttStatusLoaded: false, haStatusLoaded: false});
 for (const key of services) assert(!(key in sent), key);
@@ -37,6 +37,6 @@ assert.equal(sent.mqttHost, 'mqttHost');
 assert.equal(sent.homeAssistantUrl, 'haUrl');
 console.log('PASS loaded values are sent');
 
-sent = settingsSent({remoteReportedSettings: {credentials: {mqttPassword: ''}, espNowDevices: []}});
-assert(!('credentials' in sent) && !('espNowDevices' in sent));
-console.log('PASS logins and paired docks are never sent');
+sent = settingsSent({remoteReportedSettings: {credentials: {mqttPassword: ''}}});
+assert(!('credentials' in sent));
+console.log('PASS logins are never sent');

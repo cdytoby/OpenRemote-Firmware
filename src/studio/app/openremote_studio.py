@@ -166,15 +166,15 @@ def inspect_firmware_file(path):
             "device":device,"deviceLabel":spec["label"],"chip":spec["chip"]}
 
 def require_complete_image(info):
-    """A blank board also needs a bootloader and partition table, which only a
+    """Installing writes the bootloader and partition table too, which only a
     complete image has."""
     if info["kind"]=="factory": return
     advice=("Choose the dock's complete image; its name ends in factory.bin."
             if info["device"]=="dock" else
             "Choose firmware 6.17 or newer, or for an older version the file whose name ends in "
-            "factory.bin. To update a remote that already works, use Recovery > Update Firmware instead.")
+            "factory.bin.")
     raise RuntimeError(info["name"]+" holds only the application, without the bootloader and "
-                       "partition table a new board needs. "+advice)
+                       "partition table Studio installs with it. "+advice)
 
 def inspect_sensor_test_file(path):
     path,data,app_offset,chip_id=read_firmware_image(path)
@@ -452,82 +452,6 @@ def detect_factory_board(port):
                  "Tap the remote's Reset button once, wait a moment, then press Detect again.")
         FACTORY_STATE.update({"running":False,"done":False,"error":message,"status":"Board not detected."})
         raise RuntimeError(message)
-
-def flash_remote_application(port, payload):
-    """Update a remote's firmware over USB WITHOUT touching its settings.
-
-    A merged image written from 0x0 runs straight through the NVS partition at
-    0x9000-0xE000 and erases every setting, saved Wi-Fi network and Bluetooth
-    bond on the way past. That is exactly how an update here used to cost a full
-    reconfiguration.
-
-    Writing the application alone at 0x10000 leaves the bootloader, the
-    partition table and NVS untouched, so the remote comes back up with
-    everything it had. Same sequence the NAS flash-firmware.command has been
-    using successfully.
-    """
-    port=(port or "").strip()
-    if not port: raise RuntimeError("Choose the remote's USB serial port first.")
-
-    CACHE_DIR.mkdir(parents=True,exist_ok=True)
-    staged=CACHE_DIR/"recovery-firmware.bin"
-    staged.write_bytes(payload)
-    try:
-        info=inspect_firmware_file(staged)
-    except Exception:
-        staged.unlink(missing_ok=True)
-        raise
-    # A dock image is an ESP32-C3 build and would leave the remote dead until
-    # someone re-flashed it. The two .bin files look alike in a file picker,
-    # which is precisely why this is checked rather than trusted.
-    if info.get("device")!="remote":
-        staged.unlink(missing_ok=True)
-        raise RuntimeError("That is "+DEVICE_SPECS[info.get("device","dock")]["label"]
-                           +" firmware. This installs remote firmware only.")
-    # A merged image carries bootloader and partition table in its first
-    # 0x10000 bytes. Those are the parts that must NOT be rewritten here, so
-    # the application is lifted out and the rest discarded - the user gets the
-    # settings-preserving install they asked for whichever of the two files
-    # they happened to pick.
-    data=staged.read_bytes()
-    if info.get("kind")=="factory":
-        data=data[0x10000:]
-        staged.write_bytes(data)
-
-    reset_factory_state("flash-app","Connecting to the ESP32-S3 bootloader...","recovery")
-    FACTORY_STATE["progress"]=2
-    try:
-        manifest=factory_manifest()
-        with USB_LOCK:
-            run_esptool([
-                "--chip","esp32s3","--port",port,"--baud",str(SERIAL_BAUD),
-                "--before","default_reset","--after","hard_reset","write_flash",
-                "--flash_mode",str(manifest.get("flashMode","dio")),
-                "--flash_freq",str(manifest.get("flashFrequency","80m")),
-                "--flash_size",str(manifest.get("flashSize","16MB")),
-                "0x10000",str(staged)
-            ])
-            # Without this the bootloader keeps booting whichever slot otadata
-            # still points at, and the freshly written image is ignored - the
-            # remote restarts on its old firmware and the update looks like it
-            # silently did nothing.
-            factory_log("Clearing otadata so the board boots the image just written...")
-            run_esptool([
-                "--chip","esp32s3","--port",port,"--baud",str(SERIAL_BAUD),
-                "--before","default_reset","--after","hard_reset",
-                "erase_region","0xe000","0x2000"
-            ])
-        FACTORY_STATE.update({"running":False,"done":True,"progress":100,
-            "status":"Firmware "+str(info.get("version"))+" installed. Settings, Wi-Fi "
-                     "and Bluetooth pairings were not touched."})
-    except Exception as error:
-        with USB_LOCK: leave_download_mode(port)
-        message=(str(error)+" Keep the USB cable connected. Tap the remote's Reset "
-                 "button once, wait a moment, then try again.")
-        FACTORY_STATE.update({"running":False,"done":False,"error":message,
-                              "status":"Firmware installation failed."})
-    finally:
-        staged.unlink(missing_ok=True)
 
 def write_complete_image(port,image,spec,flash_freq,flash_size):
     """Writes a complete image: bootloader, partition table and application.
@@ -2133,8 +2057,8 @@ def backup_remote(port,path):
             hello=usb_handshake(port_obj,fd,timeout=30)
             if not firmware_at_least(hello,BACKUP_FIRMWARE):
                 raise RuntimeError("This remote runs firmware "+str(hello.get("firmwareVersion","unknown"))+
-                                   ", and a backup over USB needs "+BACKUP_FIRMWARE+" or newer. Install that with "
-                                   "Recovery > Update Firmware first, which keeps all settings, or save a backup in WebConfig.")
+                                   ", and a backup over USB needs "+BACKUP_FIRMWARE+" or newer. "
+                                   "Save the backup in WebConfig instead.")
             factory_log("The remote is writing the backup. Its screen shows the progress...")
             FACTORY_STATE["progress"]=5
             name=run_backup_job(port_obj,fd,"BACKUP").get("name")
@@ -2866,22 +2790,6 @@ class Handler(BaseHTTPRequestHandler):
             if not port or not name:
                 self.send_data(json.dumps({"error":"Missing port or backup name."}),"application/json",400); return
             self.send_data(json.dumps(usb_restore_backup(port,name),ensure_ascii=False),"application/json")
-        elif self.path.startswith("/usb/flash-firmware"):
-            if factory_job_running():
-                self.send_data(json.dumps({"ok":False,"error":"Another operation is already running."}),"application/json",409); return
-            query=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            port=(query.get("port",[""])[0] or "").strip()
-            length=int(self.headers.get("Content-Length","0") or 0)
-            payload=self.rfile.read(length) if length else b""
-            if not port:
-                self.send_data(json.dumps({"ok":False,"error":"Choose the remote's USB serial port first."}),"application/json",400); return
-            if not payload:
-                self.send_data(json.dumps({"ok":False,"error":"Choose a firmware .bin file first."}),"application/json",400); return
-            try:
-                start_factory_job(flash_remote_application,(port,payload))
-            except Exception as e:
-                self.send_data(json.dumps({"ok":False,"error":str(e)}),"application/json",400); return
-            self.send_data(json.dumps({"ok":True,"bytes":len(payload)}),"application/json")
         elif self.path.startswith("/usb/install-webconfig"):
             if WEBCONFIG_STATE.get("running"):
                 self.send_data(json.dumps({"ok":False,"error":"A WebConfig install is already running."}),"application/json",409); return

@@ -19,6 +19,14 @@ Newest first. The version itself is set in `version.ini`.
 - Moves the settings by itself at the first start. WebConfig, Studio and older
   backups work as before: a "settings" block that arrives in runtime.json is
   moved into the new files.
+- Removed the dock: Settings > Dock, pairing, the ESP-NOW link, infrared and
+  RF433 through it, Homebridge, Home Assistant and MQTT through it, and its web
+  server commands (/api/dock, /api/espnow, /api/rf/learn, /api/cast/scan,
+  /api/media/adb, /api/identify/dock). The remote always sends infrared itself
+  and reaches smart home servers, weather and time over its own Wi-Fi.
+- Saved RF433 commands stay in the configuration but do nothing.
+- The Media widget got titles, progress and posters only from the dock, so it
+  now always shows "Nothing playing".
 - Fixed: a Wi-Fi network or a Homebridge, MQTT or Home Assistant login was
   written to the card only with the next change to another setting, and until
   then a restart brought the old one back. The same for a forgotten network.
