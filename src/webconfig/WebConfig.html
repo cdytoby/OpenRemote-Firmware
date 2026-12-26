@@ -17033,10 +17033,10 @@
   var storageChoiceModal=document.getElementById("storageChoiceModal");
   var storageChoiceText=document.getElementById("storageChoiceText");
 
-  function chooseBackupStorage(action){
+  function chooseBackupStorage(action,note){
     return new Promise(function(resolve){
       storageChoiceResolver=resolve;
-      if(storageChoiceText) storageChoiceText.textContent=action+" using this computer or the remote SD card.";
+      if(storageChoiceText) storageChoiceText.textContent=action+" using this computer or the remote SD card."+(note || "");
       if(storageChoiceModal){
         storageChoiceModal.classList.add("open");
         storageChoiceModal.setAttribute("aria-hidden","false");
@@ -18126,6 +18126,13 @@
 
     Resolves with the finished name, rejects with whatever the remote reported.
   */
+  var remoteRestartsAfterRestore=false;
+  function restoredMessage(name){
+    return "Restored "+name+". "+(remoteRestartsAfterRestore
+      ? "The remote now restarts to read its Bluetooth pairings. Then open WebConfig on it again and reload this page."
+      : "Reloaded it from the remote. No sync needed.");
+  }
+
   function followRemoteBackupJob(onProgress){
     return new Promise(function(resolve,reject){
       var misses=0;
@@ -18137,8 +18144,9 @@
             window.setTimeout(tick,1000);
             return;
           }
-          if(data.error) reject(new Error(data.error));
-          else resolve(data.name || "");
+          if(data.error){ reject(new Error(data.error)); return; }
+          remoteRestartsAfterRestore=data.restarting===true;
+          resolve(data.name || "");
         }).catch(function(error){
           /* The remote is single-connection and busy; a missed poll is normal.
              Only give up once several in a row fail. */
@@ -18607,7 +18615,8 @@
       list.innerHTML="";
       empty.style.display="";
       empty.textContent="Complete backup - the remote restores the whole file: "+
-        "devices, activities, macros, icons, themes, widgets and wallpapers.";
+        "devices, activities, macros, icons, themes, widgets, wallpapers, settings, "+
+        "Wi-Fi networks and logins. Bluetooth pairings and battery history come back if the remote has none.";
       if(loadedFile){
         loadedFile.textContent=fileLabel || pendingFullBackupRaw.name;
         loadedFile.classList.remove("invalid");
@@ -19027,15 +19036,9 @@
                  typeof asset.data==="string" && asset.data.length;
         }).length
       : 0;
-    /* Merged into the reported set rather than replacing it, so a backup from
-       an older WebConfig that predates a setting cannot blank it here. The
-       next sync then carries the restored values to the remote. */
-    if(parsed.runtimeConfig && parsed.runtimeConfig.settings &&
-       typeof parsed.runtimeConfig.settings==="object"){
-      Object.keys(parsed.runtimeConfig.settings).forEach(function(key){
-        remoteReportedSettings[key]=parsed.runtimeConfig.settings[key];
-      });
-    }
+    /* The settings in the file are left to the remote, which restores it.
+       Taking them over here made the next sync send them even if the file was
+       only chosen and never restored. */
     stagedDeviceFiles=Array.isArray(parsed.deviceFiles) ? parsed.deviceFiles.filter(function(entry){
       return entry && typeof entry.path==="string" && typeof entry.data==="string" && entry.data.length &&
              /\.ir$/i.test(entry.path.split(/[?#]/)[0]);
@@ -19764,7 +19767,7 @@
     }).then(function(){
       renderCustomIcons(); renderThemeLibrary(); renderLcdGrid();
       updateBackupCounts(); setSyncState(true); refreshSdBackupList();
-      if(status) status.textContent="Restored "+name+" and reloaded it from the remote. No sync needed.";
+      if(status) status.textContent=restoredMessage(name);
     }).catch(function(error){
       setSyncState(false);
       setRestoreProgress(null);
@@ -19826,7 +19829,7 @@
       renderLcdGrid();
       updateBackupCounts();
       setSyncState(true);
-      if(status) status.textContent="Restored "+file.name+" and reloaded it from the remote. No sync needed.";
+      if(status) status.textContent=restoredMessage(file.name);
       refreshSdBackupList();
     }).catch(function(error){
       setSyncState(false);
@@ -19844,6 +19847,7 @@
     computer even if this SD card is wiped or replaced.
   */
   function downloadSdBackup(file,button){
+    if(!confirm("Save “"+file.name+"” to this computer?\n\nIt can contain your Wi-Fi passwords and logins in readable form. Keep it private.")) return;
     var status=document.getElementById("sdBackupStatus");
     if(button){ button.disabled=true; button.textContent="Saving…"; }
     if(status) status.textContent="Downloading "+file.name+" from the SD card…";
@@ -19942,7 +19946,10 @@
 
   var backupAllBtn=document.getElementById("backupAllBtn");
   if(backupAllBtn) backupAllBtn.addEventListener("click",function(){
-    chooseBackupStorage("Save the complete backup").then(function(choice){
+    if(hasUnsyncedChanges===true &&
+       !confirm("Changes you have not synced to the remote yet will not be in the backup.\n\nContinue?")) return;
+    chooseBackupStorage("Save the complete backup",
+      " The file contains your Wi-Fi passwords and logins in readable form, so keep it private.").then(function(choice){
       if(!choice) return;
       backupStorageDestination=choice;
       backupEverythingViaRemote();

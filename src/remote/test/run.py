@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests the firmware's settings code on the computer, without a remote.
+"""Tests the firmware's settings and backup code on the computer, without a remote.
 
     python src/remote/test/run.py
 
@@ -29,6 +29,10 @@ SECTIONS = [
     ("// Leaves an empty object when neither", "/*\n  Writes the whole configuration to a temporary file"),
     ("void describeCredentials(JsonDocument &credentials) {", "// runtime.json as Studio expects it over USB"),
     ("static const char *BLUETOOTH_BOND_NAMESPACE", "void serviceSettingsSave("),
+    ("String runtimeAssetPath(", "// A full backup previously only ever recorded"),
+    ("// Rebuilds everything in runtime.json that is *derived*", "// Backups need *some* date"),
+    ("struct BackupProgressWriter", "bool restoreNativeBackupAssets("),
+    ("bool restoreLcdFullBackup(const char *name, String &error, bool reloadNow) {", "void formatBackupDisplayDate("),
 ]
 # Only the part of applySettingsJson() that handles logins; the rest needs the
 # whole remote.

@@ -870,7 +870,7 @@ def append_embedded_index(db_path, records, metadata=None, plan=None):
             "meta_offset":meta_start,"meta_bytes":len(meta_bytes),
             "device_count":len(records),"format_version":IRDB_INDEX_FORMAT_VERSION}
 
-def linux_dialog(prompt,directory=False,file_filter=None):
+def linux_dialog(prompt,directory=False,file_filter=None,save_as=""):
     # Linux has no single system file dialog the way Windows does, so
     # this uses whichever of the two near-universal desktop helpers is present:
     # zenity (GTK/GNOME) or kdialog (KDE). Both ship as separate packages, so
@@ -880,6 +880,7 @@ def linux_dialog(prompt,directory=False,file_filter=None):
     zenity=shutil.which("zenity")
     if zenity:
         command=[zenity,"--file-selection","--title",prompt]
+        if save_as: command.extend(["--save","--confirm-overwrite","--filename",str(Path.home()/save_as)])
         if directory: command.append("--directory")
         elif file_filter: command.extend(["--file-filter",file_filter])
     else:
@@ -888,7 +889,8 @@ def linux_dialog(prompt,directory=False,file_filter=None):
             raise RuntimeError("No file chooser is available. Install 'zenity' (GNOME/GTK desktops) "
                                "or 'kdialog' (KDE), then try again.")
         command=[kdialog,"--title",prompt,
-                 "--getexistingdirectory" if directory else "--getopenfilename",str(Path.home())]
+                 "--getexistingdirectory" if directory else "--getsavefilename" if save_as else "--getopenfilename",
+                 str(Path.home()/save_as)]
         if not directory and file_filter: command.append(file_filter)
     # A cancelled dialog exits non-zero on both tools. That is an ordinary
     # outcome, not an error, and must come back as "".
@@ -962,6 +964,19 @@ def choose_setup_file(kind):
             "$dialog.Title='"+title+"'; $dialog.Filter='"+file_filter+"';",
             "FileName")
     return linux_dialog(title,file_filter=("*.bin" if kind!="webconfig" else "*.html *.htm"))
+
+def choose_backup_target():
+    title="Save the backup of the remote"
+    name="OpenRemote_Backup_"+time.strftime("%Y-%m-%d_%H-%M")+".json"
+    if os.name=="nt":
+        path=windows_dialog(
+            "$dialog=New-Object System.Windows.Forms.SaveFileDialog; "
+            "$dialog.Title='"+title+"'; $dialog.Filter='OpenRemote backup (*.json)|*.json'; "
+            "$dialog.FileName='"+name+"';",
+            "FileName")
+    else:
+        path=linux_dialog(title,file_filter="*.json",save_as=name)
+    return path+".json" if path and not path.lower().endswith(".json") else path
 
 def choose_sd_folder():
     if os.name=="nt":
@@ -1659,6 +1674,9 @@ def open_serial_port(port):
         connection.dtr=False
         connection.rts=False
         connection.open()
+        # Room for more than one 4 KB block of a backup.
+        try: connection.set_buffer_size(rx_size=65536)
+        except Exception: pass
         connection.reset_input_buffer()
         return connection, None
     import termios
@@ -1719,7 +1737,7 @@ def serial_readline(port_obj,fd,timeout=8):
             chunk=os.read(fd,1) if r else b""
         else:
             chunk=port_obj.read(1)
-            if not chunk: time.sleep(0.05)
+            if not chunk: time.sleep(0.005)
         if chunk:
             buf+=chunk
             while b"\n" in buf:
@@ -1761,7 +1779,7 @@ def serial_read_exact(port_obj,fd,length,timeout=90):
             chunk=os.read(fd,min(4096,length-len(data))) if r else b""
         else:
             chunk=port_obj.read(min(4096,length-len(data)))
-            if not chunk: time.sleep(0.05)
+            if not chunk: time.sleep(0.005)
         if chunk: data.extend(chunk)
     if len(data)!=length:
         raise TimeoutError(f"Only read {len(data)} of {length} byte(s) from the remote.")
@@ -1812,7 +1830,7 @@ def _usb_import_device(port,id):
         try:
             if port_obj: port_obj.close()
         except Exception: pass
-def serial_read_chunked_file(port_obj,fd,size):
+def serial_read_chunked_file(port_obj,fd,size,progress=None):
     data=bytearray()
     USB_TRANSFER_STATE.update({"active":True,"received":0,"total":size,"error":""})
     while True:
@@ -1834,9 +1852,21 @@ def serial_read_chunked_file(port_obj,fd,size):
         if not separator.endswith(b"\n"):
             raise RuntimeError("Remote USB transfer frame was not terminated correctly.")
         USB_TRANSFER_STATE["received"]=len(data)
+        if progress: progress(len(data),size)
     if len(data)!=size:
         raise RuntimeError(f"Only read {len(data)} of {size} byte(s) from the remote.")
     return bytes(data)
+
+def serial_read_file(port_obj,fd,path,progress=None):
+    serial_write(port_obj,("ORUSB READ %s\n"%path).encode("ascii"))
+    header=serial_readline(port_obj,fd,timeout=12)
+    if header.startswith("{"):
+        response=json.loads(header)
+        raise RuntimeError(response.get("error","Remote rejected the file read."))
+    match=re.fullmatch(r"FILE (\d+) CHUNKED",header)
+    if not match:
+        raise RuntimeError("Unexpected remote USB response: "+header[:80])
+    return serial_read_chunked_file(port_obj,fd,int(match.group(1)),progress)
 
 def _usb_read_file(port,path):
     port_obj=None
@@ -1844,15 +1874,7 @@ def _usb_read_file(port,path):
         port_obj,fd=open_serial_port(port)
         hello=usb_handshake(port_obj,fd,timeout=30)
         require_usb_firmware(hello,"1.24")
-        serial_write(port_obj,("ORUSB READ %s\n"%path).encode("ascii"))
-        header=serial_readline(port_obj,fd,timeout=12)
-        if header.startswith("{"):
-            response=json.loads(header)
-            raise RuntimeError(response.get("error","Remote rejected the file read."))
-        match=re.fullmatch(r"FILE (\d+) CHUNKED",header)
-        if not match:
-            raise RuntimeError("Unexpected remote USB response: "+header[:80])
-        return serial_read_chunked_file(port_obj,fd,int(match.group(1)))
+        return serial_read_file(port_obj,fd,path)
     except Exception:
         try:
             if port_obj: serial_write(port_obj,b"ORUSB CANCEL\n")
@@ -1966,7 +1988,7 @@ def usb_factory_reset(port):
         return {"error":str(e)}
 
 BACKUP_CATEGORIES={"full-backup","devices","learned","activities","macros",
-                   "icons","themes","learned-device","device"}
+                   "icons","themes","widgets","learned-device","device"}
 
 def describe_backup_payload(payload):
     """Validates a backup file and summarises it, or raises.
@@ -2066,38 +2088,93 @@ def send_recovery_file(port,remote_path,payload,label,ir_filename=None):
             if port_obj: port_obj.close()
         except Exception: pass
 
-def usb_restore_backup(port,name):
-    """Asks the remote to apply a backup already sitting in /backups.
+def run_backup_job(port_obj,fd,command):
+    """Has the remote write or restore a backup, and waits for the result.
 
-    Firmware 5.37+ queues the restore on its loop - which is what raises the
-    LCD's restoring overlay and progress bar - and answers "started" at once,
-    so Studio then asks ORUSB BACKUPSTATUS until the job has finished. Older
-    firmware restores inline and its first reply is already the result.
+    Firmware 5.37+ queues the job on its loop - which is what raises the LCD's
+    overlay and progress bar - and answers "started" at once, so Studio then
+    asks ORUSB BACKUPSTATUS until the job has finished. The same loop answers
+    USB, so that reply comes only once the job is done. Older firmware restores
+    inline and its first reply is already the result.
     """
     def read_json(timeout):
         reply=serial_readline(port_obj,fd,timeout=timeout)
         if not reply.startswith("{"):
             raise RuntimeError("Unexpected remote response: "+reply[:80])
         return json.loads(reply)
+    serial_write(port_obj,("ORUSB %s\n"%command).encode("ascii"))
+    result=read_json(90)
+    if not result.get("ok"):
+        raise RuntimeError(result.get("error","The remote refused."))
+    deadline=time.time()+600
+    while result.get("started") or result.get("running"):
+        if time.time()>deadline:
+            raise RuntimeError("The remote did not finish within ten minutes.")
+        time.sleep(1)
+        serial_write(port_obj,b"ORUSB BACKUPSTATUS\n")
+        result=read_json(600)
+    if result.get("error"):
+        raise RuntimeError(result["error"])
+    return result
+
+BACKUP_FIRMWARE="7.1.0"  # the first that writes a backup when asked over USB
+
+def backup_remote(port,path):
+    """Saves a full backup of the remote to a file on this computer.
+
+    The remote writes it to its own card first, so it is the same file as one
+    made in WebConfig or on the remote, and any of the three can restore it.
+    """
+    port_obj=None
+    part=path+".part"
+    try:
+        with USB_LOCK:
+            port_obj,fd=open_serial_port(port)
+            hello=usb_handshake(port_obj,fd,timeout=30)
+            if not firmware_at_least(hello,BACKUP_FIRMWARE):
+                raise RuntimeError("This remote runs firmware "+str(hello.get("firmwareVersion","unknown"))+
+                                   ", and a backup over USB needs "+BACKUP_FIRMWARE+" or newer. Install that with "
+                                   "Recovery > Update Firmware first, which keeps all settings, or save a backup in WebConfig.")
+            factory_log("The remote is writing the backup. Its screen shows the progress...")
+            FACTORY_STATE["progress"]=5
+            name=run_backup_job(port_obj,fd,"BACKUP").get("name")
+            if not name: raise RuntimeError("The remote did not name the backup it wrote.")
+            factory_log("Copying "+name+" to this computer. This takes several minutes...")
+            def report(received,total):
+                FACTORY_STATE.update({"bytesSent":received,"bytesTotal":total,"progress":30+received*70//total})
+            payload=serial_read_file(port_obj,fd,"/backups/"+name,report)
+        summary=describe_backup_payload(payload)
+        if not summary.startswith("Full backup"): raise RuntimeError("The remote sent something other than a full backup.")
+        with open(part,"wb") as file:
+            file.write(payload)
+            file.flush(); os.fsync(file.fileno())
+        os.replace(part,path)
+        factory_log(summary+".")
+        factory_log("Backup saved to "+path)
+        FACTORY_STATE.update({"running":False,"done":True,"progress":100})
+    except Exception as e:
+        try:
+            if port_obj: serial_write(port_obj,b"ORUSB CANCEL\n")
+        except Exception: pass
+        try: os.remove(part)
+        except OSError: pass
+        factory_log("No backup was saved.")
+        FACTORY_STATE.update({"running":False,"done":False,"error":str(e),"status":"Backup failed."})
+    finally:
+        USB_TRANSFER_STATE["active"]=False
+        try:
+            if port_obj: port_obj.close()
+        except Exception: pass
+
+def usb_restore_backup(port,name):
+    """Asks the remote to apply a backup already sitting in /backups."""
     port_obj=None
     try:
         with USB_LOCK:
             port_obj,fd=open_serial_port(port)
             usb_handshake(port_obj,fd,timeout=30)
-            serial_write(port_obj,("ORUSB RESTORE %s\n"%name).encode("ascii"))
-            result=read_json(90)
-            if not result.get("ok"):
-                raise RuntimeError(result.get("error","The remote rejected the restore."))
-            deadline=time.time()+600
-            while result.get("started") or result.get("running"):
-                if time.time()>deadline:
-                    raise RuntimeError("The remote did not finish restoring within ten minutes.")
-                time.sleep(1)
-                serial_write(port_obj,b"ORUSB BACKUPSTATUS\n")
-                result=read_json(180)
-            if result.get("error"):
-                raise RuntimeError(result["error"])
-            return {"ok":True,"name":result.get("name") or name}
+            result=run_backup_job(port_obj,fd,"RESTORE "+name)
+            return {"ok":True,"name":result.get("name") or name,"restarting":bool(result.get("restarting"))}
     except Exception as e:
         return {"error":str(e)}
     finally:
@@ -2713,6 +2790,21 @@ class Handler(BaseHTTPRequestHandler):
             os.replace(staging,target)
             STATE["db_path"]=str(ACTIVE_DB); STATE["bin_mb"]=ACTIVE_DB.stat().st_size/1024/1024
             self.send_data(json.dumps({"ok":True,"path":str(target)}),"application/json")
+        elif self.path.startswith("/usb/backup"):
+            if factory_job_running():
+                self.send_data(json.dumps({"ok":False,"error":"Another operation is already running."}),"application/json",409); return
+            try:
+                request=self.read_json(); port=(request.get("port") or "").strip()
+                if not port: raise RuntimeError("Choose the remote's USB serial port first.")
+                path=choose_backup_target()
+                if not path:
+                    self.send_data(json.dumps({"ok":False,"cancelled":True}),"application/json"); return
+                reset_factory_state("backup","Connecting to the remote...",
+                                    "setup" if request.get("view")=="setup" else "recovery")
+                start_factory_job(backup_remote,(port,path))
+                self.send_data(json.dumps({"ok":True}),"application/json")
+            except Exception as e:
+                self.send_data(json.dumps({"ok":False,"error":str(e)}),"application/json",400)
         elif self.path.startswith("/usb/factory-reset"):
             length=int(self.headers.get("Content-Length","0") or 0)
             body=self.rfile.read(length).decode("utf-8") if length else "{}"

@@ -40,8 +40,9 @@ Updating the firmware and *Format SD Card* were removed; both are now in
 - Home Assistant, MQTT and Homebridge
 - Own icons, themes and widgets
 - Export and import of single devices
-- Backup and restore. A backup contains your Wi-Fi passwords and logins in readable
-  form, so keep it private
+- Backup and restore of everything, settings included. A backup contains your Wi-Fi
+  passwords and logins in readable form, so keep it private. Use remote firmware 7.1.0
+  or newer to restore: older firmware loses the layout of device pages
 - SD card file manager, and update of the infrared database
 - Wi-Fi, Bluetooth, display, sleep and clock settings
 

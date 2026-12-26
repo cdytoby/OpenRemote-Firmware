@@ -273,6 +273,9 @@ static const size_t USB_IRDB_MAX_BYTES = 512UL * 1024UL * 1024UL;
 // writes while still refusing a mis-picked file.
 static const size_t USB_BACKUP_MAX_BYTES = 64UL * 1024UL * 1024UL;
 static const size_t USB_IO_CHUNK_BYTES = 192;
+// For backups, which are several megabytes: with small chunks the wait for each
+// request takes far longer than the data. The most Studio accepts.
+static const size_t USB_BACKUP_CHUNK_BYTES = 4096;
 static const size_t USB_UPLOAD_WINDOW_BYTES = 1024;
 static const uint16_t USB_IO_BUDGET_BYTES = USB_UPLOAD_WINDOW_BYTES;
 static const uint32_t USB_UPLOAD_IDLE_TIMEOUT_MS = 30000;
@@ -1585,6 +1588,7 @@ struct UsbSerialSession {
   File downloadFile;
   size_t downloadTotal = 0;
   size_t downloadSent = 0;
+  size_t downloadChunk = 0;
   uint32_t downloadLastProgressMs = 0;
 };
 
@@ -2519,6 +2523,8 @@ volatile bool usbWebConfigStopRequest = false;
 volatile bool backupRequestPending = false;
 volatile bool backupRequestRunning = false;
 volatile bool restoreRequestPending = false;
+// A restored backup brought Bluetooth pairings, which are read at a start only.
+volatile bool restoreNeedsRestart = false;
 char restoreRequestName[64] = "";
 char backupRequestName[64] = "";
 // Shown under the overlay title. Studio sets it for ORUSB RESTORE and
@@ -13471,6 +13477,78 @@ bool saveBatteryHistoryToCard() {
   return true;
 }
 
+/*
+  Pairings and battery history in a full backup, for every remote the card
+  knows, as they are in their files.
+
+  Unlike the rest of a backup they are not put over what is there. A pairing
+  is renewed with the TV each time, so an older one would break the connection
+  that works now, and a longer battery history is worth more than a shorter
+  one. They come back where they are missing: after flash and card were erased.
+*/
+void addRemoteRecordsToBackup(JsonDocument &backup) {
+  saveBluetoothPairingsToCard();
+  saveBatteryHistoryToCard();
+  JsonDocument doc(&psramJsonAllocator);
+  loadConfigFile(BLUETOOTH_PATH, doc);
+  backup["bluetoothPairings"].set(doc["remotes"]);
+  loadConfigFile(BATTERY_HISTORY_PATH, doc);
+  backup["batteryHistory"].set(doc["remotes"]);
+}
+
+bool hasBluetoothPairing(JsonObjectConst records) {
+  for (JsonPairConst entry : records) {
+    if (strncmp(entry.key().c_str(), "peer_sec", 8) == 0) return true;
+  }
+  return false;
+}
+
+bool restoreRemoteRecords(JsonDocument &backup, String &error) {
+  String board = remoteBoardId();
+  JsonDocument doc(&psramJsonAllocator);
+  bool changed = false, own = false;
+
+  saveBluetoothPairingsToCard();
+  loadConfigFile(BLUETOOTH_PATH, doc);
+  for (JsonPairConst entry : backup["bluetoothPairings"].as<JsonObjectConst>()) {
+    if (!hasBluetoothPairing(entry.value().as<JsonObjectConst>()) ||
+        hasBluetoothPairing(doc["remotes"][entry.key()].as<JsonObjectConst>())) continue;
+    doc["remotes"][entry.key()].set(entry.value());
+    changed = true;
+    own = own || strcmp(entry.key().c_str(), board.c_str()) == 0;
+  }
+  if (changed && !saveConfigFile(BLUETOOTH_PATH, doc)) {
+    error = "Could not save the Bluetooth pairings on the SD card";
+    return false;
+  }
+  if (own) {
+    // Read at the next start, before Bluetooth is running. Until then the ones
+    // in flash must not be written over them.
+    cardPairingsLoaded = false;
+    restoreNeedsRestart = true;
+  }
+
+  changed = own = false;
+  saveBatteryHistoryToCard();
+  loadConfigFile(BATTERY_HISTORY_PATH, doc);
+  for (JsonPairConst entry : backup["batteryHistory"].as<JsonObjectConst>()) {
+    if (entry.value()["samples"].size() <= doc["remotes"][entry.key()]["samples"].size()) continue;
+    doc["remotes"][entry.key()].set(entry.value());
+    changed = true;
+    own = own || strcmp(entry.key().c_str(), board.c_str()) == 0;
+  }
+  if (changed && !saveConfigFile(BATTERY_HISTORY_PATH, doc)) {
+    error = "Could not save the battery history on the SD card";
+    return false;
+  }
+  if (own) {
+    batteryHistory.count = batteryHistory.next = 0;
+    batteryDischargePercentTotal = batteryDischargeHoursTotal = 0.0f;
+    loadBatteryHistoryFromCard();
+  }
+  return true;
+}
+
 void scheduleBatteryHistorySave() {
   batteryHistorySaveAtMs = millis() + 2000UL;
   batteryHistorySavePending = true;
@@ -14366,7 +14444,9 @@ void beginUsbSdFileDownload(Stream &port, UsbSerialSession &session, const Strin
   bool allowedPath = path == WEB_CONFIG_PATH || path == RUNTIME_CONFIG_PATH ||
                      path == SETTINGS_PATH || path == CREDENTIALS_PATH ||
                      path == BLUETOOTH_PATH || path == LCD_SCREENSHOT_PATH ||
-                     path == BATTERY_LOG_PATH || path == BATTERY_LOG_OLD_PATH;
+                     path == BATTERY_LOG_PATH || path == BATTERY_LOG_OLD_PATH ||
+                     (path.endsWith(".json") &&
+                      path == String("/backups/") + sanitizeBackupFileName(path));
   if (!sdReady || !allowedPath || !SD.exists(path)) {
     usbImportReply(port, "{\"ok\":false,\"error\":\"Requested SD file is unavailable\"}");
     return;
@@ -14383,6 +14463,7 @@ void beginUsbSdFileDownload(Stream &port, UsbSerialSession &session, const Strin
   }
   session.downloadTotal = session.downloadFile.size();
   session.downloadSent = 0;
+  session.downloadChunk = path.startsWith("/backups/") ? USB_BACKUP_CHUNK_BYTES : USB_IO_CHUNK_BYTES;
   session.downloadLastProgressMs = millis();
   port.print("ORUSB FILE ");
   port.print((uint32_t)session.downloadTotal);
@@ -14404,8 +14485,8 @@ void serviceUsbDownload(Stream &port, UsbSerialSession &session) {
     return;
   }
 
-  uint8_t buffer[USB_IO_CHUNK_BYTES];
-  size_t wanted = min(sizeof(buffer), session.downloadTotal - session.downloadSent);
+  static uint8_t buffer[USB_BACKUP_CHUNK_BYTES];   // too large for the stack
+  size_t wanted = min(session.downloadChunk, session.downloadTotal - session.downloadSent);
   size_t got = session.downloadFile.read(buffer, wanted);
   if (!got) {
     clearUsbDownload(session);
@@ -14734,9 +14815,26 @@ void handleUsbCommand(Stream &port, UsbSerialSession &session, String command) {
     doc["phase"] = busy ? lcdBackupPhase : "";
     doc["name"] = backupRequestName;
     doc["error"] = backupRequestError;
+    doc["restarting"] = (bool)restoreNeedsRestart;
     String body;
     serializeJson(doc, body);
     usbImportReply(port, body);
+  } else if (command == "ORUSB BACKUP") {
+    // Writes a full backup to /backups, queued like a restore below. Studio
+    // follows it with ORUSB BACKUPSTATUS and reads the file it names.
+    if (!sdReady) {
+      usbImportReply(port, "{\"ok\":false,\"error\":\"SD card unavailable\"}");
+      return;
+    }
+    if (sdBusyWithBackupJob()) {
+      usbImportReply(port, "{\"ok\":false,\"error\":\"The remote is already busy with a backup\"}");
+      return;
+    }
+    backupRequestName[0] = '\0';
+    backupRequestError[0] = '\0';
+    backupRequestOrigin = "Started from Studio";
+    backupRequestPending = true;
+    usbImportReply(port, "{\"ok\":true,\"started\":true}");
   } else if (command.startsWith("ORUSB RESTORE ")) {
     // Applies a backup already sitting in /backups, so Studio can copy a
     // backup over USB and have the remote install it straight away.
@@ -16295,17 +16393,20 @@ void normaliseRuntimeItemIcons(JsonArray items) {
 // bytes (base64) directly in the backup JSON, so a copy saved to a computer
 // is fully self-contained. Recurses like copySdTree()/countSdFiles(), since
 // icons/themes can have subfolders.
-void embedSdFilesAsBase64(JsonArray target, const String &directory) {
+//
+// False if a file could not be read, so that the backup would miss it.
+bool embedSdFilesAsBase64(JsonArray target, const String &directory) {
   if (isBackupExcludedPath(directory)) {
     Serial.printf("Backup: refusing to embed %s - excluded from backups\n",
                   directory.c_str());
-    return;
+    return true;
   }
   File root = SD.open(directory);
   if (!root || !root.isDirectory()) {
     if (root) root.close();
-    return;
+    return true;
   }
+  bool complete = true;
   while (true) {
     File entry = root.openNextFile();
     if (!entry) break;
@@ -16313,7 +16414,11 @@ void embedSdFilesAsBase64(JsonArray target, const String &directory) {
     bool isDirectory = entry.isDirectory();
     if (isDirectory) {
       entry.close();
-      embedSdFilesAsBase64(target, path);
+      complete = embedSdFilesAsBase64(target, path) && complete;
+      continue;
+    }
+    if (entry.size() == 0) {   // nothing to save
+      entry.close();
       continue;
     }
     size_t rawSize = 0;
@@ -16324,14 +16429,17 @@ void embedSdFilesAsBase64(JsonArray target, const String &directory) {
     // and several megabytes of reading and base64 - the same shape that let the
     // task watchdog abort the restore before 5.15.
     vTaskDelay(1);
-    if (!raw || !rawSize) {
-      if (raw) free(raw);
+    if (!raw) {
+      Serial.printf("Backup: could not read %s\n", path.c_str());
+      complete = false;
       continue;
     }
     size_t encodedLen = 0;
     mbedtls_base64_encode(nullptr, 0, &encodedLen, raw, rawSize);
     uint8_t *encoded = static_cast<uint8_t *>(ps_malloc(encodedLen + 1));
     if (!encoded) {
+      Serial.printf("Backup: not enough memory for %s\n", path.c_str());
+      complete = false;
       free(raw);
       continue;
     }
@@ -16339,6 +16447,7 @@ void embedSdFilesAsBase64(JsonArray target, const String &directory) {
     int rc = mbedtls_base64_encode(encoded, encodedLen, &actualLen, raw, rawSize);
     free(raw);
     if (rc != 0) {
+      complete = false;
       free(encoded);
       continue;
     }
@@ -16350,6 +16459,7 @@ void embedSdFilesAsBase64(JsonArray target, const String &directory) {
     advanceLcdBackupProgress();
   }
   root.close();
+  return complete;
 }
 
 // The base64 payload of one embedded-files array, in bytes. Shares the
@@ -16503,10 +16613,32 @@ bool restoreEmbeddedFiles(JsonArrayConst files, String &error,
 void rebuildRuntimeDerivedPages(JsonDocument &runtime,
                                 const char *settingsTheme,
                                 const char *activitiesTheme) {
+  // Only devices from a WebConfig export carry their page with them. In
+  // runtime.json the layout, button assignments and power tracking are in
+  // devicePages alone, and the widgets on the Activities page in pages.
+  JsonDocument before(&psramJsonAllocator);
+  before["devicePages"].set(runtime["devicePages"]);
+  before["pages"].set(runtime["pages"]);
   JsonArray devicesJson = runtime["devices"].as<JsonArray>();
   JsonArrayConst themes = runtime["themes"].as<JsonArrayConst>();
   JsonArray devicePages = runtime["devicePages"].to<JsonArray>();
+  for (JsonObjectConst known : before["devicePages"].as<JsonArrayConst>()) {
+    bool replaced = false;
+    for (JsonObjectConst device : devicesJson) {
+      if (device["pageItems"].isNull() || strcmp(device["id"] | "", known["deviceId"] | "") != 0) continue;
+      replaced = true;
+      break;
+    }
+    if (!replaced) devicePages.add(known);
+  }
   for (JsonObjectConst device : devicesJson) {
+    if (device["pageItems"].isNull()) {
+      bool known = false;
+      for (JsonObjectConst page : devicePages) {
+        if (strcmp(page["deviceId"] | "", device["id"] | "") == 0) known = true;
+      }
+      if (known) continue;
+    }
     JsonObject page = devicePages.add<JsonObject>();
     page["deviceId"] = device["id"] | "";
     page["name"] = device["name"] | "Unnamed device";
@@ -16543,8 +16675,23 @@ void rebuildRuntimeDerivedPages(JsonDocument &runtime,
   activitiesPage["theme"] = activitiesTheme;
   activitiesPage["themePath"] = runtimeThemePathForId(themes, activitiesTheme);
   JsonArray landingItems = activitiesPage["items"].to<JsonArray>();
+  for (JsonObjectConst page : before["pages"].as<JsonArrayConst>()) {
+    if (strcmp(page["pageType"] | "", "activities") != 0) continue;
+    for (JsonObjectConst item : page["items"].as<JsonArrayConst>()) {
+      bool keep = strcmp(item["type"] | "", "activity") != 0;
+      for (JsonObjectConst activity : activitiesJson) {
+        if (strcmp(activity["id"] | "", item["refId"] | "") == 0) keep = true;
+      }
+      if (keep) landingItems.add(item);
+    }
+  }
   for (JsonObjectConst activity : activitiesJson) {
-    JsonObject item = landingItems.add<JsonObject>();
+    JsonObject item;
+    for (JsonObject known : landingItems) {
+      if (strcmp(known["type"] | "", "activity") == 0 &&
+          strcmp(known["refId"] | "", activity["id"] | "") == 0) item = known;
+    }
+    if (item.isNull()) item = landingItems.add<JsonObject>();
     item["id"] = String("item_") + String((const char *)(activity["id"] | ""));
     item["type"] = "activity";
     item["name"] = activity["name"] | "Activity";
@@ -16604,6 +16751,25 @@ bool convertWebBackupToRuntime(JsonDocument &backup, String &error) {
   setLcdBackupPhaseFraction("Saving configuration", 0.0f, 0.95f, 1.0f);
 
   JsonDocument runtime(&psramJsonAllocator);
+  /*
+    A backup made by the remote, or by WebConfig since 3.x, has the whole of
+    runtime.json with it, so that is what goes back. Rebuilding it from "data"
+    below lost every device page - layout, button assignments, theme and power
+    tracking - and the widgets on the Activities page, as "data" has none of
+    them. loadRuntimeConfig() moves its settings block into the settings files.
+  */
+  JsonObjectConst whole = backup["runtimeConfig"].as<JsonObjectConst>();
+  if (whole["devices"].is<JsonArrayConst>() && whole["devicePages"].is<JsonArrayConst>() &&
+      whole["activities"].is<JsonArrayConst>() && whole["macros"].is<JsonArrayConst>() &&
+      whole["themes"].is<JsonArrayConst>() && whole["pages"].is<JsonArrayConst>()) {
+    if (!runtime.set(whole) || runtime.overflowed()) {
+      error = "Out of memory restoring the configuration";
+      return false;
+    }
+    bool saved = saveRuntimeConfigDocument(runtime, error);
+    if (saved) setLcdBackupPhaseFraction("Saving configuration", 1.0f, 0.95f, 1.0f);
+    return saved;
+  }
   if (SD.exists(RUNTIME_CONFIG_PATH)) {
     File current = SD.open(RUNTIME_CONFIG_PATH, FILE_READ);
     if (current) {
@@ -16865,8 +17031,11 @@ bool restoreCategoryBackup(JsonDocument &backup, String &error) {
     if (!restoreEmbeddedFiles(items, error, 0.30f, 0.95f)) return false;
     merged = items.size();
   } else if (category == "widgets") {
-    JsonObject settings = runtime["widgets"].to<JsonObject>();
-    JsonArray wallpapers = runtime["widgetWallpapers"].to<JsonArray>();
+    // What the backup does not have stays as it is.
+    if (!runtime["widgets"].is<JsonObject>()) runtime["widgets"].to<JsonObject>();
+    if (!runtime["widgetWallpapers"].is<JsonArray>()) runtime["widgetWallpapers"].to<JsonArray>();
+    JsonObject settings = runtime["widgets"].as<JsonObject>();
+    JsonArray wallpapers = runtime["widgetWallpapers"].as<JsonArray>();
     bool restoredCustomWidgets = false;
     for (JsonObjectConst item : items) {
       const char *kind = item["kind"] | "";
@@ -16884,7 +17053,7 @@ bool restoreCategoryBackup(JsonDocument &backup, String &error) {
         destination.remove("kind");
         merged++;
       } else if (strcmp(kind, "custom") == 0) {
-        // Replaced as a set, the same as the wallpapers above.
+        // Replaced as a set, not one by one like the wallpapers above.
         if (!restoredCustomWidgets) {
           runtime["customWidgets"].to<JsonArray>();
           restoredCustomWidgets = true;
@@ -16894,7 +17063,7 @@ bool restoreCategoryBackup(JsonDocument &backup, String &error) {
         destination.remove("kind");
         merged++;
       } else if (strcmp(kind, "weather") == 0 || strcmp(kind, "battery") == 0 ||
-                 strcmp(kind, "media") == 0) {
+                 strcmp(kind, "media") == 0 || strcmp(kind, "power") == 0) {
         JsonObject destination = settings[kind].to<JsonObject>();
         destination.set(item);
         destination.remove("kind");
@@ -17122,12 +17291,12 @@ bool createLcdFullBackup(String &createdName, String &error) {
   // The embed half. Its files are already in the total counted at the top -
   // starting a second count here would reset the bar to zero mid-backup.
   JsonArray icons = data["icons"].to<JsonArray>();
-  embedSdFilesAsBase64(icons, "/icons/Custom");
+  bool complete = embedSdFilesAsBase64(icons, "/icons/Custom");
   JsonArray themeAssets = backup["themeAssets"].to<JsonArray>();
-  embedSdFilesAsBase64(themeAssets, "/themes/Default");
-  embedSdFilesAsBase64(themeAssets, "/themes/Custom");
+  complete = embedSdFilesAsBase64(themeAssets, "/themes/Default") && complete;
+  complete = embedSdFilesAsBase64(themeAssets, "/themes/Custom") && complete;
   JsonArray widgetWallpaperAssets = backup["widgetWallpaperAssets"].to<JsonArray>();
-  embedSdFilesAsBase64(widgetWallpaperAssets, "/widgets/Wallpapers");
+  complete = embedSdFilesAsBase64(widgetWallpaperAssets, "/widgets/Wallpapers") && complete;
   // File-backed devices (OpenRemote Studio / IRDB imports) exist only as
   // /devices/*.ir files - appendIrDeviceFileSummaries() above puts their
   // *metadata* in data.devices so a restore can list them, but the summary
@@ -17136,8 +17305,14 @@ bool createLcdFullBackup(String &createdName, String &error) {
   // (the LCD's own, and WebConfig uploading them back via POST
   // /api/devices/file) can put the actual devices back.
   JsonArray deviceFiles = backup["deviceFiles"].to<JsonArray>();
-  embedSdFilesAsBase64(deviceFiles, "/devices");
+  complete = embedSdFilesAsBase64(deviceFiles, "/devices") && complete;
   backup["runtimeConfig"].set(runtime.as<JsonVariantConst>());
+  addRemoteRecordsToBackup(backup);
+  // Better no backup than one that turns out incomplete when it is needed.
+  if (!complete) {
+    error = "Not every file on the SD card could be read. Restart the remote and try again";
+    return false;
+  }
 
   for (JsonObjectConst page : runtime["pages"].as<JsonArrayConst>()) {
     const char *pageType = page["pageType"] | "";
@@ -17146,6 +17321,11 @@ bool createLcdFullBackup(String &createdName, String &error) {
     } else if (strcmp(pageType, "activities") == 0) {
       backup["systemPageThemes"]["activities"] = page["theme"] | "simple";
     }
+  }
+
+  if (backup.overflowed()) {
+    error = "Not enough memory for the backup. Restart the remote and try again";
+    return false;
   }
 
   String temporaryPath = "/tmp/lcd-full-backup.json";
@@ -17232,8 +17412,15 @@ bool restoreNativeBackupAssets(const String &assetsPath, String &error) {
     error = "Native backup assets are incomplete";
     return false;
   }
+  // Not the whole of /config: it has the settings and pairings files, which
+  // these old backups do not know. Their settings are in runtime.json.
+  SD.remove(RUNTIME_CONFIG_PATH);
+  if (!copySdFile(assetsPath + RUNTIME_CONFIG_PATH, RUNTIME_CONFIG_PATH)) {
+    error = "Could not restore the configuration";
+    return false;
+  }
   const char *targets[] = {
-    "/config", "/devices", "/activities", "/macros",
+    "/devices", "/activities", "/macros",
     "/themes/Default", "/themes/Custom", "/widgets/Wallpapers", "/icons/Custom"
   };
   for (const char *target : targets) {
@@ -17329,6 +17516,7 @@ bool restoreLcdFullBackup(const char *name, String &error, bool reloadNow) {
   // remote, or this remote with a fresh card, never will). Check for real
   // rather than trusting the string was ever going to resolve here; the
   // portable path below restores from the embedded base64 data instead.
+  if (!restoreRemoteRecords(backup, error)) return false;
   String assetsPath = backup["nativeAssets"] | "";
   bool nativeAssetsPresent = assetsPath.length() &&
     SD.exists(assetsPath + "/config/runtime.json");
@@ -18333,6 +18521,7 @@ void handleBackupProgressApi() {
   doc["percent"] = busy ? (int)(f * 100.0f + 0.5f) : (backupRequestName[0] ? 100 : 0);
   doc["name"] = backupRequestName;
   doc["error"] = backupRequestError;
+  doc["restarting"] = (bool)restoreNeedsRestart;
   String body;
   serializeJson(doc, body);
   sendJson(200, body);
@@ -18920,7 +19109,8 @@ void serviceQueuedBackup() {
     backupRequestName[0] = '\0';
     strlcpy(backupRequestError, error.c_str(), sizeof(backupRequestError));
   }
-  setLcdBackupStatus(ok ? (restoring ? "Restore complete" : "Backup created successfully")
+  setLcdBackupStatus(ok ? (!restoring ? "Backup created successfully" :
+                           restoreNeedsRestart ? "Restored. The remote will restart" : "Restore complete")
                         : error);
   Serial.printf("%s (%s): %s %s took=%ums\n",
                 restoring ? "SD restore" : "Backup create", backupRequestOrigin,
@@ -30548,7 +30738,7 @@ void confirmBackupRestore(lv_event_t *e) {
   backupRequestRunning = true;   // see createBackupFromLcd()
   String error;
   if (restoreLcdFullBackup(lcdPendingBackupName, error)) {
-    setLcdBackupStatus("Restore complete");
+    setLcdBackupStatus(restoreNeedsRestart ? "Restored. The remote will restart" : "Restore complete");
   } else {
     setLcdBackupStatus(error);
   }
@@ -37408,6 +37598,13 @@ void loop() {
     flushSettingsToCard();
     delay(600);
     ESP.restart();
+  }
+  if (restoreNeedsRestart && !pendingRuntimeReload) {
+    // Not at once: Studio still asks for the result, and WebConfig loads the
+    // restored configuration.
+    static unsigned long restoreRestartAtMs = 0;
+    if (!restoreRestartAtMs) restoreRestartAtMs = now + 10000UL;
+    else if ((int32_t)(now - restoreRestartAtMs) >= 0) hardRestartPending = true;
   }
   if (hardRestartPending) {
     flushSettingsToCard();

@@ -73,8 +73,9 @@ before deep sleep, and reads that copy only when its flash has been erased.
 
 - Wakes when picked up, sleeps to save the battery
 - Clock set over the network
-- Backup and restore on the SD card. A backup contains your Wi-Fi passwords and
-  logins in readable form, so keep it private
+- Backup and restore of everything, settings and Bluetooth pairings included, on the
+  SD card. A backup contains your Wi-Fi passwords and logins in readable form, so keep
+  it private
 
 **Button shortcuts**, from any page:
 

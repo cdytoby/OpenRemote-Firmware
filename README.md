@@ -64,7 +64,8 @@ The remote also needs a microSD card. More in [Hardware compatibility](docs/HARD
 - Builds an infrared database of many devices from five sources, Logitech Harmony
   included
 - Repairs a remote that does not start, and formats its SD card
-- Restores a backup made with WebConfig or on the remote, and factory settings
+- Backs up the whole remote to one file, and restores it, also a backup from WebConfig
+- Restores factory settings
 
 ### WebConfig
 
@@ -119,7 +120,8 @@ Details and help: [Studio](src/studio/README.md) ·
 - **WebConfig:** in WebConfig, *Settings → WebConfig*, and choose the new `.html`.
 - **Studio:** replace its folder with the new one.
 
-Make a backup in WebConfig before larger changes. Keep the file private: it contains
+Make a backup before larger changes, in WebConfig or with *Recovery → Backup* in
+Studio. Keep the file private: it contains
 your Wi-Fi passwords and logins in readable form.
 
 ## Compare to the original
@@ -143,6 +145,9 @@ This fork is based on these versions of the original:
   the cost of battery life
 - Wi-Fi symbol in the remote's status bar
 - Studio can format the SD card inside the remote
+- Studio can save a backup of the remote to your computer
+- Backups include Bluetooth pairings and battery history, and a restore brings back
+  the page layouts and button assignments too
 
 **Different**
 
@@ -178,6 +183,18 @@ Best use the firmware, Studio and WebConfig from the same project. If you mix th
 This comes from comparing the source code with the versions above; not every
 combination was tried on a remote. The infrared database is the same in both
 projects.
+
+### Backups
+
+Both projects use the same kind of backup file, so you can take yours with you:
+
+| Backup from | Restored on | Result |
+|---|---|---|
+| Original | This firmware | Works, page layouts included. Pair Bluetooth devices again if needed |
+| This firmware | Original | Works, but page layouts and button assignments are lost |
+
+A backup saved by an old WebConfig may not contain the page layouts. This too comes from
+comparing the source code.
 
 > **Coming from the original:** install this firmware over USB with Studio, never
 > over Wi-Fi with the original WebConfig. The original firmware accepts the file but

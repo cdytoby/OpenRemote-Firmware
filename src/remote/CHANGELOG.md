@@ -33,6 +33,18 @@ Newest first. The version itself is set in `version.ini`.
   WebConfig never used them. ORUSB READ can read the three new files.
 - Going back to older firmware: it takes the settings from internal flash, but
   paired docks and icon and text sizes have to be set again.
+- Fixed: restoring a full backup lost the layout, button assignments, theme and
+  power tracking of every device page, and the widgets on the Activities page.
+  They were always in the backup, so older backups restore completely now.
+- Fixed: restoring a single device, or a backup of one kind, did the same to the
+  devices and widgets that were not in it.
+- A full backup also has the Bluetooth pairings and the battery history. They are
+  put back only if the remote has no pairing, or a shorter history. The remote
+  restarts once after pairings were restored.
+- A backup that would miss a file, because it could not be read or memory ran
+  out, now fails instead of being saved incomplete.
+- New USB command ORUSB BACKUP, and ORUSB READ of backups in larger blocks, for
+  *Backup* in Studio 3.1.0.
 
 ## 7.0.0 - 2026-12-26
 
