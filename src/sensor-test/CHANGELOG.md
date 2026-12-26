@@ -2,6 +2,11 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 3.0.0 - 2026-12-26
+
+- Versions now have three numbers (major.minor.patch), following semantic
+  versioning. The test itself is unchanged.
+
 ## 2.12 - 2026-12-26
 
 - The released file is now called OpenRemote_SensorTest_2.12.bin, without

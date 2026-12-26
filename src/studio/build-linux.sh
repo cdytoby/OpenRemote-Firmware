@@ -21,7 +21,7 @@ root=$(cd "$here/../.." && pwd)
 venv="$here/.venv"
 
 version=$(tr -d '[:space:]' < "$here/version.txt")
-[[ $version =~ ^[0-9]+\.[0-9]+$ ]] || { echo "src/studio/version.txt must hold a version such as 2.89, not '$version'" >&2; exit 1; }
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "src/studio/version.txt must hold a version such as 3.0.0, not '$version'" >&2; exit 1; }
 
 if [ -d "$venv/Scripts" ]; then
     echo "src/studio/.venv was made by Windows. Delete it, or build from a separate clone." >&2; exit 1

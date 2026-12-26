@@ -28,7 +28,7 @@ $python = Join-Path $venv 'Scripts\python.exe'
 $root   = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 $version = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'version.txt')).Trim()
-if ($version -notmatch '^\d+\.\d+$') { throw "src\studio\version.txt must hold a version such as 2.89, not '$version'" }
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "src\studio\version.txt must hold a version such as 3.0.0, not '$version'" }
 
 if (Test-Path -LiteralPath (Join-Path $venv 'bin')) { throw 'src\studio\.venv was made by Linux. Delete it, or build from a separate clone.' }
 if (-not (Test-Path -LiteralPath (Join-Path $venv 'Scripts\pip.exe'))) {

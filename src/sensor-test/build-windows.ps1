@@ -25,8 +25,8 @@ $ErrorActionPreference = 'Stop'
 $project = $PSScriptRoot
 $root    = Split-Path -Parent (Split-Path -Parent $project)
 
-$match = Select-String -LiteralPath (Join-Path $project 'version.ini') -Pattern '^version\s*=\s*(\d+\.\d+)\s*$'
-if (-not $match) { throw 'src\sensor-test\version.ini must hold a line such as: version = 2.11' }
+$match = Select-String -LiteralPath (Join-Path $project 'version.ini') -Pattern '^version\s*=\s*(\d+\.\d+\.\d+)\s*$'
+if (-not $match) { throw 'src\sensor-test\version.ini must hold a line such as: version = 3.0.0' }
 $version = $match.Matches[0].Groups[1].Value
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {

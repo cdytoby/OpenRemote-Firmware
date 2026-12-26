@@ -31,8 +31,8 @@ case "${1:-}" in
     *) echo "Usage: $0 [--clean]" >&2; exit 1 ;;
 esac
 
-version=$(tr -d '\r' < "$here/version.ini" | sed -nE 's/^version[[:space:]]*=[[:space:]]*([0-9]+\.[0-9]+)[[:space:]]*$/\1/p')
-[ -n "$version" ] || { echo "src/remote/version.ini must hold a line such as: version = 6.15" >&2; exit 1; }
+version=$(tr -d '\r' < "$here/version.ini" | sed -nE 's/^version[[:space:]]*=[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p')
+[ -n "$version" ] || { echo "src/remote/version.ini must hold a line such as: version = 7.0.0" >&2; exit 1; }
 
 slot=$(tr -d '\r' < "$here/partitions.csv" | sed -nE 's/^[[:space:]]*app0[[:space:]]*,[^,]*,[^,]*,[^,]*,[[:space:]]*(0x[0-9A-Fa-f]+).*/\1/p')
 [ -n "$slot" ] || { echo "app0 not found in src/remote/partitions.csv" >&2; exit 1; }

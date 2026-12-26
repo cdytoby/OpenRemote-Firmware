@@ -168,7 +168,7 @@ Best use the firmware, Studio and WebConfig from the same project. If you mix th
 
 | | Original firmware | This firmware |
 |---|---|---|
-| **Original Studio** | Works | Works |
+| **Original Studio** | Works | Only installs the firmware; refuses everything on the SD card, because it cannot read a version such as 7.0.0 |
 | **This Studio** | Only updates a remote that already works; cannot set up a new one or format the SD card | Works |
 | **Original WebConfig** | Works | Works, except *Install Firmware* and *Format SD Card*; no device buttons |
 | **This WebConfig** | Works, except device buttons | Works |
@@ -186,6 +186,17 @@ projects.
     src/          the components; each README explains how to build it
     docs/         hardware notes, to-do list
     releases/     finished builds (not in Git)
+
+Each component has its own version, following [semantic versioning](https://semver.org):
+`major.minor.patch`, such as `7.0.0`. Raise
+
+- **major** when it no longer works with an older version of another component, or
+  with existing settings
+- **minor** for new features
+- **patch** for fixes
+
+Versions before 7.0.0 (firmware), 3.0.0 (Studio and Sensor Test) and 4.0.0 (WebConfig)
+had two numbers.
 
 Open tasks are in the [to-do list](docs/TODO.md).
 

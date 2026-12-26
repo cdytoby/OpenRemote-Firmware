@@ -91,6 +91,8 @@ OMOTE Rev 5 has the same processor and should work too, but is untested. See
 | Other recovery actions | Yes | Yes |
 | Infrared database | Yes | Yes |
 
+Firmware 7.0.0 and newer needs Studio 3.0.0 or newer.
+
 The infrared database needs remote firmware 5.86 and WebConfig 3.45, or newer. More in
 [Compare to the original](../../README.md#compare-to-the-original).
 

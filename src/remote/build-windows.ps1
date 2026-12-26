@@ -41,8 +41,8 @@ $root    = Split-Path -Parent (Split-Path -Parent $project)
 $tools   = Join-Path $project '.platformio'
 $output  = Join-Path $project '.pio\build\openremote_rev5'
 
-$match = Select-String -LiteralPath (Join-Path $project 'version.ini') -Pattern '^version\s*=\s*(\d+\.\d+)\s*$'
-if (-not $match) { throw 'src\remote\version.ini must hold a line such as: version = 6.15' }
+$match = Select-String -LiteralPath (Join-Path $project 'version.ini') -Pattern '^version\s*=\s*(\d+\.\d+\.\d+)\s*$'
+if (-not $match) { throw 'src\remote\version.ini must hold a line such as: version = 7.0.0' }
 $version = $match.Matches[0].Groups[1].Value
 
 $slot = Select-String -LiteralPath (Join-Path $project 'partitions.csv') -Pattern '^\s*app0\s*,[^,]*,[^,]*,[^,]*,\s*(0x[0-9A-Fa-f]+)'

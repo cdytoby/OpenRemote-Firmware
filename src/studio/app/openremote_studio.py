@@ -1661,9 +1661,12 @@ def usb_handshake(port_obj,fd,timeout=30):
             last_error=str(e)
         time.sleep(0.35)
     raise TimeoutError((last_error or "No OpenRemote USB response")+". Make sure firmware 1.24 or newer is installed, the remote is awake, and Arduino Serial Monitor is closed.")
+def version_parts(version):
+    """Compares old versions such as 6.17 and new ones such as 7.0.0 correctly."""
+    return tuple(int(part) for part in str(version).split("."))
 def firmware_at_least(response,minimum):
     try:
-        return float(str(response.get("firmwareVersion","0")))>=float(minimum)
+        return version_parts(response.get("firmwareVersion","0"))>=version_parts(minimum)
     except Exception:
         return False
 def require_usb_firmware(response,minimum="1.24"):

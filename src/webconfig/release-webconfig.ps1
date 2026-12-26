@@ -27,7 +27,7 @@ $source   = Join-Path $folder 'WebConfig.html'
 $utf8     = New-Object Text.UTF8Encoding($false)
 
 $version = [IO.File]::ReadAllText((Join-Path $folder 'version.txt')).Trim()
-if ($version -notmatch '^\d+\.\d+$') { throw "src\webconfig\version.txt must hold a version such as 3.51, not '$version'" }
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "src\webconfig\version.txt must hold a version such as 4.0.0, not '$version'" }
 
 # LF whatever Git checked out, so a version is the same file on every computer.
 $html = [IO.File]::ReadAllText($source, $utf8).Replace("`r`n", "`n")

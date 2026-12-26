@@ -2,6 +2,14 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 7.0.0 - 2026-12-26
+
+- Versions now have three numbers (major.minor.patch), following semantic
+  versioning. The firmware itself is unchanged.
+- Needs Studio 3.0.0 or newer: older ones, the original's included, read the
+  version as a decimal number, and refuse to work with the SD card of a
+  remote that reports 7.0.0. They can still install the firmware.
+
 ## 6.17 - 2026-12-26
 
 - Released as one file, OpenRemote_6.17.bin: the complete image that was

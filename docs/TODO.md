@@ -55,6 +55,9 @@ it from an older WebConfig over Wi-Fi and writes it to the wrong place. Say in t
 release notes that it must be installed over USB with Studio, as the main
 `README.md` does.
 
+Also say that firmware 7.0.0 needs Studio 3.0.0. Older ones, the original's included,
+install it but then refuse to set up or change the SD card.
+
 ## Back up and restore the remote's settings
 
 Settings are in two places: the flash partition `nvs` (0x9000, 20 KB) and a copy

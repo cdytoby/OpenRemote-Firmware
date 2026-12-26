@@ -18,8 +18,8 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 
-version=$(tr -d '\r' < "$here/version.ini" | sed -nE 's/^version[[:space:]]*=[[:space:]]*([0-9]+\.[0-9]+)[[:space:]]*$/\1/p')
-[ -n "$version" ] || { echo "src/sensor-test/version.ini must hold a line such as: version = 2.11" >&2; exit 1; }
+version=$(tr -d '\r' < "$here/version.ini" | sed -nE 's/^version[[:space:]]*=[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p')
+[ -n "$version" ] || { echo "src/sensor-test/version.ini must hold a line such as: version = 3.0.0" >&2; exit 1; }
 
 if ! command -v git >/dev/null; then
     echo "Git was not found, and the ESP32 platform (pioarduino) does not build without it." >&2

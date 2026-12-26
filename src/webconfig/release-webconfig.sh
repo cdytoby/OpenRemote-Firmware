@@ -20,7 +20,7 @@ root=$(cd "$here/../.." && pwd)
 source="$here/WebConfig.html"
 
 version=$(tr -d '[:space:]' < "$here/version.txt")
-[[ $version =~ ^[0-9]+\.[0-9]+$ ]] || { echo "src/webconfig/version.txt must hold a version such as 3.51, not '$version'" >&2; exit 1; }
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "src/webconfig/version.txt must hold a version such as 4.0.0, not '$version'" >&2; exit 1; }
 
 temp=$(mktemp)
 trap 'rm -f "$temp"' EXIT
