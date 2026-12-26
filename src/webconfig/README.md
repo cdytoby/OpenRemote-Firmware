@@ -141,7 +141,12 @@ look for it.
 
 ### Testing
 
-With [Node.js](https://nodejs.org) installed, run from the repository root:
+| You need | Windows | Linux |
+|---|---|---|
+| Node.js 22 or newer, no extra packages | [nodejs.org](https://nodejs.org) | [nodejs.org](https://nodejs.org); the version in `apt` can be too old |
+| A browser, only for the last test | Edge, which Windows has, or Chrome | Chrome, Chromium or Edge |
+
+Then run from the repository root, with the same commands on both:
 
 ```sh
 node src/webconfig/test-webconfig-upload.cjs src/webconfig/WebConfig.html
@@ -149,11 +154,14 @@ node src/webconfig/test-webconfig-sync.cjs src/webconfig/WebConfig.html
 node src/webconfig/test-webconfig-browser.cjs src/webconfig/WebConfig.html
 ```
 
-The last one needs Node.js 22 or newer, and Edge, Chrome or Chromium. It opens WebConfig
-against a pretend remote and never contacts a real one. It tests opening an activity,
-assigning buttons, the device list and *Power memory*, and that the table for automatic
-button assignment is the same in the firmware. A new test is an entry in `tests` in that
-file.
+The last one opens WebConfig in a hidden browser against a pretend remote, and never
+contacts a real one. It tests opening an activity, assigning buttons, the device list and
+*Power memory*, and that the table for automatic button assignment is the same in the
+firmware. A new test is an entry in `tests` in that file.
+
+If it finds no browser, put the path of one in the environment variable `BROWSER`. It has
+not been run on Linux yet. There, Chrome does not start as root, and a Chromium installed
+as a snap may not be able to use the test's temporary folder.
 
 ### Editing with scripts
 

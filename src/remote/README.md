@@ -163,14 +163,23 @@ one.
 
 ### Testing
 
-```sh
-python src/remote/test/run.py
-```
-
 This tests parts of the firmware on the computer, without a remote. It compiles the
-functions out of `OpenRemote_1.0.ino` with a pretend remote. It needs Python, a C++ compiler
-(g++, clang++ or Visual Studio with C++), and one finished build, which downloads
-ArduinoJson.
+functions out of `OpenRemote_1.0.ino` with a pretend remote.
+
+| You need | Windows | Linux |
+|---|---|---|
+| Python 3.10 or newer, no extra packages | [python.org](https://www.python.org) | usually installed, as `python3` |
+| A C++ compiler | Visual Studio or its Build Tools, with *Desktop development with C++*; or g++ or clang++ | g++ or clang++, such as `sudo apt install g++` |
+| One finished build, which downloads ArduinoJson | `.\src\remote\build-windows.ps1` | `./src/remote/build-linux.sh` |
+
+Then run from the repository root. Only the name of Python differs, because many Linux
+systems have no `python`:
+
+| Windows | Linux |
+|---|---|
+| `python src/remote/test/run.py` | `python3 src/remote/test/run.py` |
+
+It tests:
 
 - `test/settings_test.cpp`: how settings, Bluetooth pairings, battery history and backups
   are read from and written to the SD card

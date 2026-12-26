@@ -25,6 +25,8 @@ void portENTER_CRITICAL(int *) {
   locked = true;
 }
 void portEXIT_CRITICAL(int *) { locked = false; }
+// Newer Linux systems have a strlcpy() of their own.
+#define strlcpy copyText
 size_t strlcpy(char *to, const char *from, size_t size) {
   snprintf(to, size, "%s", from);
   return strlen(from);
