@@ -68,8 +68,8 @@ Studio for macOS was removed.
 **All features**
 
 - **Setup New Remote:** installs the firmware, WebConfig, icons and themes in one step
-- **Recovery:** updates the firmware, repairs WebConfig or the SD card, and restores
-  backups or factory settings
+- **Recovery:** updates the firmware, repairs WebConfig or the SD card, backs up and
+  restores the remote, and restores factory settings
 - **IRDB Builder:** builds one infrared database from Flipper IRDB, the official
   Flipper firmware, probonopd/irdb, LIRC and Logitech Harmony
 - **IRDB Browser:** searches that database by brand and model
@@ -88,6 +88,7 @@ OMOTE Rev 5 has the same processor and should work too, but is untested. See
 | Setup New Remote | Yes | No, its file lacks parts a new remote needs |
 | Update Firmware | Yes | Yes |
 | Prepare SD Card, Format SD card | Yes | No, needs 6.16 |
+| Backup | Yes, from 7.1.0 | No |
 | Other recovery actions | Yes | Yes |
 | Infrared database | Yes | Yes |
 
@@ -108,7 +109,9 @@ You need the firmware `.bin` and the WebConfig `.html` from the
 2. In *Setup New Remote*, choose the USB port and press **Detect**. If Studio does not
    find the board, tap Reset on the remote once and try again.
 3. Press **Choose Firmware** and **Choose WebConfig**, and select the files.
-4. Turn on **Format SD card** only to erase everything on the card, backups included.
+4. On a remote already in use, turn on **Make a backup of the remote first** to save everything
+   to a file before anything is installed. It needs firmware 7.1.0 or newer.
+   Turn on **Format SD card** only to erase everything on the card, backups included.
 5. Press **Install**. Studio writes the firmware, waits for the remote to restart, and
    sets up the SD card. If the remote cannot read the card, Studio asks whether to
    format it.
@@ -118,8 +121,10 @@ You need the firmware `.bin` and the WebConfig `.html` from the
 If only the SD card part fails, press **Install** again.
 
 **On a remote already in use**, the settings, devices, activities and backups on the SD
-card are kept, unless you format it. Bluetooth pairings and battery history are lost.
-To keep those too, use *Recovery → Update Firmware*.
+card are kept, unless you format it. If the remote ran firmware before 7.1, Bluetooth
+pairings and battery history are lost; to keep those too, use *Recovery → Update
+Firmware*. If you formatted the card, put your backup back with *Recovery → Restore
+Backup*.
 
 **To check the hardware first**, press **Install Sensor Test** after **Detect** and
 choose its file. Afterwards, install the firmware as above. See
@@ -135,17 +140,28 @@ port at the top.
 | **Update Firmware** | Installs a firmware `.bin` and keeps all settings, Bluetooth pairings included |
 | **Install WebConfig** | Puts a WebConfig `.html` on the SD card, for when its page no longer opens |
 | **Prepare SD Card** | **Erases the whole card, backups included**, formats it, and installs WebConfig, icons and themes. For a new card, one in the wrong format, or a clean start |
-| **Load Backup** | Copies a backup to the SD card and restores it. A full backup replaces the configuration; a backup of one kind, such as devices, is added to it |
+| **Backup** | Saves everything to one file on the computer: devices, activities, macros, own icons and themes, all settings with Wi-Fi and logins, Bluetooth pairings and battery history. Takes several minutes. A copy stays on the SD card |
+| **Restore Backup** | Copies a backup to the SD card and restores it, also one from WebConfig or the remote. A full backup replaces the configuration; a backup of one kind, such as devices, is added to it. Bluetooth pairings and battery history come back only on the remote they are from, and if it has none |
 | **Load .IR File** | Adds a Flipper `.ir` file as a device |
-| **Restore Factory Settings** | Erases devices, activities, macros, own icons and themes, Wi-Fi and settings. Keeps the firmware, WebConfig and the backups on the card |
+| **Restore Factory Settings** | Erases devices, activities, macros, own icons and themes, and all settings with Wi-Fi, logins and Bluetooth pairings. Keeps the firmware, WebConfig and the backups on the card |
+
+**A backup contains your Wi-Fi passwords and logins in readable form.** Keep the file
+private. Studio offers to make one before *Prepare SD Card* and *Restore Factory Settings*.
 
 *Prepare SD Card* needs a remote that already runs firmware 6.16 or newer. On a blank
 board, use *Setup New Remote*.
 
 **Before giving a remote away**, use *Restore Factory Settings* and then *Prepare SD
-Card*: backups contain your Wi-Fi password and logins. Formatting does not overwrite
+Card*: the card and its backups contain your Wi-Fi password and logins. Formatting does not overwrite
 the old data, so recovery software may still find it. Keep or replace a card that
 matters.
+
+### If the remote's screen stays dark
+
+If the screen went dark while Studio used the remote, and no button brings it back, the
+remote is waiting for a firmware installation. Studio before 3.1.0 left it like that after
+**Detect** if nothing was installed. Nothing is lost and no new firmware is needed:
+connect the USB cable and press **Detect** in Studio 3.1.0 or newer, which restarts it.
 
 ### Infrared database
 
@@ -167,6 +183,7 @@ Studio is one Python program, the same on Windows and Linux:
     requirements.txt             the libraries it uses
     requirements-build.txt       those, and what packaging needs
     studio.spec                  what goes into the package
+    test/                        the tests
     build-windows.ps1            makes the Windows package
     build-linux.sh               makes the Linux package
 
@@ -211,6 +228,16 @@ Run the build script once; it creates `.venv`. Then, in `src/studio`:
 | `.\.venv\Scripts\python app\openremote_studio.py` | `.venv/bin/python app/openremote_studio.py` |
 
 Changes to `studio.html` or the program show after restarting Studio.
+
+### Testing
+
+The tests check that Studio never leaves a remote in the ESP32's download mode, and saves
+and restores backups correctly. They need
+no remote. Run the build script once, then, from the top of the repository:
+
+| Windows | Linux |
+|---|---|
+| `src\studio\.venv\Scripts\python -m unittest discover src/studio/test` | `src/studio/.venv/bin/python -m unittest discover src/studio/test` |
 
 ## Credits
 

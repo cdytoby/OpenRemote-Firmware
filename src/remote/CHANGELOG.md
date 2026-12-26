@@ -2,6 +2,50 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 7.1.0 - 2026-12-26
+
+- All settings are on the SD card, which decides. Internal flash only keeps a
+  copy, renewed at every start, for the display and for a start without a card.
+  New files: /config/settings.json, /config/credentials.json (Wi-Fi networks,
+  Homebridge, MQTT and Home Assistant logins, in readable form) and
+  /config/bluetooth.json. Each keeps its version before as .previous.json.
+  runtime.json now holds devices, activities, macros and pages only.
+- Bluetooth pairings are on the card, so they survive a complete installation
+  of the firmware. They are kept per remote, since they only work with the one
+  that made them.
+- The battery history and learned average have a copy on the card,
+  /logs/battery-history.json, also per remote. Written when a charger is
+  connected, once a day and before deep sleep; read only if flash is empty.
+- Moves the settings by itself at the first start. WebConfig, Studio and older
+  backups work as before: a "settings" block that arrives in runtime.json is
+  moved into the new files.
+- Fixed: a Wi-Fi network or a Homebridge, MQTT or Home Assistant login was
+  written to the card only with the next change to another setting, and until
+  then a restart brought the old one back. The same for a forgotten network.
+- Fixed: the LCD driver, clock, buffering, pressure and backlight frequency
+  chosen under Debug were undone by the second restart.
+- Fixed: Home Assistant and MQTT on/off and "via dock" were on the card only
+  after a WebConfig sync.
+- If the display settings on the card differ from the ones the remote started
+  with, it restarts once by itself to apply them.
+- Restore Factory Settings also deletes the Bluetooth pairing records.
+- /api/config and ORUSB READ of runtime.json no longer contain passwords;
+  WebConfig never used them. ORUSB READ can read the three new files.
+- Going back to older firmware: it takes the settings from internal flash, but
+  paired docks and icon and text sizes have to be set again.
+- Fixed: restoring a full backup lost the layout, button assignments, theme and
+  power tracking of every device page, and the widgets on the Activities page.
+  They were always in the backup, so older backups restore completely now.
+- Fixed: restoring a single device, or a backup of one kind, did the same to the
+  devices and widgets that were not in it.
+- A full backup also has the Bluetooth pairings and the battery history. They are
+  put back only if the remote has no pairing, or a shorter history. The remote
+  restarts once after pairings were restored.
+- A backup that would miss a file, because it could not be read or memory ran
+  out, now fails instead of being saved incomplete.
+- New USB command ORUSB BACKUP, and ORUSB READ of backups in larger blocks, for
+  *Backup* in Studio 3.1.0.
+
 ## 7.0.0 - 2026-12-26
 
 - Versions now have three numbers (major.minor.patch), following semantic
