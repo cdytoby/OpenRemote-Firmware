@@ -12,8 +12,8 @@ managed_components/
 .dummy
 .DS_Store
 
-# Compiled firmware images. Every version is archived on disk under releases/
-# and mirrored to the NAS, but they are build products of the source in this
+# Compiled firmware images. Every version is archived on disk under releases/,
+# but they are build products of the source in this
 # repo and would add ~1.8GB of history that no clone needs: compiled binaries
 # do not delta-compress, so they would stay that size forever. WebConfig
 # releases and built Studio apps go here too; each component's build script in
