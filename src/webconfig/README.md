@@ -8,7 +8,7 @@
 
   <a href="#opening-it">Opening it</a> ·
   <a href="#what-you-can-do">What you can do</a> ·
-  <a href="#updating-webconfig">Updating</a> ·
+  <a href="#updating">Updating</a> ·
   <a href="#the-dock">The dock</a>
 </div>
 
@@ -100,23 +100,19 @@ anything the remote needs to start.
 
 ### Settings
 Wi-Fi, Bluetooth pairing for Android TV and Chromecast, display and sleep
-behaviour, physical button repeat, battery, and firmware updates.
+behaviour, physical button repeat, and battery.
 
 ---
 
 ## Updating
 
-Both the remote's firmware and WebConfig itself update from here — no cable.
+**WebConfig** updates itself — *Settings → WebConfig*. Choose a newer `.html`
+and it replaces itself. The upload is checksummed on arrival **and read back off
+the SD card afterwards**, so a card that drops bytes is caught rather than
+leaving you with a half-written configurator you would need a cable to fix.
 
-**Firmware** — *Settings → Firmware → Install compiled firmware*. Choose a
-`.bin`; the remote checks it, installs it and restarts. Use the plain
-`OpenRemote_<version>.bin`, not the one ending in `factory.bin`: that one is for
-setting up a blank board over USB.
-
-**WebConfig** — *Settings → WebConfig*. Choose a newer `.html` and it replaces
-itself. The upload is checksummed on arrival **and read back off the SD card
-afterwards**, so a card that drops bytes is caught rather than leaving you with
-a half-written configurator you would need a cable to fix.
+**The remote's firmware** is updated over USB, with *Recovery → Update Firmware*
+in [Studio](../studio/README.md).
 
 [**Download the latest WebConfig →**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-WebConfig-3.50.html)
 
@@ -155,10 +151,12 @@ a browser and it runs.
 To release it, set the version in `version.txt` and run, from the repository
 root:
 
-    .\src\webconfig\release-webconfig.ps1
+| Windows | Linux |
+|---|---|
+| `.\src\webconfig\release-webconfig.ps1` | `./src/webconfig/release-webconfig.sh` |
 
-That puts `OpenRemote_WebConfig_<version>.html` in
-`releases/webconfig/<version>/` with the version written into it. Install that
+Both put the same `OpenRemote_WebConfig_<version>.html` in
+`releases/webconfig/<version>/`, with the version written into it. Install that
 file, not the source: the source calls itself version "dev". Earlier versions
 are in the Git history.
 

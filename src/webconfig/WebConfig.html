@@ -2197,15 +2197,14 @@
 /*
   One rhythm for the whole Settings stack.
 
-  It had three. The disclosure cards were on 22px, the SD format and factory
-  reset cards on 18px, and the two update cards (Firmware/WebConfig and
-  Dock/IR Database) had no top margin at all - so they butted straight against
+  It had three. The disclosure cards were on 22px, the factory reset
+  card on 18px, and the update cards (WebConfig/IR Database
+  and Dock) had no top margin at all - so they butted straight against
   whatever was above them while everything else breathed. Every top-level card
   on this page now uses the same 22px.
 */
 .settingsDisclosure,
 #page-settings>.updateCard,
-#page-settings>.sdFormatCard,
 #page-settings>.factoryResetCard{margin-top:22px}
 .settingsDisclosure>summary{
   display:flex;
@@ -2648,146 +2647,7 @@
 }
 
 
-/* v1.69: SD-card formatting and factory reset danger zones */
-.sdFormatCard{
-  padding:22px;
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:22px;
-  border-color:rgba(255,159,10,.34)!important;
-  background:linear-gradient(180deg,rgba(255,159,10,.075),rgba(255,159,10,.018));
-}
-.sdFormatInfo h2{
-  margin:5px 0 7px;
-  font-size:23px;
-}
-.sdFormatInfo p{
-  margin:0;
-  max-width:760px;
-  color:var(--muted);
-  line-height:1.5;
-}
-.storageTitle{
-  color:#ffbd57!important;
-}
-.sdFormatOpenBtn{
-  min-width:220px;
-  min-height:46px;
-  padding:0 18px;
-  border-radius:14px;
-  border:1px solid rgba(255,159,10,.7);
-  background:linear-gradient(180deg,rgba(255,159,10,.3),rgba(255,159,10,.13));
-  color:#fff;
-  font-weight:950;
-  cursor:pointer;
-}
-.sdFormatOpenBtn:hover{
-  background:linear-gradient(180deg,rgba(255,159,10,.4),rgba(255,159,10,.18));
-}
-.sdFormatStatus{
-  display:flex;
-  align-items:center;
-  gap:7px;
-  margin-top:10px;
-  color:#ffc970;
-  font-size:12px;
-  font-weight:850;
-}
-.sdFormatStatusDot{
-  width:8px;
-  height:8px;
-  border-radius:50%;
-  background:var(--orange);
-  box-shadow:0 0 11px rgba(255,159,10,.5);
-}
-.sdFormatModal{
-  position:fixed;
-  inset:0;
-  z-index:12020;
-  display:none;
-  place-items:center;
-  padding:20px;
-  background:rgba(0,0,0,.84);
-  backdrop-filter:blur(12px);
-}
-.sdFormatModal.open{
-  display:grid;
-}
-.sdFormatDialog{
-  width:min(560px,100%);
-  border-radius:24px;
-  border:2px solid rgba(255,159,10,.66);
-  background:linear-gradient(180deg,#1b1710,#0b0f16);
-  box-shadow:0 30px 100px rgba(0,0,0,.72),0 0 0 6px rgba(255,159,10,.07);
-  padding:30px;
-  text-align:center;
-}
-.sdFormatWarningIcon{
-  width:72px;
-  height:72px;
-  margin:0 auto 14px;
-  border-radius:50%;
-  display:grid;
-  place-items:center;
-  border:3px solid var(--orange);
-  background:rgba(255,159,10,.14);
-  color:#ffc05b;
-  font-size:34px;
-  font-weight:1000;
-}
-.sdFormatDialog h2{
-  margin:7px 0 12px;
-  color:#fff;
-  font-size:32px;
-}
-.sdFormatWarningBox{
-  display:grid;
-  gap:5px;
-  margin:0 0 20px;
-  padding:15px;
-  border-radius:14px;
-  border:1px solid rgba(255,159,10,.42);
-  background:rgba(255,159,10,.085);
-  color:#ffe0a9;
-  line-height:1.4;
-}
-.sdFormatWarningBox strong{
-  color:#fff;
-  font-size:16px;
-}
-.sdFormatWarningBox span{
-  font-size:12px;
-}
-.sdFormatConfirmInput{
-  text-align:center;
-  letter-spacing:.08em;
-  font-weight:950;
-  border-color:rgba(255,159,10,.42)!important;
-}
-.sdFormatActions{
-  display:grid;
-  grid-template-columns:1fr 1fr;
-  gap:12px;
-  margin-top:18px;
-}
-.sdFormatConfirmBtn{
-  min-height:45px;
-  border-radius:13px;
-  border:1px solid var(--orange);
-  background:linear-gradient(180deg,#d88000,#8a4b00);
-  color:#fff;
-  font-weight:950;
-  cursor:pointer;
-}
-.sdFormatConfirmBtn:disabled{
-  opacity:.32;
-  cursor:not-allowed;
-}
-.sdFormatConfirmBtn.formatting{
-  cursor:wait;
-}
-
+/* v1.69: factory reset danger zone */
 .factoryResetCard{
   padding:22px;
   display:flex;
@@ -2917,16 +2777,13 @@
   cursor:not-allowed;
 }
 @media(max-width:700px){
-  .sdFormatCard,
   .factoryResetCard{
     align-items:flex-start;
     flex-direction:column;
   }
-  .sdFormatOpenBtn,
   .factoryResetOpenBtn{
     width:100%;
   }
-  .sdFormatDialog,
   .factoryResetDialog{
     padding:24px 18px;
   }
@@ -4338,6 +4195,7 @@
   broken the narrow layout.
 */
 .updateCard{grid-template-columns:1fr 1fr!important}
+.updatePane:only-child{grid-column:1/-1}
 @media(max-width:760px){.updateCard{grid-template-columns:1fr!important}}
 .smallBtn{cursor:pointer}
 .clockModeRow{margin-top:18px;padding-top:18px;border-top:1px solid var(--line2)}
@@ -4355,29 +4213,6 @@
 .wifiPasswordRow{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .wifiEmpty{padding:13px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);font-size:13px;text-align:center}
 @media(max-width:600px){.wifiConnectionSummary,.wifiNetworkRow{align-items:stretch;grid-template-columns:1fr}.wifiConnectionSummary{display:grid}.wifiNetworkActions{justify-content:flex-start}.wifiPasswordRow{grid-template-columns:1fr}.wifiPasswordRow .smallBtn{min-height:42px}}
-.firmwareChangeLogBtn{border-color:rgba(255,159,10,.5);background:linear-gradient(135deg,rgba(255,159,10,.24),rgba(255,255,255,.05))}
-.firmwareChangeLogBtn:hover{border-color:rgba(255,185,70,.8);background:linear-gradient(135deg,rgba(255,159,10,.34),rgba(255,255,255,.08))}
-.firmwareChangeLogModal{position:fixed;inset:0;z-index:12030;display:none;place-items:center;padding:20px;background:rgba(0,0,0,.82);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
-.firmwareChangeLogModal.open{display:grid}
-.firmwareChangeLogDialog{width:min(780px,100%);height:min(820px,calc(100vh - 40px));display:grid;grid-template-rows:auto auto auto minmax(0,1fr);overflow:hidden;border:1px solid rgba(88,166,255,.42);border-radius:24px;background:linear-gradient(180deg,#122033,#09111d);box-shadow:0 32px 110px rgba(0,0,0,.76),0 0 0 6px rgba(47,140,255,.06)}
-.firmwareChangeLogHead{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:25px 25px 15px;border-bottom:1px solid var(--line2)}
-.firmwareChangeLogHead h2{margin:0;color:#fff;font-size:30px;letter-spacing:0}
-.firmwareChangeLogHead p{margin:7px 0 0;color:var(--muted);font-size:13px}
-.firmwareChangeLogClose{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.055);color:#fff;font-size:30px;line-height:1;cursor:pointer}
-.firmwareChangeLogClose:hover{border-color:rgba(88,166,255,.55);background:rgba(47,140,255,.14)}
-.firmwareChangeLogSearchWrap{display:grid;gap:7px;padding:15px 25px 10px;color:var(--muted);font-size:12px;font-weight:850}
-.firmwareChangeLogSearchWrap .textInput{padding:11px 13px;font-size:14px}
-.firmwareChangeLogCount{padding:0 25px 10px;color:#7f93ad;font-size:12px;font-weight:800}
-.firmwareChangeLogList{min-height:0;overflow-y:auto;padding:0 25px 25px;overscroll-behavior:contain;scrollbar-gutter:stable}
-.firmwareChangeLogEmpty{padding:45px 20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:16px}
-.firmwareChangeLogItem{display:grid;grid-template-columns:96px minmax(0,1fr);gap:15px;padding:16px 0;border-top:1px solid var(--line2)}
-.firmwareChangeLogItem:first-child{border-top:0}
-.firmwareChangeLogVersion{display:flex;align-items:center;gap:7px;flex-wrap:wrap;align-content:flex-start}
-.firmwareChangeLogVersion strong{font-size:19px;color:#fff;font-variant-numeric:tabular-nums}
-.firmwareChangeLogDate{width:100%;color:#70849f;font-size:11px;font-weight:750}
-.firmwareChangeLogRejected{display:inline-flex;align-items:center;border:1px solid rgba(255,69,58,.42);border-radius:999px;padding:3px 6px;background:rgba(255,69,58,.12);color:#ffaaa5;font-size:9px;font-weight:950;text-transform:uppercase;letter-spacing:.06em}
-.firmwareChangeLogSummary{margin:1px 0 0;color:#bfd0e5;font-size:13px;line-height:1.55}
-@media(max-width:600px){.firmwareChangeLogModal{padding:0}.firmwareChangeLogDialog{height:100%;border:0;border-radius:0}.firmwareChangeLogHead{padding:20px 18px 13px}.firmwareChangeLogHead h2{font-size:27px}.firmwareChangeLogSearchWrap{padding:13px 18px 9px}.firmwareChangeLogCount{padding:0 18px 9px}.firmwareChangeLogList{padding:0 18px 24px}.firmwareChangeLogItem{grid-template-columns:1fr;gap:7px}.firmwareChangeLogVersion strong{font-size:17px}.firmwareChangeLogDate{width:auto}.firmwareChangeLogSummary{margin:0}}
 </style>
 </head>
 <body>
@@ -4905,20 +4740,6 @@
 
       <div class="card updateCard">
         <div class="updatePane">
-          <div class="sectionTitle">Firmware</div>
-          <h3>Install compiled firmware</h3>
-          <p>Select an ESP32-S3 firmware <strong>.bin</strong>. The remote validates the image, installs it to the OTA partition and restarts.</p>
-          <input class="updateFile" id="firmwareUpdateFile" type="file" accept=".bin,application/octet-stream">
-          <div class="updateActions">
-            <button class="updateBtn" id="firmwareUpdateBtn" type="button">Choose Firmware</button>
-            <button class="updateBtn" id="firmwareInstallBtn" type="button" disabled>Install Firmware</button>
-            <button class="updateBtn firmwareChangeLogBtn" id="firmwareChangeLogBtn" type="button">Change Log</button>
-          </div>
-          <div class="updateProgress" aria-hidden="true"><span class="updateProgressFill" id="firmwareUpdateProgress"></span></div>
-          <div class="updateProgressText" id="firmwareUpdateProgressText">0 KB</div>
-          <div class="updateStatus" id="firmwareUpdateStatus">Ready</div>
-        </div>
-        <div class="updatePane">
           <div class="sectionTitle">WebConfig</div>
           <h3>Replace WebConfig</h3>
           <p>Select a complete OpenRemote <strong>.html</strong>. It becomes <strong>/www/index.html</strong>; the previous version is retained in Backups.</p>
@@ -4927,22 +4748,6 @@
           <div class="updateProgress" aria-hidden="true"><span class="updateProgressFill" id="webConfigUpdateProgress"></span></div>
           <div class="updateProgressText" id="webConfigUpdateProgressText">0 KB</div>
           <div class="updateStatus" id="webConfigUpdateStatus">Ready</div>
-        </div>
-      </div>
-
-      <div class="card updateCard">
-        <div class="updatePane">
-          <div class="sectionTitle">Dock</div>
-          <h3>Update the dock wirelessly</h3>
-          <p>Select an ESP32-C3 dock <strong>.bin</strong>. It is stored on the SD card, then sent to the paired dock over ESP-NOW. The dock checks the whole image before it installs anything, so a transfer that fails leaves it running the firmware it already had.</p>
-          <input class="updateFile" id="dockUpdateFile" type="file" accept=".bin,application/octet-stream">
-          <div class="updateActions">
-            <button class="updateBtn" id="dockUpdateBtn" type="button">Choose Dock Firmware</button>
-            <button class="updateBtn" id="dockSendBtn" type="button" disabled>Send to Dock</button>
-          </div>
-          <div class="updateProgress" aria-hidden="true"><span class="updateProgressFill" id="dockUpdateProgress"></span></div>
-          <div class="updateProgressText" id="dockUpdateProgressText">0 KB</div>
-          <div class="updateStatus" id="dockUpdateStatus">Ready</div>
         </div>
         <div class="updatePane">
           <div class="sectionTitle">IR Database</div>
@@ -4960,14 +4765,20 @@
         </div>
       </div>
 
-      <div class="card sdFormatCard">
-        <div class="sdFormatInfo">
-          <div class="sectionTitle storageTitle">Storage</div>
-          <h2>Format SD card</h2>
-          <p>Erase the SD card and prepare a clean OpenRemote folder structure for themes, icons, backups and logs.</p>
-          <div class="sdFormatStatus" id="sdFormatStatus"><span class="sdFormatStatusDot"></span><span>Ready to erase user data and rebuild folders</span></div>
+      <div class="card updateCard">
+        <div class="updatePane">
+          <div class="sectionTitle">Dock</div>
+          <h3>Update the dock wirelessly</h3>
+          <p>Select an ESP32-C3 dock <strong>.bin</strong>. It is stored on the SD card, then sent to the paired dock over ESP-NOW. The dock checks the whole image before it installs anything, so a transfer that fails leaves it running the firmware it already had.</p>
+          <input class="updateFile" id="dockUpdateFile" type="file" accept=".bin,application/octet-stream">
+          <div class="updateActions">
+            <button class="updateBtn" id="dockUpdateBtn" type="button">Choose Dock Firmware</button>
+            <button class="updateBtn" id="dockSendBtn" type="button" disabled>Send to Dock</button>
+          </div>
+          <div class="updateProgress" aria-hidden="true"><span class="updateProgressFill" id="dockUpdateProgress"></span></div>
+          <div class="updateProgressText" id="dockUpdateProgressText">0 KB</div>
+          <div class="updateStatus" id="dockUpdateStatus">Ready</div>
         </div>
-        <button class="sdFormatOpenBtn" id="sdFormatOpenBtn" type="button">Format SD Card</button>
       </div>
 
       <div class="card factoryResetCard">
@@ -4979,48 +4790,6 @@
         <button class="factoryResetOpenBtn" id="factoryResetOpenBtn" type="button">Restore Factory Settings</button>
       </div>
     </section>
-
-    <div class="firmwareChangeLogModal" id="firmwareChangeLogModal" aria-hidden="true">
-      <div class="firmwareChangeLogDialog" role="dialog" aria-modal="true" aria-labelledby="firmwareChangeLogTitle">
-        <div class="firmwareChangeLogHead">
-          <div>
-            <div class="sectionTitle">Firmware</div>
-            <h2 id="firmwareChangeLogTitle">Change Log</h2>
-            <p>Every OpenRemote firmware release, newest first.</p>
-          </div>
-          <button class="firmwareChangeLogClose" id="firmwareChangeLogClose" type="button" aria-label="Close firmware change log">&times;</button>
-        </div>
-        <label class="firmwareChangeLogSearchWrap" for="firmwareChangeLogSearch">
-          <span>Search versions or changes</span>
-          <input class="textInput" id="firmwareChangeLogSearch" type="search" inputmode="search" autocomplete="off" placeholder="Try 2.09, touch, Wi-Fi...">
-        </label>
-        <div class="firmwareChangeLogCount" id="firmwareChangeLogCount"></div>
-        <div class="firmwareChangeLogList" id="firmwareChangeLogList"></div>
-      </div>
-    </div>
-
-    <div class="sdFormatModal" id="sdFormatModal" aria-hidden="true">
-      <div class="sdFormatDialog" role="dialog" aria-modal="true" aria-labelledby="sdFormatTitle">
-        <div class="sdFormatWarningIcon">SD</div>
-        <div class="sectionTitle storageTitle">Format SD Card</div>
-        <h2 id="sdFormatTitle">Erase the SD card?</h2>
-        <p class="factoryWarningText">
-          Formatting permanently removes every file stored on the remote's SD card, including themes, custom icons, device data, the IR database and backups.
-        </p>
-        <div class="sdFormatWarningBox">
-          <strong>This action cannot be undone.</strong>
-          <span>Remove or separately copy anything you want to keep before continuing.</span>
-        </div>
-        <label class="factoryConfirmLabel" for="sdFormatConfirmInput">
-          Type <b>FORMAT</b> to confirm
-        </label>
-        <input class="textInput sdFormatConfirmInput" id="sdFormatConfirmInput" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="FORMAT">
-        <div class="sdFormatActions">
-          <button class="pageActionBtn" id="sdFormatCancelBtn" type="button">Cancel</button>
-          <button class="sdFormatConfirmBtn" id="sdFormatConfirmBtn" type="button" disabled>Format SD Card</button>
-        </div>
-      </div>
-    </div>
 
     <div class="factoryResetModal" id="factoryResetModal" aria-hidden="true">
       <div class="factoryResetDialog" role="dialog" aria-modal="true" aria-labelledby="factoryResetTitle">
@@ -7899,79 +7668,6 @@
     reader.readAsDataURL(file);
   });
   document.getElementById("widgetWallpaperModal").addEventListener("click",function(event){if(event.target===this)closeWidgetWallpaperEditor();});
-
-  var FIRMWARE_CHANGELOG=[{"version":"2.38","date":"2026-08-01","rejected":false,"summary":"Fixed the persistent tile strip's blank-center display and touch going dead after sleep, fixed the Wi-Fi keyboard's overlapping backspace/m keys, added Settings swipe-back navigation and easier scrolling past sliders, restyled every switch and slider, made Button Test mode's status pill flash green instead of red, and added a Debug menu option to switch the LCD driver/clock/buffering for diagnosing intermittent phantom touches."},{"version":"2.28","date":"2026-08-01","rejected":false,"summary":"Restored the proven Wi-Fi-off radio state while a Chromecast BLE activity is active. This removes 2.27's parked Wi-Fi driver, which could prevent the bonded Chromecast from reconnecting."},{"version":"2.27","date":"2026-08-01","rejected":true,"summary":"Fixed Chromecast activities making later Wi-Fi scans, saved-network connections and the fallback setup AP unavailable. BLE idle now parks the disconnected Wi-Fi driver instead of repeatedly destroying it, and Wi-Fi mode changes try the warm coexistence path before cold recovery."},{"version":"2.26","date":"2026-07-31","rejected":false,"summary":"Added a wake-only touch release gate: after cold, light or deep sleep the proven 2.09 single-read transport must observe three released samples before LVGL can receive input, suppressing stale wake-boundary contacts."},{"version":"2.25","date":"2026-07-31","rejected":false,"summary":"Restored firmware 2.09's proven touchscreen transport exactly: one five-byte point read per LVGL sample and one passive 0x38 startup probe."},{"version":"2.24","date":"2026-07-31","rejected":true,"summary":"The restored LCD rail pulse recovered brightness after the initial 2.23 upload, but disabled touch after every software reboot until the physical reset button was pressed. Firmware 2.25 supersedes both 2.23 and 2.24."},{"version":"2.23","date":"2026-07-31","rejected":false,"summary":"Restored firmware 2.09's proven LCD/touch power-on sequence after live testing showed 2.22 generating false centre-screen contacts."},{"version":"2.22","date":"2026-07-31","rejected":false,"summary":"Restored the responsive 2.09 single-frame touch path while retaining strict bounds/event validation, removing filters that could reject a real moving finger indefinitely."},{"version":"2.21","date":"2026-07-31","rejected":false,"summary":"Added a persistent Settings > Debug page with independent Split Line, Touch, CPU/RAM, Accelerometer and FPS diagnostics."},{"version":"2.20","date":"2026-07-31","rejected":false,"summary":"Adjusted the temporary live row-position diagnostic by -4 px so the displayed value matches the split coordinate used by WebConfig."},{"version":"2.19","date":"2026-07-31","rejected":false,"summary":"Added a temporary live split-line diagnostic to every LCD page. Small green numbers at the lower-left report the actual on-screen Y coordinate of the first activity/icon row and update continuously while scrolling."},{"version":"2.18","date":"2026-07-31","rejected":false,"summary":"Invalidates the decoded LCD wallpaper whenever WebConfig installs a new runtime model, so replacing a theme at the same SD path is visible immediately instead of reusing the old pixels from PSRAM."},{"version":"2.17","date":"2026-07-31","rejected":false,"summary":"Restored firmware 2.09's direct touchscreen press/release path and removed the later LVGL pointer quarantine that could replay phantom-looking taps."},{"version":"2.16","date":"2026-07-31","rejected":false,"summary":"Extended the post-flash cold-boot touch quarantine to require a sustained clean release before LVGL can receive coordinates, preventing phantom taps on the first boot after installing firmware."},{"version":"2.15","date":"2026-07-31","rejected":false,"summary":"Recovered the ESP32-S3 Wi-Fi driver from the real hardware mode instead of trusting a stale software flag after activity sleep or BLE operation."},{"version":"2.14","date":"2026-07-31","rejected":false,"summary":"Made WebConfig QR startup use one bounded saved-network attempt, then remain committed to an open setup-AP fallback until the AP is running."},{"version":"2.13","date":"2026-07-31","rejected":false,"summary":"Restored the smooth, fixed-duration page settle used by firmware 2.10; horizontal pages still follow the finger directly but no longer snap with the abrupt variable-speed finish introduced in 2.12."},{"version":"2.12","date":"2026-07-31","rejected":false,"summary":"Removed the visible pause at the end of finger-tracked page swipes by settling only the remaining distance and committing near-edge drags immediately."},{"version":"2.11","date":"2026-07-30","rejected":false,"summary":"Quarantined touch input across display sleep and wake until the controller reports several clean released samples, preventing stale coordinates from becoming random taps, brightness gestures or page swipes after wake."},{"version":"2.10","date":"2026-07-30","rejected":false,"summary":"Deferred device-page opening until after the LVGL picker callback returns, preventing the picker from deleting its own active event tree."},{"version":"2.09","date":"2026-07-30","rejected":false,"summary":"Replaced release-triggered horizontal page changes with a direct-manipulation page strip that follows the user's finger throughout the swipe."},{"version":"2.08","date":"2026-07-30","rejected":false,"summary":"Fixed forgotten Wi-Fi networks remaining selected as automatic connection targets and delaying the WebConfig setup AP with an empty password."},{"version":"2.07","date":"2026-07-30","rejected":false,"summary":"Replaced the synchronous Arduino_GFX LCD transfer path with the official OMOTE Rev 5 LovyanGFX 40 MHz parallel DMA driver and double buffering."},{"version":"2.06","date":"2026-07-29","rejected":false,"summary":"Fixed the deep-sleep deadline timer being treated as movement whenever a Rev 5 wake input briefly deferred entry into deep sleep."},{"version":"2.05","date":"2026-07-28","rejected":false,"summary":"Added authenticated WebConfig Clock controls that mirror the LCD Clock page: status-bar visibility, Internet time, city/UTC offset and manual date/time now read from and write directly to the remote."},{"version":"2.04","date":"2026-07-28","rejected":false,"summary":"Fixed the BLE-connected Chromecast idle loop that immediately woke the display after every fade by replacing stale raw-delta checks with a settled, sustained orientation-angle measurement."},{"version":"2.03","date":"2026-07-28","rejected":false,"summary":"Added OpenRemote Studio USB provisioning for an SD card installed inside the remote, including card remount/folder bootstrap and protected writes for WebConfig, recovery firmware, version metadata and Default icons."},{"version":"2.02","date":"2026-07-28","rejected":false,"summary":"Made charger state select Estimated until full or Estimated until empty, with completed-charge retention because Rev 5 exposes CRG_STAT but no separate VBUS-present signal to the ESP32-S3."},{"version":"2.01","date":"2026-07-28","rejected":false,"summary":"Increased the LCD About-page precision to two decimal places for Battery Level, Rate, Last Hour and Last 24 Hours, including live refreshes."},{"version":"2.00","date":"2026-07-28","rejected":false,"summary":"Matched the official OMOTE Rev 5 deep-sleep pin isolation sequence: powers off LCD/touch and SD, parks their buses, and closes the shared I2C bus only after the accelerometer and keypad wake sources are armed."},{"version":"1.99","date":"2026-07-27","rejected":false,"summary":"Added a pinned PlatformIO build whose ESP32-S3 framework provides tickless scheduling and Bluetooth controller modem sleep."},{"version":"1.98","date":"2026-07-24","rejected":false,"summary":"Changed the physical Voice Search overlay from red to OpenRemote blue."},{"version":"1.97","date":"2026-07-24","rejected":false,"summary":"Added a large animated microphone overlay while Voice Search is held from a physical button; release removes it without disturbing the active page."},{"version":"1.96","date":"2026-07-24","rejected":false,"summary":"Replaced placeholder silent Voice Search data with a real 8 kHz mono IMA-ADPCM test phrase generated from the supplied \"Hello this is a test\" recording, using the negotiated 20-byte ATVV audio frame size."},{"version":"1.95","date":"2026-07-24","rejected":false,"summary":"Fixed an unsigned timestamp underflow that could send ATVV AUDIO_STOP in the same millisecond a physical key started Hold-to-Talk."},{"version":"1.94","date":"2026-07-23","rejected":false,"summary":"Moved ATVV audio-frame notifications to a dedicated core 0 worker so the core 1 keypad loop can observe physical Voice Search release immediately."},{"version":"1.93","date":"2026-07-23","rejected":false,"summary":"Made physical Voice Search release follow the raw TCA8418 matrix key that started the hold instead of re-resolving a possibly changed page binding."},{"version":"1.92","date":"2026-07-23","rejected":false,"summary":"Implemented complete ATVV control packets: AUDIO_START now includes the trigger, codec and stream ID; AUDIO_STOP now includes its stop reason."},{"version":"1.91","date":"2026-07-23","rejected":false,"summary":"Fixed a late-MIC_OPEN race shown by live Chromecast logs: every valid microphone-open request is now acknowledged even if button-up arrived first."},{"version":"1.90","date":"2026-07-23","rejected":false,"summary":"Corrected Chromecast Voice Search timing so physical/LCD press sends a complete Assistant HID click immediately, allowing MIC_OPEN while held."},{"version":"1.89","date":"2026-07-23","rejected":false,"summary":"Restricted smart-power memory updates to activity-controlled transitions: activity startup records devices on and Activity All Off records them off."},{"version":"1.88","date":"2026-07-22","rejected":false,"summary":"Changed Voice Search from a repeatable one-shot command into a real held ATVV microphone button for both physical assignments and LCD tiles."},{"version":"1.87","date":"2026-07-22","rejected":false,"summary":"Moved the synchronous WebConfig HTTP server onto a low-priority task on ESP32-S3 core 0 so phone page loads and sync uploads cannot starve the core 1 LVGL, touchscreen, keypad and sleep loop."},{"version":"1.86","date":"2026-07-22","rejected":false,"summary":"Kept station Wi-Fi alive while the Wi-Fi and WebConfig pages are open so both pages report the same live connection instead of contradictory state."},{"version":"1.85","date":"2026-07-22","rejected":false,"summary":"Added the Android TV Voice-over-GATT (ATVV) service beside the existing Chromecast HID service, with TX/RX/CTL characteristics and diagnostics."},{"version":"1.84","date":"2026-07-21","rejected":false,"summary":"Fixed the BLE-connected idle wake regression that could leave the remote paired to Chromecast with a permanently dark, unresponsive display."},{"version":"1.83","date":"2026-07-21","rejected":false,"summary":"Power-gated the complete LCD/touch and SD-card rails while a BLE activity is idle, instead of leaving those peripherals powered behind a dark backlight while the Chromecast HID connection remains active."},{"version":"1.82","date":"2026-07-21","rejected":false,"summary":"Added a BLE-connected activity idle mode that keeps Chromecast HID continuously connected after the normal LCD timeout without entering ESP32 light sleep or deep sleep."},{"version":"1.81","date":"2026-07-21","rejected":false,"summary":"Kept the bonded BLE HID link active for the full lifetime of any activity or device page that uses Bluetooth, including while the LCD is asleep."},{"version":"1.80","date":"2026-07-21","rejected":false,"summary":"Made QR-page Back cancel any in-flight WebConfig response before shutting down Wi-Fi, preventing a disconnected browser from trapping the LCD UI."},{"version":"1.79","date":"2026-07-21","rejected":false,"summary":"Fixed activity-page swipes being blocked by a stale Settings subpage and made navigation back to Settings always open the Settings home menu."},{"version":"1.78","date":"2026-07-21","rejected":false,"summary":"Unified main Activities-page sliders with nested activity-page sliders so both use the same icon scale, card height, text position and row spacing."},{"version":"1.77","date":"2026-07-21","rejected":false,"summary":"Added Settings > Buttons beneath Display with a global physical-key Repeat switch, adjustable first-repeat delay and 1-20 repeats-per-second speed."},{"version":"1.76","date":"2026-07-21","rejected":false,"summary":"Fixed temporary device pages becoming trapped when a stale Settings view or activity-slider drag flag suppressed their raw horizontal exit swipe."},{"version":"1.75","date":"2026-07-21","rejected":false,"summary":"Added real standard-keyboard 0-9 BLE commands for Android Button Mapper, available to LCD tiles and physical-button assignments in WebConfig."},{"version":"1.74","date":"2026-07-21","rejected":false,"summary":"Fixed the root Chromecast command panic in ESP32 BLE 3.3.10: its HID helper cannot safely register two same-UUID Report characteristics and left the Consumer Control report pointing at an uninitialised service."},{"version":"1.73","date":"2026-07-21","rejected":false,"summary":"Fixed the confirmed BLE HID crash by retaining one valid server and HID characteristic graph for the whole boot instead of deleting it whenever Bluetooth becomes temporarily unnecessary, during sleep or for setup Wi-Fi."},{"version":"1.72","date":"2026-07-21","rejected":false,"summary":"Fixed the post-pair Chromecast crash by removing the unsafe live teardown and rebuild of every runtime object while BLE and LVGL still referenced it."},{"version":"1.71","date":"2026-07-21","rejected":false,"summary":"Changed Chromecast/Google TV direction, OK, Home and Back commands from ordinary keyboard keys to 16-bit Consumer Control menu-navigation usages so physical controls also work inside Android TV on-screen keyboards."},{"version":"1.70","date":"2026-07-21","rejected":false,"summary":"Changed battery time-to-full and time-to-empty estimates of 24 hours or longer to friendly day/hour text, for example \"14 days 12 hours\"."},{"version":"1.69","date":"2026-07-20","rejected":false,"summary":"Ported OMOTE Community's proven Rev 5 deep-sleep shutdown sequence: neutralise the complete LCD parallel bus before removing panel power, leave the LCD power controls high-impedance, and fully isolate SD/IR."},{"version":"1.68","date":"2026-07-20","rejected":false,"summary":"Added a persistent LCD Deep Sleep slider in five-minute steps from 5 to 30 minutes, directly beneath the normal display sleep timer."},{"version":"1.67","date":"2026-07-20","rejected":false,"summary":"Used the MAX17048 live CRATE register for immediate charging/discharging estimates, with dynamic time-to-full/time-to-empty labels and h/min text."},{"version":"1.66","date":"2026-07-20","rejected":false,"summary":"Adopted ST's documented high-pass wake recipe, enabling only X/Y/Z high threshold events so negative comparator flags cannot hold INT1 active."},{"version":"1.65","date":"2026-07-20","rejected":false,"summary":"Re-armed light sleep internally after the LIS3DH's identifiable all-axis startup event, keeping the display off until real movement or a keypress."},{"version":"1.64","date":"2026-07-20","rejected":false,"summary":"Let the LIS3DH collect fresh stationary samples before establishing its high-pass reference, eliminating the all-axis startup wake transient."},{"version":"1.63","date":"2026-07-20","rejected":false,"summary":"Captured LIS3DH and TCA8418 interrupt sources immediately after GPIO wake so motion and keypad wake events can be distinguished reliably."},{"version":"1.62","date":"2026-07-20","rejected":false,"summary":"Kept both light-sleep wake inputs on the ESP32-S3 per-pin GPIO wake controller, avoiding false motion wakes caused by RTC-muxing ACC_INT."},{"version":"1.61","date":"2026-07-20","rejected":false,"summary":"Changed LIS3DH lift wake to a direct non-latched interrupt so a transient before CPU sleep cannot be preserved and cause an immediate false wake."},{"version":"1.60","date":"2026-07-20","rejected":false,"summary":"Kept the LIS3DH wake high-pass filter in stable normal mode instead of auto-reset mode, preventing the filter from retriggering after sleep."},{"version":"1.59","date":"2026-07-20","rejected":false,"summary":"Added a short sustained-motion requirement and a calmer LIS3DH threshold curve so an ordinary lift wakes promptly without idle false-wake loops."},{"version":"1.58","date":"2026-07-20","rejected":false,"summary":"Split opposite-polarity light-sleep wake inputs across the ESP32-S3 RTC EXT1 controller for LIS3DH motion and GPIO wake for the TCA8418 keypad."},{"version":"1.57","date":"2026-07-20","rejected":false,"summary":"Added the TCA8418-required GPIO interrupt-status reads before clearing INT_STAT, allowing the dedicated power-button GPI event to release INT."},{"version":"1.56","date":"2026-07-20","rejected":false,"summary":"Cleared every TCA8418 interrupt-status flag after draining its key FIFO, preventing a stale active-low keypad interrupt from blocking real sleep."},{"version":"1.55","date":"2026-07-20","rejected":false,"summary":"Replaced the conflicting generic GPIO light-sleep wake source with the ESP32-S3 RTC EXT1 controller, independently waking high from LIS3DH INT1 or low from the TCA8418 keypad interrupt."},{"version":"1.54","date":"2026-07-20","rejected":false,"summary":"Moved live voltage, charge rate, hourly/daily change and runtime estimate into a Battery section on the LCD About page."},{"version":"1.53","date":"2026-07-20","rejected":false,"summary":"Added real staged power saving: LCD/controller sleep followed by ESP32-S3 light sleep with instant LIS3DH motion or keypad wake, then motion-wake deep sleep after ten minutes without movement."},{"version":"1.52","date":"2026-07-19","rejected":false,"summary":"Made macro tiles on activity pages execute their saved command and delay sequence instead of behaving as unbound command buttons."},{"version":"1.51","date":"2026-07-19","rejected":false,"summary":"Preserved nested activity items in the LCD runtime model instead of flattening them into unbound command buttons."},{"version":"1.50","date":"2026-07-19","rejected":false,"summary":"Replaced the RAM-heavy WebConfig JSON sync path with a streamed SD upload, PSRAM validation and atomic runtime-config swap with automatic rollback."},{"version":"1.49","date":"2026-07-19","rejected":false,"summary":"Clamped MAX17048 fuel-gauge percentages to 100% so charger or gauge overshoot can never display or report battery levels above full."},{"version":"1.48","date":"2026-07-19","rejected":false,"summary":"Removed ESP32 light sleep and all display-timeout radio, IR-rail and LCD controller power transitions to eliminate sleep and WebConfig crashes."},{"version":"1.47","date":"2026-07-19","rejected":false,"summary":"Streamed the SD-card WebConfig HTML cooperatively so loading WebConfig no longer starves touch, keypad, sleep timers or the watchdog."},{"version":"1.46","date":"2026-07-19","rejected":false,"summary":"Stabilised the LIS3DH high-pass filter and required both wake interrupt lines to be idle before entering light sleep, preventing instant wake."},{"version":"1.45","date":"2026-07-19","rejected":false,"summary":"Added LIS3DH INT1 and keypad GPIO wake sources for true ESP32-S3 light sleep, while retaining instant movement and physical-button wake."},{"version":"1.44","date":"2026-07-19","rejected":false,"summary":"Streamed WebConfig runtime downloads from a PSRAM buffer instead of making a second large internal-heap String copy before each HTTP response."},{"version":"1.43","date":"2026-07-19","rejected":false,"summary":"Added firmware-side smart power memory for toggle-only and discrete-power devices so shared equipment is not toggled again when changing activities."},{"version":"1.42","date":"2026-07-19","rejected":false,"summary":"Replaced the simulated Homebridge picker with authenticated local discovery through Homebridge Config UI X and real writable-characteristic commands."},{"version":"1.41","date":"2026-07-19","rejected":false,"summary":"Added alias-aware smart physical-button defaults for every device type, including Studio IRDB, learned IR, Bluetooth and WebConfig devices."},{"version":"1.40","date":"2026-07-19","rejected":false,"summary":"Automatically adds a persistent Chromecast / Google TV BLE HID device, complete command page and useful physical-button defaults after pairing."},{"version":"1.39","date":"2026-07-19","rejected":false,"summary":"Disabled the hardware power button's short-press All Off action when no activity or device is active, preventing duplicate power commands after All Off has already returned the remote to the Activities home page."},{"version":"1.38","date":"2026-07-19","rejected":false,"summary":"Added a simple LCD Backup / Restore menu that creates native full backups and lists compatible full backups by their creation date and time only."},{"version":"1.37","date":"2026-07-19","rejected":false,"summary":"Added persistent LCD gamma, saturation, RGB565/RGB666 transfer and display inversion controls to the scrollable Display settings page."},{"version":"1.36","date":"2026-07-19","rejected":false,"summary":"Corrected all Rev 5 keypad bindings from the photographed 23-key raw diagnostic map, including the swapped D-pad Up and OK assignments."},{"version":"1.35","date":"2026-07-19","rejected":false,"summary":"Replaced the placeholder BLE service with a bonded keyboard and consumer control HID remote compatible with Chromecast, Google TV and Android TV."},{"version":"1.34","date":"2026-07-19","rejected":false,"summary":"Executed real command and delay steps when an activity slider completes."},{"version":"1.33","date":"2026-07-19","rejected":false,"summary":"Honoured global and per-item boundary settings on activity sliders, command buttons and macros, including the activity icon thumb."},{"version":"1.32","date":"2026-07-18","rejected":false,"summary":"Added authenticated WebConfig command testing, reboot and SD-backed device removal, plus live runtime device/activity counts."},{"version":"1.31","date":"2026-07-18","rejected":false,"summary":"Fixed SD PNG white boxes and corrupted wallpaper strips by returning the LVGL image cache to one entry and invalidating wallpaper buffers safely."},{"version":"1.30","date":"2026-07-18","rejected":false,"summary":"Reworked LCD IR hold handling around LVGL long-press events and preserved repeat choices in the synced screen-designer model."},{"version":"1.29","date":"2026-07-18","rejected":false,"summary":"Synced designer spacer slots to the LCD, retained vertical page scrolling, fixed held IR repeat across LVGL scroll handoff and cached active themes for an immediate, flash-free slide unlock."},{"version":"1.28","date":"2026-07-18","rejected":false,"summary":"Moved the large runtime device, activity, tile and physical-binding tables into PSRAM, restoring the internal heap required by the ESP32 Wi-Fi driver and fixing the white-screen reboot loop introduced in 1.27."},{"version":"1.27","date":"2026-07-18","rejected":false,"summary":"Fixed real IR learning timing, added the Rev 5 TCA8418 physical-key scanner and shared held-repeat handling for LCD and hardware buttons."},{"version":"1.26","date":"2026-07-18","rejected":false,"summary":"Kept the setup AP alive through WebConfig sync and deferred runtime reload until after the HTTP response, preventing 0.0.0.0 and lost-sync errors."},{"version":"1.25","date":"2026-07-18","rejected":false,"summary":"Loaded Studio-imported /devices/*.ir files directly into the LCD runtime and merged file-backed device summaries into GET /api/config so WebConfig displays them without storing them in /config/runtime.json."},{"version":"1.24","date":"2026-07-18","rejected":false,"summary":"Changed Studio USB uploads to a 192-byte acknowledged flow-control protocol so 460800-baud IR-device transfers cannot overrun UART or SD."},{"version":"1.23","date":"2026-07-18","rejected":false,"summary":"Raised the OpenRemote Studio runtime USB/UART protocol from 115200 to 460800 baud to match the proven Arduino upload connection and reduce WebConfig and IR-device transfer time."},{"version":"1.22","date":"2026-07-18","rejected":false,"summary":"Added USB status and runtime-config read/write commands so WebConfig loaded by Studio can display live remote state and synchronise real settings, devices, activities and macros back to /config/runtime.json."},{"version":"1.21","date":"2026-07-18","rejected":false,"summary":"Replaced blocking Studio USB payload reads and SD-file streaming with incremental transfers so touch, display sleep, Wi-Fi and LVGL continue running while Studio sends a device or loads WebConfig."},{"version":"1.20","date":"2026-07-18","rejected":false,"summary":"Added /devices/index.txt maintenance for Studio USB .ir imports so the remote reports saved IR device-file counts reliably even when SD directory iteration does not expose a newly written file immediately."},{"version":"1.19","date":"2026-07-18","rejected":false,"summary":"Listened for OpenRemote Studio USB commands on both native USB CDC and UART0 when USB CDC On Boot is enabled, so /dev/cu.usbserial bridge ports and /dev/cu.usbmodem native CDC ports both work."},{"version":"1.18","date":"2026-07-18","rejected":false,"summary":"Changed OpenRemote Studio USB imports to save selected IRDB devices as real .ir files in /devices on the SD card instead of editing /config/runtime.json."},{"version":"1.17","date":"2026-07-18","rejected":false,"summary":"Normalised OpenRemote Studio USB-imported IRDB devices before saving them so WebConfig and the runtime both see the same device schema."},{"version":"1.16","date":"2026-07-18","rejected":false,"summary":"Added USB serial device import for OpenRemote Studio. Studio can now send one selected IRDB device over USB CDC and the remote merges it into /config/runtime.json without using captive Wi-Fi for IRDB search."},{"version":"1.15","date":"2026-07-18","rejected":false,"summary":"Closed chunked /api/irdb/search responses with the required terminating chunk so WebConfig stops waiting at \"Searching...\" and renders results."},{"version":"1.14","date":"2026-07-18","rejected":false,"summary":"Added lightweight /api/irdb/search and /api/irdb/detail endpoints backed by an SD-card JSONL search index and per-device detail files so WebConfig sends only the search term and fetches full IR payloads only for the selected device."},{"version":"1.13","date":"2026-07-18","rejected":false,"summary":"Streamed /api/irdb in small yielded chunks with a Content-Length header so WebConfig can show download progress without starving the ESP32 loop."},{"version":"1.12","date":"2026-07-18","rejected":false,"summary":"Simplified setup Wi-Fi AP startup to the stock Arduino ESP32 open SoftAP path so iPhone/Mac clients can associate before captive portal handling."},{"version":"1.11","date":"2026-07-18","rejected":false,"summary":"Refreshed the Clock settings page immediately when Internet time is switched on or off so city/manual controls appear without leaving page."},{"version":"1.10","date":"2026-07-18","rejected":false,"summary":"Made WebConfig setup use exclusive AP-only radio mode on fixed channel 1 so phones can reliably join the open network and trigger captive portal."},{"version":"1.09","date":"2026-07-18","rejected":false,"summary":"Made the OpenRemote setup access point password-free and active only while the WebConfig QR page is open."},{"version":"1.08","date":"2026-07-18","rejected":false,"summary":"Restored the Rev 5 LCD backlight to active-low drive after hardware testing showed v1.07 left the panel dark."},{"version":"1.07","date":"2026-07-18","rejected":false,"summary":"Tried active-high LCD backlight PWM after the first brightness report; hardware testing showed this was wrong and v1.08 reverts it."},{"version":"1.06","date":"2026-07-18","rejected":false,"summary":"Replaced the LVGL stock Wi-Fi password keyboard with a compact full-alphabet keypad that fits above the lower bezel on the real LCD."},{"version":"1.05","date":"2026-07-18","rejected":false,"summary":"Raised the LCD and button backlight PWM frequency from 5 kHz to 30 kHz to eliminate audible switching noise at brightness levels below 100%."},{"version":"1.04","date":"2026-07-18","rejected":false,"summary":"Reset retained page scrolling before each view change so the Wi-Fi password keyboard cannot inherit the network list's scroll offset."},{"version":"1.03","date":"2026-07-18","rejected":false,"summary":"Added real IR transmission for SD-synchronised Flipper raw and supported parsed commands using the Rev 5 active-low IR output."},{"version":"1.02","date":"2026-07-17","rejected":false,"summary":"Added persistent hardware-backed Settings, Display, About and lock screens."},{"version":"1.01","date":"2026-07-17","rejected":false,"summary":"Added Rev 5 microSD mounting and automatic OpenRemote folder bootstrap."},{"version":"1.00","date":"","rejected":false,"summary":"Initial LVGL cinematic runtime prototype."}];
-  var firmwareChangeLogModal=document.getElementById("firmwareChangeLogModal");
-  var firmwareChangeLogBtn=document.getElementById("firmwareChangeLogBtn");
-  var firmwareChangeLogClose=document.getElementById("firmwareChangeLogClose");
-  var firmwareChangeLogSearch=document.getElementById("firmwareChangeLogSearch");
-  var firmwareChangeLogList=document.getElementById("firmwareChangeLogList");
-  var firmwareChangeLogCount=document.getElementById("firmwareChangeLogCount");
-
-  function renderFirmwareChangeLog(){
-    if(!firmwareChangeLogList) return;
-    var query=firmwareChangeLogSearch ? firmwareChangeLogSearch.value.trim().toLowerCase() : "";
-    var matches=FIRMWARE_CHANGELOG.filter(function(entry){
-      return !query || (entry.version+" "+entry.date+" "+entry.summary+(entry.rejected ? " rejected do not use" : "")).toLowerCase().indexOf(query)!==-1;
-    });
-    firmwareChangeLogList.innerHTML="";
-    if(firmwareChangeLogCount) firmwareChangeLogCount.textContent=query ? matches.length+" of "+FIRMWARE_CHANGELOG.length+" releases" : FIRMWARE_CHANGELOG.length+" firmware releases";
-    if(!matches.length){
-      var empty=document.createElement("div");
-      empty.className="firmwareChangeLogEmpty";
-      empty.textContent="No firmware changes match that search.";
-      firmwareChangeLogList.appendChild(empty);
-      return;
-    }
-    matches.forEach(function(entry){
-      var item=document.createElement("article");
-      item.className="firmwareChangeLogItem";
-      var meta=document.createElement("div");
-      meta.className="firmwareChangeLogVersion";
-      var version=document.createElement("strong");
-      version.textContent="v"+entry.version;
-      meta.appendChild(version);
-      if(entry.rejected){
-        var rejected=document.createElement("span");
-        rejected.className="firmwareChangeLogRejected";
-        rejected.textContent="Rejected";
-        meta.appendChild(rejected);
-      }
-      if(entry.date){
-        var date=document.createElement("span");
-        date.className="firmwareChangeLogDate";
-        date.textContent=entry.date;
-        meta.appendChild(date);
-      }
-      var summary=document.createElement("p");
-      summary.className="firmwareChangeLogSummary";
-      summary.textContent=entry.summary || "Firmware maintenance release.";
-      item.appendChild(meta);
-      item.appendChild(summary);
-      firmwareChangeLogList.appendChild(item);
-    });
-  }
-
-  function openFirmwareChangeLog(){
-    if(!firmwareChangeLogModal) return;
-    if(firmwareChangeLogSearch) firmwareChangeLogSearch.value="";
-    renderFirmwareChangeLog();
-    firmwareChangeLogModal.classList.add("open");
-    firmwareChangeLogModal.setAttribute("aria-hidden","false");
-    window.setTimeout(function(){ if(firmwareChangeLogSearch) firmwareChangeLogSearch.focus(); },40);
-  }
-
-  function closeFirmwareChangeLog(){
-    if(!firmwareChangeLogModal) return;
-    firmwareChangeLogModal.classList.remove("open");
-    firmwareChangeLogModal.setAttribute("aria-hidden","true");
-  }
-
-  if(firmwareChangeLogBtn) firmwareChangeLogBtn.addEventListener("click",openFirmwareChangeLog,false);
-  if(firmwareChangeLogClose) firmwareChangeLogClose.addEventListener("click",closeFirmwareChangeLog,false);
-  if(firmwareChangeLogSearch) firmwareChangeLogSearch.addEventListener("input",renderFirmwareChangeLog,false);
-  if(firmwareChangeLogModal) firmwareChangeLogModal.addEventListener("click",function(event){ if(event.target===firmwareChangeLogModal) closeFirmwareChangeLog(); },false);
-  document.addEventListener("keydown",function(event){ if(event.key==="Escape" && firmwareChangeLogModal && firmwareChangeLogModal.classList.contains("open")) closeFirmwareChangeLog(); },false);
 
   function bindRange(id,label,suffix){
     var r=document.getElementById(id), l=document.getElementById(label);
@@ -16483,7 +16179,7 @@
 
     A single multi-megabyte POST over the remote's SoftAP is fragile - one
     dropped connection anywhere loses the entire transfer, which is why a full
-    sync or a WebConfig/firmware install could need several attempts. This
+    sync or a WebConfig install could need several attempts. This
     sends the same bytes as a sequence of small POSTs appended to one temp
     file on the remote, so a drop costs one chunk instead of everything, and
     a retry resumes from the byte count the remote actually holds rather than
@@ -20406,103 +20102,6 @@
   refreshSdBackupList();
 
 
-  /* ---------- SD-card data rebuild ---------- */
-  var sdFormatModal=document.getElementById("sdFormatModal");
-  var sdFormatOpenBtn=document.getElementById("sdFormatOpenBtn");
-  var sdFormatCancelBtn=document.getElementById("sdFormatCancelBtn");
-  var sdFormatConfirmBtn=document.getElementById("sdFormatConfirmBtn");
-  var sdFormatConfirmInput=document.getElementById("sdFormatConfirmInput");
-  var sdFormatStatus=document.getElementById("sdFormatStatus");
-  var sdFormatInProgress=false;
-
-  function openSdFormatModal(){
-    if(!sdFormatModal || sdFormatInProgress) return;
-    sdFormatModal.classList.add("open");
-    sdFormatModal.setAttribute("aria-hidden","false");
-    if(sdFormatConfirmInput){
-      sdFormatConfirmInput.value="";
-      sdFormatConfirmInput.disabled=false;
-      window.setTimeout(function(){ sdFormatConfirmInput.focus(); },40);
-    }
-    if(sdFormatConfirmBtn){
-      sdFormatConfirmBtn.disabled=true;
-      sdFormatConfirmBtn.classList.remove("formatting");
-      sdFormatConfirmBtn.textContent="Format SD Card";
-    }
-    if(sdFormatCancelBtn) sdFormatCancelBtn.disabled=false;
-  }
-
-  function closeSdFormatModal(force){
-    if(!sdFormatModal || (sdFormatInProgress && !force)) return;
-    sdFormatModal.classList.remove("open");
-    sdFormatModal.setAttribute("aria-hidden","true");
-    if(sdFormatConfirmInput){
-      sdFormatConfirmInput.value="";
-      sdFormatConfirmInput.disabled=false;
-    }
-    if(sdFormatConfirmBtn){
-      sdFormatConfirmBtn.disabled=true;
-      sdFormatConfirmBtn.classList.remove("formatting");
-      sdFormatConfirmBtn.textContent="Format SD Card";
-    }
-    if(sdFormatCancelBtn) sdFormatCancelBtn.disabled=false;
-  }
-
-  function sendSdFormatRequest(){
-    return remoteFetch("/api/sd/format",{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({confirmation:"FORMAT",filesystem:"FAT32"})
-    });
-  }
-
-  function performSdFormat(){
-    if(sdFormatInProgress || !sdFormatConfirmInput || sdFormatConfirmInput.value.trim()!=="FORMAT") return;
-    sdFormatInProgress=true;
-    sdFormatConfirmInput.disabled=true;
-    if(sdFormatCancelBtn) sdFormatCancelBtn.disabled=true;
-    if(sdFormatConfirmBtn){
-      sdFormatConfirmBtn.disabled=true;
-      sdFormatConfirmBtn.classList.add("formatting");
-      sdFormatConfirmBtn.textContent="Formatting...";
-    }
-    if(sdFormatStatus) sdFormatStatus.lastElementChild.textContent="Erasing user data and rebuilding folders...";
-
-    sendSdFormatRequest().then(function(){
-      sdFormatInProgress=false;
-      closeSdFormatModal(true);
-      if(sdFormatStatus) sdFormatStatus.lastElementChild.textContent="OpenRemote data folders rebuilt";
-      window.alert("OpenRemote user data was erased and the real SD folder structure was rebuilt. WebConfig and firmware backups were preserved.");
-    }).catch(function(){
-      sdFormatInProgress=false;
-      if(sdFormatStatus) sdFormatStatus.lastElementChild.textContent="SD card format failed";
-      if(sdFormatConfirmInput) sdFormatConfirmInput.disabled=false;
-      if(sdFormatCancelBtn) sdFormatCancelBtn.disabled=false;
-      if(sdFormatConfirmBtn){
-        sdFormatConfirmBtn.disabled=false;
-        sdFormatConfirmBtn.classList.remove("formatting");
-        sdFormatConfirmBtn.textContent="Try Again";
-      }
-    });
-  }
-
-  if(sdFormatOpenBtn) sdFormatOpenBtn.addEventListener("click",openSdFormatModal,false);
-  if(sdFormatCancelBtn) sdFormatCancelBtn.addEventListener("click",function(){ closeSdFormatModal(false); },false);
-  if(sdFormatConfirmInput){
-    sdFormatConfirmInput.addEventListener("input",function(){
-      if(sdFormatConfirmBtn) sdFormatConfirmBtn.disabled=sdFormatConfirmInput.value.trim()!=="FORMAT";
-    },false);
-    sdFormatConfirmInput.addEventListener("keydown",function(e){
-      if(e.key==="Enter" && sdFormatConfirmInput.value.trim()==="FORMAT") performSdFormat();
-    },false);
-  }
-  if(sdFormatConfirmBtn) sdFormatConfirmBtn.addEventListener("click",performSdFormat,false);
-  if(sdFormatModal){
-    sdFormatModal.addEventListener("click",function(e){
-      if(e.target===sdFormatModal) closeSdFormatModal(false);
-    },false);
-  }
-
   /* ---------- Factory reset ---------- */
   var factoryResetModal=document.getElementById("factoryResetModal");
   var factoryResetOpenBtn=document.getElementById("factoryResetOpenBtn");
@@ -21659,7 +21258,7 @@
     on) is fixed in firmware 2.64; this retries the transfer automatically as
     well, so an occasional drop is invisible rather than manual work. Safe to
     repeat: every upload endpoint stages to a temporary file and only commits
-    on success, and firmware is staged rather than flashed by this request.
+    on success.
   */
   function uploadUpdate(endpoint,form,fillId,textId,attemptsLeft){
     attemptsLeft=(attemptsLeft===undefined) ? 2 : attemptsLeft;
@@ -21693,58 +21292,6 @@
       form.append(legacyField,file,legacyName);
       return uploadUpdate(legacyEndpoint,form,fillId,textId);
     });
-  }
-
-  function isEspFirmwareImage(file){
-    if(!file || !/\.bin$/i.test(file.name) || file.size<65536 || file.size>3460300) return Promise.resolve(false);
-    return file.slice(0,1).arrayBuffer().then(function(buffer){
-      return new Uint8Array(buffer)[0]===0xE9;
-    }).catch(function(){ return false; });
-  }
-
-  var firmwareInput=document.getElementById("firmwareUpdateFile");
-  var firmwareChoose=document.getElementById("firmwareUpdateBtn");
-  var firmwareInstall=document.getElementById("firmwareInstallBtn");
-  var firmwareStatus=document.getElementById("firmwareUpdateStatus");
-  if(firmwareChoose && firmwareInput){
-    firmwareChoose.addEventListener("click",function(){ firmwareInput.click(); },false);
-    firmwareInput.addEventListener("change",function(){
-      var file=firmwareInput.files && firmwareInput.files[0];
-      if(!file) return;
-      firmwareChoose.disabled=true;
-      firmwareInstall.disabled=true;
-      setUpdateProgress("firmwareUpdateProgress","firmwareUpdateProgressText",0,file.size);
-      isEspFirmwareImage(file).then(function(valid){
-        if(!valid) throw new Error("Choose a valid ESP32 application .bin between 64 KB and 3.3 MB");
-        firmwareStatus.textContent="Uploading and validating firmware...";
-        return uploadLargeFile("firmware",file,"/api/firmware/stage","update","pending.bin",
-                               "firmwareUpdateProgress","firmwareUpdateProgressText");
-      }).then(function(){
-        setUpdateProgress("firmwareUpdateProgress","firmwareUpdateProgressText",file.size,file.size);
-        firmwareStatus.textContent="Firmware staged and ready. Press Install Firmware to restart with it.";
-        firmwareInstall.disabled=false;
-      }).catch(function(error){
-        firmwareStatus.textContent="Firmware rejected: "+error.message;
-      }).then(function(){
-        firmwareChoose.disabled=false;
-        firmwareInput.value="";
-      });
-    },false);
-  }
-  if(firmwareInstall){
-    firmwareInstall.addEventListener("click",function(){
-      if(!window.confirm("Install the staged firmware and restart OpenRemote?")) return;
-      firmwareInstall.disabled=true;
-      firmwareChoose.disabled=true;
-      firmwareStatus.textContent="Installing firmware. Keep the remote powered...";
-      remoteFetch("/api/firmware/install",{method:"POST"}).then(function(){
-        firmwareStatus.textContent="Installed. OpenRemote is restarting...";
-        window.setTimeout(function(){loadRemoteStatus().catch(function(){});},9000);
-      }).catch(function(error){
-        firmwareStatus.textContent="Install failed: "+error.message;
-        firmwareInstall.disabled=false;
-      }).then(function(){ firmwareChoose.disabled=false; });
-    },false);
   }
 
   var webConfigInput=document.getElementById("webConfigUpdateFile");
