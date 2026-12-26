@@ -103,8 +103,8 @@ WebConfig files, and press **Install**.
 **4. Connect to Wi-Fi.** On the remote, open *Settings → Wi-Fi* and join your
 network.
 
-**5. Open WebConfig.** Scan the QR code on the same screen, or type the address
-shown there into a browser. Add your devices and design your screens.
+**5. Open WebConfig.** Scan the QR code in *Settings → Wi-Fi Config*, or type the
+address shown there into a browser. Add your devices and design your screens.
 
 **6. Add the infrared database** (optional). Build it in Studio's *IRDB Builder*,
 then copy it to the remote with WebConfig.

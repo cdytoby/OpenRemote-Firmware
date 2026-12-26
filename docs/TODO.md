@@ -14,9 +14,23 @@ flash the dock's firmware (*Set Up a New Dock*) exactly as it is.
   Pairing and using a dock from the remote itself stay. Check that every dock
   setting that is still needed can be reached on the remote's own screen, since
   WebConfig no longer offers it. Raise the version.
-- **Texts**: "The dock" and other mentions in `src/webconfig/README.md`, and
-  the note on Studio's *Set Up a New Dock* page, which says later dock updates go
+- **Texts**: the note on Studio's *Set Up a New Dock* page, which says later dock updates go
   over the air: without this they need USB and Studio.
+
+## Split the embedded images out of WebConfig.html
+
+`src/webconfig/WebConfig.html` holds 11 images as base64 text, 0.9 of its 2 MB. That
+makes the file hard to read, search and compare, and a careless search-and-replace
+can damage an image.
+
+- Move the images to files of their own, such as `src/webconfig/images/`.
+- Studio, the remote and WebConfig's own update all install one `.html`. Simplest is
+  to keep that: both release scripts put the images back in, so the released file
+  stays the same. The source then no longer works on its own; check how to open it
+  while developing.
+- Check that the released file is identical to one made before the change.
+- Texts: "For developers" in `src/webconfig/README.md`; its warning about editing with
+  scripts can go.
 
 ## Remove Update Firmware from Studio
 
@@ -31,8 +45,8 @@ may not be on the card yet.
   `/usb/flash-firmware` and `flash_remote_application()`; say on *Setup New Remote*
   that it also updates.
 - Texts: "Supported firmware" and "How to use" in `src/studio/README.md`,
-  "Updating" in `src/webconfig/README.md`, "Updating" and the compatibility table
-  in the main `README.md`, and `require_complete_image()`.
+  "Updating" and the compatibility table in the main `README.md`, and
+  `require_complete_image()`.
 
 ## Next release: warn about installing over Wi-Fi
 
