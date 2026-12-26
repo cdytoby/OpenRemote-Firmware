@@ -215,8 +215,7 @@ The script builds the firmware, checks it, and puts it in
 
 | File | Use |
 |---|---|
-| `OpenRemote_<version>.bin` | Updates a remote that already works |
-| `OpenRemote_<version>_factory.bin` | Sets up a new remote |
+| `OpenRemote_<version>.bin` | Sets up or updates a remote, with Studio |
 | `OpenRemote_<version>.elf` | Decodes this version's crash logs |
 
 To compile everything again, add `-Clean` on Windows or `--clean` on Linux.

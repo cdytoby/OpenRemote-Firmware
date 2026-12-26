@@ -8,11 +8,10 @@
 #
 # Results go to releases/remote/<version>/ at the top of the repository:
 #
-#   OpenRemote_<version>.bin           updates a remote that already works
-#   OpenRemote_<version>_factory.bin   sets up a new one: also has the
-#                                      bootloader and partition table
-#   OpenRemote_<version>.elf           decodes this version's crash logs
-#   build-info.txt                     when, from which commit, size and SHA-256
+#   OpenRemote_<version>.bin   the file to choose in Studio: bootloader,
+#                              partition table and firmware
+#   OpenRemote_<version>.elf   decodes this version's crash logs
+#   build-info.txt             when, from which commit, size and SHA-256
 #
 # The version comes from src/remote/version.ini. Building the same version again
 # replaces these files.
@@ -72,7 +71,7 @@ sed -i -e 's/"4\.40801\.0"/"4.41101.0"/' -e 's#/scons-4\.8\.1\.zip#/scons-4.11.1
 
 # Check the result before it is kept.
 built="$output/firmware.bin"
-built_factory="$output/firmware.factory.bin"
+complete="$output/firmware.factory.bin"
 size=$(stat -c %s "$built")
 bytes_at() { od -An -tx1 -j "$2" -N "$3" "$1" | tr -d ' \n'; }
 [ "$(bytes_at "$built" 0 1)" = e9 ] || { echo "$built is not an ESP32 image" >&2; exit 1; }
@@ -80,17 +79,16 @@ bytes_at() { od -An -tx1 -j "$2" -N "$3" "$1" | tr -d ' \n'; }
 grep -qaP "OPENREMOTE_FIRMWARE_VERSION=${version//./\\.}\\x00" "$built" ||
     { echo "$built does not contain version $version" >&2; exit 1; }
 # PlatformIO puts the bootloader and partition table in front of the same firmware.
-if [ "$(bytes_at "$built_factory" 0 1)" != e9 ] || [ "$(bytes_at "$built_factory" 0x8000 2)" != aa50 ] ||
-    ! tail -c +$((0x10000 + 1)) "$built_factory" | cmp -s - "$built"; then
-    echo "$built_factory is not a complete image of this firmware" >&2; exit 1
+# This complete image is the one that is released.
+if [ "$(bytes_at "$complete" 0 1)" != e9 ] || [ "$(bytes_at "$complete" 0x8000 2)" != aa50 ] ||
+    ! tail -c +$((0x10000 + 1)) "$complete" | cmp -s - "$built"; then
+    echo "$complete is not a complete image of this firmware" >&2; exit 1
 fi
 
 release="$root/releases/remote/$version"
 target="$release/OpenRemote_$version.bin"
-factory="$release/OpenRemote_${version}_factory.bin"
 mkdir -p "$release"
-cp "$built" "$target"
-cp "$built_factory" "$factory"
+cp "$complete" "$target"
 cp "$output/firmware.elf" "$release/OpenRemote_$version.elf"
 
 if commit=$(git -C "$root" rev-parse --short HEAD 2>/dev/null); then
@@ -103,11 +101,10 @@ cat > "$release/build-info.txt" <<INFO
 Version:  $version
 Built:    $(date '+%Y-%m-%d %H:%M:%S')
 Commit:   $commit
-Size:     $size of $slot_size bytes
+Size:     $(stat -c %s "$target") bytes
+Firmware: $size of $slot_size bytes
 SHA-256:  $(sha "$target")
-SHA-256 of the factory image:  $(sha "$factory")
 INFO
 
 echo "BUILD OK: remote firmware $version"
-echo "Update:     $target"
-echo "New remote: $factory"
+echo "File: $target"

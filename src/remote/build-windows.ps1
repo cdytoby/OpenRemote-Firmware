@@ -5,11 +5,10 @@ Builds the remote firmware on Windows. Needs PlatformIO Core and Git, no IDE.
 .DESCRIPTION
 Results go to releases\remote\<version>\ at the top of the repository:
 
-  OpenRemote_<version>.bin           updates a remote that already works
-  OpenRemote_<version>_factory.bin   sets up a new one: also has the
-                                     bootloader and partition table
-  OpenRemote_<version>.elf           decodes this version's crash logs
-  build-info.txt                     when, from which commit, size and SHA-256
+  OpenRemote_<version>.bin   the file to choose in Studio: bootloader,
+                             partition table and firmware
+  OpenRemote_<version>.elf   decodes this version's crash logs
+  build-info.txt             when, from which commit, size and SHA-256
 
 The version comes from src\remote\version.ini. Building the same version again
 replaces these files.
@@ -117,20 +116,19 @@ if (-not $latin1.GetString($bytes).Contains("OPENREMOTE_FIRMWARE_VERSION=$versio
     throw "$built does not contain version $version"
 }
 # PlatformIO puts the bootloader and partition table in front of the same firmware.
-$builtFactory = Join-Path $output 'firmware.factory.bin'
-$factoryBytes = [IO.File]::ReadAllBytes($builtFactory)
-if ($factoryBytes.Length -ne $bytes.Length + 0x10000 -or
-    $factoryBytes[0] -ne 0xE9 -or $factoryBytes[0x8000] -ne 0xAA -or $factoryBytes[0x8001] -ne 0x50 -or
-    -not $latin1.GetString($factoryBytes, 0x10000, $bytes.Length).Equals($latin1.GetString($bytes), [StringComparison]::Ordinal)) {
-    throw "$builtFactory is not a complete image of this firmware"
+# This complete image is the one that is released.
+$complete      = Join-Path $output 'firmware.factory.bin'
+$completeBytes = [IO.File]::ReadAllBytes($complete)
+if ($completeBytes.Length -ne $bytes.Length + 0x10000 -or
+    $completeBytes[0] -ne 0xE9 -or $completeBytes[0x8000] -ne 0xAA -or $completeBytes[0x8001] -ne 0x50 -or
+    -not $latin1.GetString($completeBytes, 0x10000, $bytes.Length).Equals($latin1.GetString($bytes), [StringComparison]::Ordinal)) {
+    throw "$complete is not a complete image of this firmware"
 }
 
 $release = Join-Path $root "releases\remote\$version"
 $target  = Join-Path $release "OpenRemote_$version.bin"
-$factory = Join-Path $release "OpenRemote_${version}_factory.bin"
 New-Item -ItemType Directory -Force -Path $release | Out-Null
-Copy-Item -LiteralPath $built -Destination $target -Force
-Copy-Item -LiteralPath $builtFactory -Destination $factory -Force
+Copy-Item -LiteralPath $complete -Destination $target -Force
 Copy-Item -LiteralPath (Join-Path $output 'firmware.elf') -Destination (Join-Path $release "OpenRemote_$version.elf") -Force
 
 $commit = git -C $root rev-parse --short HEAD
@@ -140,11 +138,10 @@ elseif (git -C $root status --porcelain -- src/remote) { $commit += ' + uncommit
     "Version:  $version"
     "Built:    $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
     "Commit:   $commit"
-    "Size:     $($bytes.Length) of $slotSize bytes"
+    "Size:     $($completeBytes.Length) bytes"
+    "Firmware: $($bytes.Length) of $slotSize bytes"
     "SHA-256:  $((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash)"
-    "SHA-256 of the factory image:  $((Get-FileHash -LiteralPath $factory -Algorithm SHA256).Hash)"
 ) | Set-Content -LiteralPath (Join-Path $release 'build-info.txt') -Encoding ascii
 
 Write-Host "BUILD OK: remote firmware $version" -ForegroundColor Green
-Write-Host "Update:     $target"
-Write-Host "New remote: $factory"
+Write-Host "File: $target"

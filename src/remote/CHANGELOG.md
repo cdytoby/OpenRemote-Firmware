@@ -2,6 +2,14 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 6.17 - 2026-12-26
+
+- Released as one file, OpenRemote_6.17.bin: the complete image that was
+  called ..._factory.bin before. The application-only file is gone. Do not
+  install it over Wi-Fi: firmware before 6.15 accepts it and writes it to
+  the wrong place.
+- The firmware itself is unchanged.
+
 ## 6.16 - 2026-12-26
 
 - The firmware is no longer updated over Wi-Fi, only over USB with Studio.
