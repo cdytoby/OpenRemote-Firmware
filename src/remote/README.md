@@ -48,6 +48,9 @@ before deep sleep, and reads that copy only when its flash has been erased.
 
 - **Device buttons**: a button on an activity's page that hands all physical buttons
   to one device; tap it again to hand them back
+- **Tap to activate**: an activity starts with a tap instead of a slide
+- **Power button**: assignable like the other buttons, instead of always turning
+  everything off and leaving the activity
 - **Stay connected**: an option in *Settings → Wi-Fi* that keeps Wi-Fi on all the
   time, at the cost of battery life
 - **Wi-Fi symbol** in the status bar while connected

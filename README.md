@@ -151,9 +151,14 @@ This fork is based on these versions of the original:
 - Studio can save a backup of the remote to your computer
 - Backups include Bluetooth pairings and battery history, and a restore brings back
   the page layouts and button assignments too
+- Macros work on physical buttons. WebConfig already offered them, but the remote ignored
+  them
 
 **Different**
 
+- An activity starts with a tap, no longer by sliding its icon
+- The Power button is assigned in WebConfig like the other buttons. Before, it always
+  turned everything off and left the activity; that is now the action *All Off*
 - Firmware is one file, for new remotes and for updates
 - Firmware is installed over USB with Studio only, no longer over Wi-Fi
 - All settings are on the SD card, Bluetooth pairings and logins included. The card
@@ -184,8 +189,8 @@ Best use the firmware, Studio and WebConfig from the same project. If you mix th
 |---|---|---|
 | **Original Studio** | Works | Only installs the firmware; refuses everything on the SD card, because it cannot read a version such as 7.0.0 |
 | **This Studio** | Cannot install it, or format the SD card | Works |
-| **Original WebConfig** | Works | Works, except *Install Firmware*, *Format SD Card* and everything about the dock; no device buttons |
-| **This WebConfig** | Works, except device buttons | Works |
+| **Original WebConfig** | Works | Works, except *Install Firmware*, *Format SD Card* and everything about the dock; no device buttons, and the Power button cannot be assigned |
+| **This WebConfig** | Works, except device buttons, and assigning the Power button and *All Off* | Works |
 
 This comes from comparing the source code with the versions above; not every
 combination was tried on a remote. The infrared database is the same in both

@@ -819,7 +819,7 @@ static const uint8_t MAX_RUNTIME_MACROS = 24;
 static const uint8_t MAX_ACTIVITY_TILES = 30;
 static const uint8_t MAX_ACTIVITY_STEPS = 48;
 static const uint8_t MAX_RUNTIME_THEMES = 24;
-static const uint8_t PHYSICAL_BUTTON_COUNT = 23;
+static const uint8_t PHYSICAL_BUTTON_COUNT = 24;
 
 struct RuntimeThemeStyle {
   char path[72];
@@ -890,6 +890,9 @@ struct PhysicalBinding {
   uint8_t deviceIndex;
   uint8_t commandIndex;
   bool repeat;
+  // One of these can be set instead of a command.
+  uint8_t macroIndex;   // 0xFF: none
+  bool allOff;          // handleHardwareAllOff()
 };
 
 struct ActivityStep {
@@ -1166,19 +1169,6 @@ struct UiCommandBinding {
   Macro *macro;
   uint8_t deviceButton;   // device index of a device button, else NO_DEVICE_BUTTON
   bool repeat;
-};
-
-struct ActivitySliderUi {
-  lv_obj_t *card;
-  lv_obj_t *thumb;
-  uint8_t activityIndex;
-  // Axis lock, so a drag that starts on the slide zone but is really a scroll
-  // moves the page instead of the thumb. Same shape as ScrollSafeSliderState.
-  lv_point_t startPoint;
-  lv_point_t lastPoint;
-  bool tracking;
-  bool horizontal;
-  bool vertical;
 };
 
 // OpenRemote ships with no demonstration devices or activities. WebConfig
@@ -2547,7 +2537,6 @@ unsigned long chargingAnimationStartMs = 0;
 bool touchWasDown = false;
 bool lvTouchDown = false;
 lv_indev_t *touchInputDevice = nullptr;
-bool activityDragActive = false;
 uint16_t touchStartX = 0;
 uint16_t touchStartY = 0;
 uint16_t touchLastX = 0;
@@ -2555,7 +2544,6 @@ uint16_t touchLastY = 0;
 uint8_t touchPendingConfirmCount = 0;
 uint16_t touchPendingX = 0;
 uint16_t touchPendingY = 0;
-ActivitySliderUi *activitySliderUi = nullptr;
 SPIClass sdSpi(FSPI);
 static lv_fs_drv_t sdLvglFsDriver;
 struct CachedPageIcon {
@@ -2595,7 +2583,6 @@ struct PageUi {
   // read while rendering a page, so PSRAM is the right home for them and the
   // internal heap is better spent on the radio.
   UiCommandBinding *commandBindings = nullptr;
-  ActivitySliderUi sliderUi[MAX_ACTIVITY_TILES] = {};
 };
 
 static const uint8_t PAGE_SLOT_COUNT = 4;
@@ -2874,6 +2861,8 @@ void serviceActivitySequence(unsigned long now);
 void serviceHardwarePowerHold(unsigned long now);
 void serviceKeypad(unsigned long now);
 void handleHardwareAllOff();
+void activateMacro(uint8_t index);
+int8_t findRuntimeMacroIndex(const char *macroId);
 String sanitizeBackupFileName(String name);
 bool restoreLcdFullBackup(const char *name, String &error, bool reloadNow = true);
 bool performFactoryReset();
@@ -3015,12 +3004,15 @@ static const char *PHYSICAL_BUTTON_NAMES[PHYSICAL_BUTTON_COUNT] = {
   "Stop", "Rewind", "Play", "Forward", "Menu", "Info",
   "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "OK",
   "Back", "Return", "Volume Up", "Volume Down", "Mute",
-  "Channel Up", "Channel Down", "Record", "Red", "Green", "Yellow", "Blue"
+  "Channel Up", "Channel Down", "Record", "Red", "Green", "Yellow", "Blue", "Power"
 };
 
 static const uint8_t PHYSICAL_SWITCH_NUMBERS[PHYSICAL_BUTTON_COUNT] = {
-  25, 24, 22, 16, 23, 6, 19, 10, 20, 7, 9, 18, 1, 8, 3, 4, 2, 12, 5, 13, 15, 14, 11
+  25, 24, 22, 16, 23, 6, 19, 10, 20, 7, 9, 18, 1, 8, 3, 4, 2, 12, 5, 13, 15, 14, 11, 17
 };
+
+// Power (S17) is not in the matrix, see initTca8418().
+static const uint8_t POWER_SWITCH_NUMBER = 17;
 
 int8_t physicalButtonIndex(const char *name) {
   if (!name) return -1;
@@ -3082,7 +3074,9 @@ static const SmartBindingAlias SMART_BINDING_ALIASES[] = {
   {19, "red", 100}, {19, "redbutton", 95},
   {20, "green", 100}, {20, "greenbutton", 95},
   {21, "yellow", 100}, {21, "yellowbutton", 95},
-  {22, "blue", 100}, {22, "bluebutton", 95}
+  {22, "blue", 100}, {22, "bluebutton", 95},
+  {23, "power", 100}, {23, "powertoggle", 98}, {23, "poweronoff", 96},
+  {23, "onoff", 90}
 };
 
 String normaliseSmartCommandName(const char *label) {
@@ -3109,7 +3103,7 @@ bool smartBindingRepeats(uint8_t buttonIndex) {
 void applySmartRuntimeBindings(Device &device) {
   for (uint8_t buttonIndex = 0; buttonIndex < PHYSICAL_BUTTON_COUNT; buttonIndex++) {
     PhysicalBinding &binding = device.physicalBindings[buttonIndex];
-    if (binding.commandIndex != 0xFF) continue;
+    if (binding.commandIndex != 0xFF || binding.macroIndex != 0xFF || binding.allOff) continue;
     int16_t bestScore = -1;
     int8_t bestCommand = -1;
     for (uint8_t commandIndex = 0; commandIndex < device.commandCount; commandIndex++) {
@@ -3435,29 +3429,13 @@ void serviceKeypad(unsigned long now) {
     bool pressed = (event & 0x80) != 0;
     uint8_t key = event & 0x7F;
     if (key == 0) continue;
-    if (key == 102) {
-      if (buttonTestModeActive()) {
-        if (displaySleeping && pressed) wakeDisplay();
-        if (pressed) beginButtonTest(-2, "Power");
-        else endButtonTest(-2);
-        continue;
-      }
-      if (pressed) {
-        hardwarePowerHeld = true;
-        hardwarePowerLongTriggered = false;
-        hardwarePowerPressedMs = now;
-      } else {
-        bool shortPress = hardwarePowerHeld && !hardwarePowerLongTriggered &&
-                          (uint32_t)(now - hardwarePowerPressedMs) < 7000UL;
-        hardwarePowerHeld = false;
-        if (shortPress) handleHardwareAllOff();
-      }
-      continue;
+    uint8_t switchNumber = POWER_SWITCH_NUMBER;
+    if (key != 102) {
+      uint8_t row = (key - 1) / 10;
+      uint8_t col = (key - 1) % 10;
+      if (row >= 5 || col >= 5) continue;
+      switchNumber = (4 - row) * 5 + col + 1;
     }
-    uint8_t row = (key - 1) / 10;
-    uint8_t col = (key - 1) % 10;
-    if (row >= 5 || col >= 5) continue;
-    uint8_t switchNumber = (4 - row) * 5 + col + 1;
     int8_t buttonIndex = physicalButtonIndexForSwitch(switchNumber);
     if (buttonIndex < 0) continue;
     if (buttonTestModeActive()) {
@@ -3465,6 +3443,16 @@ void serviceKeypad(unsigned long now) {
       if (pressed) beginButtonTest(buttonIndex, PHYSICAL_BUTTON_NAMES[buttonIndex]);
       else endButtonTest(buttonIndex);
       continue;
+    }
+
+    // Holding Power also reboots, see serviceHardwarePowerHold(). The press
+    // still does what the button is assigned to.
+    if (key == 102) {
+      hardwarePowerHeld = pressed;
+      if (pressed) {
+        hardwarePowerLongTriggered = false;
+        hardwarePowerPressedMs = now;
+      }
     }
 
     // Stop (0) + Forward (3) held together, from anywhere, jumps straight
@@ -3558,6 +3546,14 @@ void serviceKeypad(unsigned long now) {
                         heldVoiceSearchPhysicalKey, key);
           endVoiceSearchHold();
         }
+        if (binding && binding->allOff) {
+          handleHardwareAllOff();
+          continue;
+        }
+        if (binding && binding->macroIndex < MACRO_COUNT) {
+          activateMacro(binding->macroIndex);
+          continue;
+        }
         beginHeldIrCommand(command, false);
         if (heldVoiceSearchCommand == command && !heldVoiceSearchFromTouch) {
           heldVoiceSearchPhysicalKey = key;
@@ -3580,7 +3576,7 @@ void serviceKeypad(unsigned long now) {
 
 void handleHardwareAllOff() {
   if (activeActivity < 0 && activeDevice < 0 && !anyRememberedDeviceOn()) {
-    Serial.println("Hardware All Off ignored: all devices are already off");
+    Serial.println("All Off ignored: all devices are already off");
     return;
   }
   if (displaySleeping) wakeDisplay();
@@ -3609,7 +3605,7 @@ void handleHardwareAllOff() {
       &devices[i].commands[commandIndex], 0);
     if (result == RUNTIME_COMMAND_SENT) sentCount++;
   }
-  Serial.printf("Hardware All Off: %u device command(s) sent\n", sentCount);
+  Serial.printf("All Off: %u device command(s) sent\n", sentCount);
 
   activeActivity = -1;
   activeDevice = -1;
@@ -10270,7 +10266,7 @@ void applyRuntimeThemeRowCalibration() {
 
 /*
   A widget is three columns wide and an activity fills a row, so neither can
-  begin part-way along one - makeWidgetTile() and makeNestedActivitySlider()
+  begin part-way along one - makeWidgetTile() and makeNestedActivityCard()
   both derive their row from slot/3 and would otherwise draw over whatever
   sits beside them. WebConfig 2.62 stores an aligned slot; this rounds up
   anything written by an older one so it draws correctly unsynced.
@@ -10642,12 +10638,16 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
     for (uint8_t buttonIndex = 0; buttonIndex < PHYSICAL_BUTTON_COUNT; buttonIndex++) {
       devices[deviceIndex].physicalBindings[buttonIndex].deviceIndex = 0xFF;
       devices[deviceIndex].physicalBindings[buttonIndex].commandIndex = 0xFF;
+      devices[deviceIndex].physicalBindings[buttonIndex].macroIndex = 0xFF;
+      devices[deviceIndex].physicalBindings[buttonIndex].allOff = false;
     }
   }
   for (uint8_t activityIndex = 0; activityIndex < MAX_RUNTIME_ACTIVITIES; activityIndex++) {
     for (uint8_t buttonIndex = 0; buttonIndex < PHYSICAL_BUTTON_COUNT; buttonIndex++) {
       activities[activityIndex].physicalBindings[buttonIndex].deviceIndex = 0xFF;
       activities[activityIndex].physicalBindings[buttonIndex].commandIndex = 0xFF;
+      activities[activityIndex].physicalBindings[buttonIndex].macroIndex = 0xFF;
+      activities[activityIndex].physicalBindings[buttonIndex].allOff = false;
     }
   }
 
@@ -10966,6 +10966,15 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
       int8_t buttonIndex = physicalButtonIndex(pair.key().c_str());
       if (buttonIndex < 0) continue;
       JsonObjectConst binding = pair.value().as<JsonObjectConst>();
+      if (strcmp(binding["type"] | "", "allOff") == 0) {
+        activity.physicalBindings[buttonIndex].allOff = true;
+        continue;
+      }
+      if (strcmp(binding["type"] | "", "macro") == 0) {
+        int8_t macroIndex = findRuntimeMacroIndex(binding["macroId"] | "");
+        if (macroIndex >= 0) activity.physicalBindings[buttonIndex].macroIndex = (uint8_t)macroIndex;
+        continue;
+      }
       if (strcmp(binding["type"] | "", "command") != 0) continue;
       Device *device = findRuntimeDevice(binding["deviceId"] | "");
       DeviceCommand *command = findRuntimeCommand(device, binding["commandId"] | "");
@@ -11115,6 +11124,15 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
       int8_t buttonIndex = physicalButtonIndex(pair.key().c_str());
       if (buttonIndex < 0) continue;
       JsonObjectConst binding = pair.value().as<JsonObjectConst>();
+      if (strcmp(binding["type"] | "", "allOff") == 0) {
+        device->physicalBindings[buttonIndex].allOff = true;
+        continue;
+      }
+      if (strcmp(binding["type"] | "", "macro") == 0) {
+        int8_t macroIndex = findRuntimeMacroIndex(binding["macroId"] | "");
+        if (macroIndex >= 0) device->physicalBindings[buttonIndex].macroIndex = (uint8_t)macroIndex;
+        continue;
+      }
       if (strcmp(binding["type"] | "", "command") != 0) continue;
       Device *bindingDevice = findRuntimeDevice(binding["deviceId"] | "");
       DeviceCommand *command = findRuntimeCommand(bindingDevice, binding["commandId"] | "");
@@ -21015,7 +21033,7 @@ void lvTouchRead(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     // not LV_EVENT_GESTURE: LVGL withholds the gesture whenever a scrollable
     // ancestor owns the touch, which is every device page.
     if (pageSwipeStyle != PAGE_SWIPE_GLIDE && !pageFlickHandled &&
-        !activityDragActive && !pageTransitionActive && currentPage < pageCount &&
+        !pageTransitionActive && currentPage < pageCount &&
         currentPage < PAGE_SLOT_COUNT) {
       int dx = (int)x - (int)touchStartX;
       int dy = abs((int)y - (int)touchStartY);
@@ -22034,7 +22052,7 @@ void startPageTransition(uint8_t target) {
 
 void pageStripGestureEvent(lv_event_t *e) {
   (void)e;
-  if (pageSwipeStyle == PAGE_SWIPE_GLIDE || pageTransitionActive || activityDragActive) return;
+  if (pageSwipeStyle == PAGE_SWIPE_GLIDE || pageTransitionActive) return;
   lv_indev_t *indev = lv_indev_get_act();
   if (!indev || currentPage >= pageCount || currentPage >= PAGE_SLOT_COUNT) return;
   lv_dir_t dir = lv_indev_get_gesture_dir(indev);
@@ -26204,114 +26222,18 @@ void renderSettingsPage() {
   }
 }
 
-void activityThumbAnim(void *object, int32_t x) {
-  lv_obj_set_x((lv_obj_t *)object, x);
+void activityCardEvent(lv_event_t *e) {
+  // Opened from loop() once the finger is up: it rebuilds the page this card is on.
+  pendingActivityOpen = (int8_t)(intptr_t)lv_event_get_user_data(e);
+  lastWakeMs = millis();
 }
 
-void resetActivityThumb(ActivitySliderUi *ui) {
-  lv_anim_t animation;
-  lv_anim_init(&animation);
-  lv_anim_set_var(&animation, ui->thumb);
-  lv_anim_set_exec_cb(&animation, activityThumbAnim);
-  lv_anim_set_values(&animation, lv_obj_get_x(ui->thumb), 4);
-  lv_anim_set_time(&animation, 180);
-  lv_anim_set_path_cb(&animation, lv_anim_path_ease_out);
-  lv_anim_start(&animation);
-}
-
-void activitySliderEvent(lv_event_t *e) {
-  ActivitySliderUi *ui = (ActivitySliderUi *)lv_event_get_user_data(e);
-  lv_event_code_t code = lv_event_get_code(e);
-
-  if (code == LV_EVENT_PRESSED) {
-    activityDragActive = true;
-    lastWakeMs = millis();
-    ui->tracking = true;
-    ui->horizontal = false;
-    ui->vertical = false;
-    lv_indev_t *pressIndev = lv_indev_get_act();
-    if (pressIndev) lv_indev_get_point(pressIndev, &ui->startPoint);
-    ui->lastPoint = ui->startPoint;
-  } else if (code == LV_EVENT_PRESSING) {
-    lastWakeMs = millis();
-  }
-
-  if (code == LV_EVENT_PRESSING) {
-    lv_indev_t *indev = lv_indev_get_act();
-    if (!indev) return;
-
-    lv_point_t point;
-    lv_area_t cardArea;
-    lv_indev_get_point(indev, &point);
-    lv_obj_get_coords(ui->card, &cardArea);
-
-    // The grab zone carries PRESS_LOCK so a fast horizontal swipe cannot slip
-    // off the thumb mid-drag - but that also means LVGL hands this handler
-    // every subsequent touch sample no matter which way the finger went, and
-    // never offers the page a scroll of its own. Without an axis lock a list
-    // of activities taller than the screen could not be scrolled at all: any
-    // drag beginning on a card just dragged that card's thumb up and down.
-    // Six pixels of travel decides which gesture this is, once, and the
-    // loser is ignored for the rest of the press.
-    int dx = abs((int)point.x - (int)ui->startPoint.x);
-    int dy = abs((int)point.y - (int)ui->startPoint.y);
-    if (ui->tracking && !ui->horizontal && !ui->vertical && max(dx, dy) >= 6) {
-      ui->horizontal = dx > dy;
-      ui->vertical = !ui->horizontal;
-      // A vertical drag is the page's, not the slider's: let go of the thumb
-      // and stop suppressing whatever else watches activityDragActive.
-      if (ui->vertical) {
-        activityDragActive = false;
-        resetActivityThumb(ui);
-      }
-    }
-
-    if (ui->vertical) {
-      // LVGL still considers the grab zone the owner of this touch and will
-      // not scroll the page by itself, so drive the page directly - the same
-      // thing scrollSafeSliderEvent() has to do for a slider.
-      lv_coord_t deltaY = point.y - ui->lastPoint.y;
-      if (deltaY != 0) {
-        lv_obj_t *scrollTarget = findScrollableAncestor(ui->card);
-        if (scrollTarget) lv_obj_scroll_by(scrollTarget, 0, deltaY, LV_ANIM_OFF);
-      }
-      ui->lastPoint = point;
-      return;
-    }
-    ui->lastPoint = point;
-
-    int minX = 4;
-    int maxX = max(minX, (int)lv_obj_get_width(ui->card) -
-                             (int)lv_obj_get_width(ui->thumb) - 4);
-    int x = point.x - cardArea.x1 - lv_obj_get_width(ui->thumb) / 2;
-    lv_obj_set_x(ui->thumb, constrain(x, minX, maxX));
-  }
-
-  if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
-    activityDragActive = false;
-    bool wasVertical = ui->vertical;
-    ui->tracking = false;
-    ui->horizontal = false;
-    ui->vertical = false;
-    // A scroll never activates an activity however far the list travelled.
-    if (wasVertical) return;
-    int maxX = max(4, (int)lv_obj_get_width(ui->card) -
-                       (int)lv_obj_get_width(ui->thumb) - 4);
-    if (lv_obj_get_x(ui->thumb) >= maxX - 8) {
-      pendingActivityOpen = ui->activityIndex;
-      lv_obj_clear_flag(ui->thumb, LV_OBJ_FLAG_CLICKABLE);
-    } else {
-      resetActivityThumb(ui);
-    }
-  }
-}
-
-uint8_t activitySliderThumbPixels() {
+uint8_t activityCardIconPixels() {
   return constrain((int)map(activityIconSize, 20, 64, 22, 40), 22, 40);
 }
 
-int activitySliderCardPixels(uint8_t thumbSize) {
-  return max(44, (int)thumbSize + 6);
+int activityCardPixels(uint8_t iconSize) {
+  return max(44, (int)iconSize + 6);
 }
 
 // Highest row index actually populated on the remote page being built, +1.
@@ -26617,8 +26539,8 @@ void renderActivitiesPage() {
     while (activityRow < sizeof(rowTaken) / sizeof(rowTaken[0]) && rowTaken[activityRow]) {
       activityRow++;
     }
-    uint8_t thumbSize = activitySliderThumbPixels();
-    int cardHeight = activitySliderCardPixels(thumbSize);
+    uint8_t iconSize = activityCardIconPixels();
+    int cardHeight = activityCardPixels(iconSize);
     int rowPitch = 52;
     lv_obj_t *card = lv_obj_create(content);
     int cardStart = activitiesOrigin;
@@ -26639,65 +26561,29 @@ void renderActivitiesPage() {
     lv_obj_set_style_border_width(card, showCard ? 1 : 0, 0);
     lv_obj_set_style_radius(card, 9, 0);
     lv_obj_set_style_pad_all(card, 0, 0);
-    // Keep the card scrollable (with no chaining) so it, not the page strip,
-    // is the ancestor LVGL picks up as the drag target when the thumb below
-    // is dragged. The card has no overflowing content so nothing actually
-    // scrolls, but its presence stops the gesture from bubbling up and being
-    // read as a horizontal page swipe after only a couple of pixels of drag.
-    lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(card, LV_DIR_HOR);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
-    // Vertical chaining stays ON. The card only scrolls horizontally, so a
-    // vertical drag has nothing to do here and must be handed up to the page;
-    // clearing this flag as well was the second reason a long Activities list
-    // would not move - the cards are 224px of a 240px-wide screen, so nearly
-    // every drag starts on one and was being swallowed.
-    lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
-    lv_obj_set_scrollbar_mode(card, LV_SCROLLBAR_MODE_OFF);
+    // Not scrollable, so a drag that starts on the card scrolls or swipes the
+    // page, which also cancels the tap.
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *thumb = lv_obj_create(card);
-    lv_obj_remove_style_all(thumb);
-    lv_obj_set_pos(thumb, 4, 3);
-    lv_obj_set_size(thumb, thumbSize, thumbSize);
-    lv_obj_set_style_radius(thumb, 8, 0);
-    lv_obj_set_style_bg_opa(thumb, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_opa(thumb, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(thumb, 0, 0);
-    lv_obj_clear_flag(thumb, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_clear_flag(thumb, LV_OBJ_FLAG_SCROLLABLE);
-
-    // Confirmed via 3.24's touch-read logging: real touch reads land roughly
-    // 62ms apart (LVGL's own indev default is 30ms - loop() isn't keeping up
-    // with it), not the single-digit ms most swipes need to be caught by a
-    // ~30x30px thumb. A fast swipe's first captured sample was consistently
-    // already 10-30px past the icon in the logs (Y barely moved, only X),
-    // so LVGL never saw a PRESS land on the thumb at all and the drag never
-    // started. grabZone is an invisible object covering a wider horizontal
-    // strip at the SAME height as the thumb (not taller - cards are only
-    // ~6-8px apart, so lv_obj_set_ext_click_area()'s uniform all-sides
-    // padding would have bled into the row above/below). It carries the
-    // click/drag handling instead of the visible thumb; activitySliderEvent()
-    // already computes the thumb's position from the live touch point on
-    // every PRESSING event, so widening only where the actual touch lands
-    // doesn't change the drag feel once grabbed.
-    lv_obj_t *grabZone = lv_obj_create(card);
-    lv_obj_remove_style_all(grabZone);
-    lv_obj_set_pos(grabZone, 4, 3);
-    lv_obj_set_size(grabZone, thumbSize + 70, thumbSize);
-    lv_obj_set_style_bg_opa(grabZone, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_opa(grabZone, LV_OPA_TRANSP, 0);
-    lv_obj_add_flag(grabZone, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(grabZone, LV_OBJ_FLAG_PRESS_LOCK);
-    lv_obj_clear_flag(grabZone, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *iconBox = lv_obj_create(card);
+    lv_obj_remove_style_all(iconBox);
+    lv_obj_set_pos(iconBox, 4, 3);
+    lv_obj_set_size(iconBox, iconSize, iconSize);
+    lv_obj_set_style_radius(iconBox, 8, 0);
+    lv_obj_set_style_bg_opa(iconBox, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_opa(iconBox, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(iconBox, 0, 0);
+    lv_obj_clear_flag(iconBox, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(iconBox, LV_OBJ_FLAG_SCROLLABLE);
 
     if (activities[i].iconPath && activities[i].iconPath[0]) {
-      lv_obj_t *icon = lv_img_create(thumb);
+      lv_obj_t *icon = lv_img_create(iconBox);
       lv_img_set_src(icon, cachedPageIconSource(activities[i].iconPath));
-      lv_img_set_zoom(icon, (uint16_t)(256UL * max(14, (int)thumbSize - 6) / 64UL));
+      lv_img_set_zoom(icon, (uint16_t)(256UL * max(14, (int)iconSize - 6) / 64UL));
       lv_obj_center(icon);
       lv_obj_clear_flag(icon, LV_OBJ_FLAG_CLICKABLE);
     } else {
-      lv_obj_t *icon = lv_label_create(thumb);
+      lv_obj_t *icon = lv_label_create(iconBox);
       lv_label_set_text(icon, LV_SYMBOL_PLAY);
       lv_obj_set_style_text_font(icon, &lv_font_montserrat_16, 0);
       lv_obj_set_style_text_color(icon, textPrimary(), 0);
@@ -26705,26 +26591,25 @@ void renderActivitiesPage() {
       lv_obj_clear_flag(icon, LV_OBJ_FLAG_CLICKABLE);
     }
 
-    activitySliderUi[i] = {card, thumb, i};
-    lv_obj_add_event_cb(grabZone, activitySliderEvent, LV_EVENT_ALL, &activitySliderUi[i]);
+    lv_obj_add_event_cb(card, activityCardEvent, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
 
-    int textX = thumbSize + 14;
+    int textX = iconSize + 14;
     int nameY = max(3, (cardHeight - 36) / 2);
     lv_obj_t *name = makeLabel(card, activities[i].name, textX, nameY,
                                fontForSize(activityTextSize), textPrimary());
     lv_obj_set_width(name, max(72, 185 - textX));
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
     lv_obj_clear_flag(name, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *instruction = makeLabel(card, "Slide to activate", textX, nameY + 22,
+    lv_obj_t *instruction = makeLabel(card, "Tap to activate", textX, nameY + 22,
                                       &lv_font_montserrat_10, textPrimary());
     lv_obj_set_style_text_opa(instruction, (lv_opa_t)166, 0);
     lv_obj_clear_flag(instruction, LV_OBJ_FLAG_CLICKABLE);
 
-    lv_obj_t *chevrons = makeLabel(card, LV_SYMBOL_RIGHT " " LV_SYMBOL_RIGHT,
-                                   193, (cardHeight - 16) / 2,
+    lv_obj_t *chevron = makeLabel(card, LV_SYMBOL_RIGHT,
+                                   205, (cardHeight - 16) / 2,
                                    &lv_font_montserrat_12, textPrimary());
-    lv_obj_set_style_text_opa(chevrons, LV_OPA_40, 0);
-    lv_obj_clear_flag(chevrons, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_text_opa(chevron, LV_OPA_40, 0);
+    lv_obj_clear_flag(chevron, LV_OBJ_FLAG_CLICKABLE);
   }
 
   captureAutoHideLayout();   // before scrolling is measured, so it sees the collapsed page
@@ -26786,14 +26671,13 @@ void activateMacro(uint8_t index) {
   serviceActivitySequence(millis());
 }
 
-void makeNestedActivitySlider(const Tile &tile, uint8_t targetActivityIndex,
-                              ActivitySliderUi *ui) {
+void makeNestedActivityCard(const Tile &tile, uint8_t targetActivityIndex) {
   uint8_t row = tile.slot / 3;
   notePopulatedRemoteRow(row);
   int gridStart = themeGridStartY();
   int y = gridStart + row * 52;
-  uint8_t thumbSize = activitySliderThumbPixels();
-  int cardHeight = activitySliderCardPixels(thumbSize);
+  uint8_t iconSize = activityCardIconPixels();
+  int cardHeight = activityCardPixels(iconSize);
 
   lv_obj_t *card = lv_obj_create(content);
   lv_obj_set_pos(card, 8, y);
@@ -26812,50 +26696,29 @@ void makeNestedActivitySlider(const Tile &tile, uint8_t targetActivityIndex,
   lv_obj_set_style_border_width(card, showCard ? 1 : 0, 0);
   lv_obj_set_style_radius(card, 9, 0);
   lv_obj_set_style_pad_all(card, 0, 0);
-  // See makeNestedActivitySlider's sibling in renderActivitiesPage: keep the
-  // card scrollable (with no chaining) so LVGL picks it, not the page strip,
-  // as the drag target for the thumb below, preventing the drag from
-  // bubbling up into a horizontal page swipe.
-  lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scroll_dir(card, LV_DIR_HOR);
-  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
-  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
-  lv_obj_set_scrollbar_mode(card, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
-  lv_obj_t *thumb = lv_obj_create(card);
-  lv_obj_remove_style_all(thumb);
-  lv_obj_set_pos(thumb, 4, 3);
-  lv_obj_set_size(thumb, thumbSize, thumbSize);
-  lv_obj_set_style_radius(thumb, 8, 0);
-  lv_obj_set_style_bg_opa(thumb, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_opa(thumb, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(thumb, 0, 0);
-  lv_obj_clear_flag(thumb, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(thumb, LV_OBJ_FLAG_SCROLLABLE);
-
-  // See the sibling grabZone in renderActivitiesPage() - same 3.24
-  // touch-log finding, same fix (a wider same-height invisible object
-  // carries the click/drag handling instead of the small visible thumb).
-  lv_obj_t *grabZone = lv_obj_create(card);
-  lv_obj_remove_style_all(grabZone);
-  lv_obj_set_pos(grabZone, 4, 3);
-  lv_obj_set_size(grabZone, thumbSize + 70, thumbSize);
-  lv_obj_set_style_bg_opa(grabZone, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_opa(grabZone, LV_OPA_TRANSP, 0);
-  lv_obj_add_flag(grabZone, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_flag(grabZone, LV_OBJ_FLAG_PRESS_LOCK);
-  lv_obj_clear_flag(grabZone, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *iconBox = lv_obj_create(card);
+  lv_obj_remove_style_all(iconBox);
+  lv_obj_set_pos(iconBox, 4, 3);
+  lv_obj_set_size(iconBox, iconSize, iconSize);
+  lv_obj_set_style_radius(iconBox, 8, 0);
+  lv_obj_set_style_bg_opa(iconBox, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_opa(iconBox, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(iconBox, 0, 0);
+  lv_obj_clear_flag(iconBox, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(iconBox, LV_OBJ_FLAG_SCROLLABLE);
 
   const char *iconPath = tile.iconPath && tile.iconPath[0]
     ? tile.iconPath : activities[targetActivityIndex].iconPath;
   if (iconPath && iconPath[0]) {
-    lv_obj_t *icon = lv_img_create(thumb);
+    lv_obj_t *icon = lv_img_create(iconBox);
     lv_img_set_src(icon, cachedPageIconSource(iconPath));
-    lv_img_set_zoom(icon, (uint16_t)(256UL * max(14, (int)thumbSize - 6) / 64UL));
+    lv_img_set_zoom(icon, (uint16_t)(256UL * max(14, (int)iconSize - 6) / 64UL));
     lv_obj_center(icon);
     lv_obj_clear_flag(icon, LV_OBJ_FLAG_CLICKABLE);
   } else {
-    lv_obj_t *icon = lv_label_create(thumb);
+    lv_obj_t *icon = lv_label_create(iconBox);
     lv_label_set_text(icon, LV_SYMBOL_PLAY);
     lv_obj_set_style_text_font(icon, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(icon, textPrimary(), 0);
@@ -26863,28 +26726,28 @@ void makeNestedActivitySlider(const Tile &tile, uint8_t targetActivityIndex,
     lv_obj_clear_flag(icon, LV_OBJ_FLAG_CLICKABLE);
   }
 
-  *ui = {card, thumb, targetActivityIndex};
-  lv_obj_add_event_cb(grabZone, activitySliderEvent, LV_EVENT_ALL, ui);
+  lv_obj_add_event_cb(card, activityCardEvent, LV_EVENT_SHORT_CLICKED,
+                      (void *)(intptr_t)targetActivityIndex);
 
   if (tile.showText) {
-    int textX = thumbSize + 14;
+    int textX = iconSize + 14;
     int nameY = max(3, (cardHeight - 36) / 2);
     lv_obj_t *name = makeLabel(card, tile.label, textX, nameY,
                                fontForSize(activityTextSize), textPrimary());
     lv_obj_set_width(name, max(72, 185 - textX));
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
     lv_obj_clear_flag(name, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *instruction = makeLabel(card, "Slide to activate", textX, nameY + 22,
+    lv_obj_t *instruction = makeLabel(card, "Tap to activate", textX, nameY + 22,
                                       &lv_font_montserrat_10, textPrimary());
     lv_obj_set_style_text_opa(instruction, (lv_opa_t)166, 0);
     lv_obj_clear_flag(instruction, LV_OBJ_FLAG_CLICKABLE);
   }
 
-  lv_obj_t *chevrons = makeLabel(card, LV_SYMBOL_RIGHT " " LV_SYMBOL_RIGHT,
-                                 193, (cardHeight - 16) / 2,
+  lv_obj_t *chevron = makeLabel(card, LV_SYMBOL_RIGHT,
+                                 205, (cardHeight - 16) / 2,
                                  &lv_font_montserrat_12, textPrimary());
-  lv_obj_set_style_text_opa(chevrons, LV_OPA_40, 0);
-  lv_obj_clear_flag(chevrons, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_text_opa(chevron, LV_OPA_40, 0);
+  lv_obj_clear_flag(chevron, LV_OBJ_FLAG_CLICKABLE);
 }
 
 /*
@@ -29799,8 +29662,7 @@ void renderActivityPage() {
     if (tiles[i].kind == Tile::ACTIVITY) {
       int8_t targetActivityIndex = findRuntimeActivityIndex(tiles[i].targetActivityId);
       if (targetActivityIndex >= 0) {
-        makeNestedActivitySlider(tiles[i], (uint8_t)targetActivityIndex,
-                                 &activitySliderUi[i]);
+        makeNestedActivityCard(tiles[i], (uint8_t)targetActivityIndex);
         continue;
       }
     }
@@ -29993,7 +29855,6 @@ void beginUiMutation() {
   lvTouchDown = false;
   touchWasDown = false;
   touchPendingConfirmCount = 0;
-  activityDragActive = false;
   touchQuarantineActive = true;
   touchQuarantineStartedMs = millis();
   touchAcceptAfterMs = millis() + 80UL;
@@ -30006,7 +29867,6 @@ void endUiMutation() {
   lvTouchDown = false;
   touchWasDown = false;
   touchPendingConfirmCount = 0;
-  activityDragActive = false;
   touchQuarantineActive = true;
   touchQuarantineStartedMs = millis();
   touchAcceptAfterMs = millis() + 80UL;
@@ -30116,7 +29976,6 @@ void bindPageUi(uint8_t index) {
   // every page slot now (see their creation beside pageDotsBar) - not
   // per-slot, so binding a different slot leaves them exactly as they are.
   uiCommandBindings = boundPageUi->commandBindings;
-  activitySliderUi = boundPageUi->sliderUi;
 }
 
 void configurePageStripDirections() {

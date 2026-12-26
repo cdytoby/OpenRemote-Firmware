@@ -5,6 +5,7 @@ It is a single HTML file on the remote's SD card, served by the remote over your
 Wi-Fi. It works in any browser, on a computer or phone, without an app or account.
 
 [Install](#install) · [Features](#features) ·
+[Automatic button assignment](#automatic-button-assignment) ·
 [Supported firmware](#supported-firmware) · [For developers](#for-developers) ·
 [Credits](#credits)
 
@@ -27,6 +28,9 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
 
 - **Device buttons:** place a button on an activity's page that hands all physical
   buttons to one device
+- **Power button:** assign it like the other physical buttons
+- **All Off:** an action for any physical button, under *Remote*, that turns off the
+  devices and leaves the activity
 
 Updating the firmware and *Format SD Card* were removed; both are now in
 [Studio](../studio/README.md#how-to-use).
@@ -51,17 +55,64 @@ Everything about the dock was removed too.
 WebConfig needs only your own network, with one exception: searching for a city, for the
 clock or the weather, asks OpenStreetMap and timeapi.io on the internet.
 
+## Automatic button assignment
+
+When you add a device, its commands are put on the physical buttons by name. For each
+button, the first name in its row that the device has is used:
+
+| Button | Command names, best match first |
+|---|---|
+| Stop | stop, mediastop |
+| Rewind | rewind, fastback, fastbackward, fastreverse, reverse, skipback, skipprevious, previous, prevtrack |
+| Play | playpause, mediaplaypause, play, pause |
+| Forward | fastforward, fastfo, forward, skipforward, skipnext, next, nexttrack |
+| Menu | menu, home, homemenu, options, option, settings |
+| Info | info, display, details |
+| D-pad Up | up, dpadup, arrowup, cursorup, navigationup, navup |
+| D-pad Down | down, dpaddown, arrowdown, cursordown, navigationdown, navdown |
+| D-pad Left | left, dpadleft, arrowleft, cursorleft, navigationleft, navleft |
+| D-pad Right | right, dpadright, arrowright, cursorright, navigationright, navright |
+| OK | ok, okay, select, enter, confirm |
+| Back | back, menuback, goback |
+| Return | return, exit |
+| Volume Up | volumeup, volup, volumeplus, volplus, audioup |
+| Volume Down | volumedown, voldown, volumedn, voldn, volumeminus, volminus, audiodown |
+| Mute | mute, audiomute, volumemute |
+| Channel Up | channelup, chup, channelnext, chnext, channelplus, chanup |
+| Channel Down | channeldown, chdown, channelprev, chprev, channelminus, chandown |
+| Record | record, rec |
+| Red | red, redbutton |
+| Green | green, greenbutton |
+| Yellow | yellow, yellowbutton |
+| Blue | blue, bluebutton |
+| Power | power, powertoggle, poweronoff, onoff |
+
+- Upper and lower case, spaces and most symbols are ignored, `+` is read as "plus" and
+  `-` as "minus": "Vol +" is `volplus`, "On/Off" is `onoff`.
+- The whole name must match. "TV Volume Up" and "Play-Pause" (`playminuspause`) match
+  nothing.
+- "Power On" and "Power Off" are not put on the Power button, as each does only half of
+  what it is for.
+
+This happens once per device and never replaces a button you assigned yourself. Change
+the buttons on the device's page. The buttons of an activity are never assigned
+automatically.
+
 ## Supported firmware
 
 | Firmware | Works? |
 |---|---|
-| This fork's | Yes |
-| The original's 6.12 | Yes, except device buttons, which need 6.14 |
+| This fork's | Yes. Assigning the Power button and *All Off* need 7.1.0 |
+| The original's 6.12 | Yes, except device buttons, which need 6.14, and assigning the Power button and *All Off*, which need 7.1.0 |
 
 The infrared database needs firmware 5.86 or newer. More in
 [Compare to the original](../../README.md#compare-to-the-original).
 
 ## For developers
+
+The table under [Automatic button assignment](#automatic-button-assignment) is in the
+code twice: `smartPhysicalBindingRules` in `WebConfig.html` and `SMART_BINDING_ALIASES`
+in the firmware. Change both, and the table.
 
 WebConfig is one HTML file with no external libraries. Markup, styles, scripts and
 images are together because the remote serves it from an SD card over a small web
