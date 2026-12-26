@@ -373,12 +373,10 @@ def detect_factory_board(port):
 def flash_remote_application(port, payload):
     """Update a remote's firmware over USB WITHOUT touching its settings.
 
-    The distinction from flash_factory_board() is the whole point of this
-    function. Setting up a blank board writes a merged image from 0x0, which
-    runs straight through the NVS partition at 0x9000-0xE000 and erases every
-    setting, saved Wi-Fi network and Bluetooth bond on the way past. That is
-    correct for a bare board and wrong for an update, and it is exactly how an
-    update here used to cost a full reconfiguration.
+    A merged image written from 0x0 runs straight through the NVS partition at
+    0x9000-0xE000 and erases every setting, saved Wi-Fi network and Bluetooth
+    bond on the way past. That is exactly how an update here used to cost a full
+    reconfiguration.
 
     Writing the application alone at 0x10000 leaves the bootloader, the
     partition table and NVS untouched, so the remote comes back up with
@@ -447,7 +445,39 @@ def flash_remote_application(port, payload):
     finally:
         staged.unlink(missing_ok=True)
 
-def flash_factory_board(port):
+def write_complete_image(port,image,spec,flash_freq,flash_size,clear_settings):
+    """Writes a complete image: bootloader, partition table and application.
+
+    Settings (Wi-Fi networks, Bluetooth pairings, logins) live in the NVS
+    partition at 0x9000-0xE000. The image has only padding there, so writing it
+    in one piece erases them. To keep them, it is written in two parts that
+    leave NVS out. The remote has a second copy on its SD card, see
+    clear_sd_settings().
+    """
+    data=Path(image).read_bytes()
+    parts=[(0,data)] if clear_settings else [(0,data[:0x9000]),(0xE000,data[0xE000:])]
+    CACHE_DIR.mkdir(parents=True,exist_ok=True)
+    staged=[]
+    try:
+        targets=[]
+        for offset,content in parts:
+            path=CACHE_DIR/("setup-image-%x.bin"%offset)
+            staged.append(path)
+            path.write_bytes(content)
+            targets+=[hex(offset),str(path)]
+        with USB_LOCK:
+            run_esptool([
+                "--chip",spec["esptool_chip"],"--port",port,"--baud",str(SERIAL_BAUD),
+                "--before","default_reset","--after","hard_reset","write_flash",
+                "--flash_mode",str(factory_manifest().get("flashMode","dio")),
+                "--flash_freq",flash_freq,
+                "--flash_size",flash_size,
+                *targets
+            ])
+    finally:
+        for path in staged: path.unlink(missing_ok=True)
+
+def flash_factory_board(port,clear_settings):
     port=(port or "").strip()
     if not port: raise RuntimeError("Choose the ESP32 USB serial port first.")
     if not SETUP_SELECTION.get("boardDetected") or SETUP_SELECTION.get("detectedPort","")!=port:
@@ -476,18 +506,11 @@ def flash_factory_board(port):
         manifest=factory_manifest()
         flash_size="4MB" if board_device=="dock" else str(manifest.get("flashSize","16MB"))
         flash_freq="80m" if board_device=="dock" else str(manifest.get("flashFrequency","80m"))
-        with USB_LOCK:
-            run_esptool([
-                "--chip",spec["esptool_chip"],"--port",port,"--baud",str(SERIAL_BAUD),
-                "--before","default_reset","--after","hard_reset","write_flash",
-                "--flash_mode",str(manifest.get("flashMode","dio")),
-                "--flash_freq",flash_freq,
-                "--flash_size",flash_size,
-                "0x0",str(image)
-            ])
+        write_complete_image(port,image,spec,flash_freq,flash_size,clear_settings)
         FACTORY_STATE.update({"running":False,"done":True,"progress":100,
-            "status":spec["label"].capitalize()+" firmware "+str(firmware.get("version"))
-                     +" installed and verified."})
+            "status":spec["label"]+" firmware "+str(firmware.get("version"))
+                     +" installed and verified. Settings were "
+                     +("cleared." if clear_settings else "kept.")})
         SETUP_SELECTION["firmwareInstalled"]=True
     except Exception as error:
         SETUP_SELECTION["firmwareInstalled"]=False
@@ -508,20 +531,16 @@ def flash_sensor_test_board(port):
     reset_factory_state("sensor","Connecting to the ESP32-S3 bootloader...","setup")
     FACTORY_STATE["progress"]=2
     try:
-        image=selected_sensor_test_image()
         manifest=factory_manifest()
-        with USB_LOCK:
-            run_esptool([
-                "--chip","esp32s3","--port",port,"--baud",str(SERIAL_BAUD),
-                "--before","default_reset","--after","hard_reset","write_flash",
-                "--flash_mode",str(manifest.get("flashMode","dio")),
-                "--flash_freq",str(manifest.get("flashFrequency","80m")),
-                "--flash_size",str(manifest.get("flashSize","16MB")),
-                "0x0",str(image)
-            ])
+        # The sensor test has no settings of its own, so OpenRemote's are kept
+        # for when it is installed again.
+        write_complete_image(port,selected_sensor_test_image(),DEVICE_SPECS["remote"],
+                             str(manifest.get("flashFrequency","80m")),
+                             str(manifest.get("flashSize","16MB")),clear_settings=False)
         SETUP_SELECTION["firmwareInstalled"]=False
         FACTORY_STATE.update({"running":False,"done":True,"progress":100,
-            "status":"Sensor Test installed and verified. The board is ready for hardware testing."})
+            "status":"Sensor Test installed and verified. Settings were kept. To return to "
+                     "OpenRemote, choose its firmware and press Install."})
     except Exception as error:
         message=(str(error)+" Keep the USB cable connected. Tap the remote's Reset button once, "
                  "wait a moment, then press Install Sensor Test again.")
@@ -2097,7 +2116,40 @@ def install_webconfig_over_usb(port,payload):
                                 "status":"Install failed: "+str(e)})
         return {"error":str(e)}
 
-def install_firmware_and_sd(port):
+def clear_sd_settings(port):
+    """Removes the settings from the remote's SD card, for Clear settings.
+
+    The firmware copies all settings, Wi-Fi passwords and logins included, into
+    /config/runtime.json and loads them from there at every start. Erasing NVS
+    alone would therefore bring them straight back. Devices, activities, macros
+    and pages are in the same file and stay.
+    """
+    path="/config/runtime.json"
+    FACTORY_STATE["status"]="Clearing the settings on the SD card..."
+    factory_log("Clearing the settings on the SD card...")
+    if not usb_json_command(port,"STAT "+path).get("exists"): return
+    config=json.loads(usb_read_file(port,path).decode("utf-8"))
+    names=(config.get("settings") or {}).get("irDeviceNames")
+    config["settings"]={"irDeviceNames":names} if names else {}
+    payload=json.dumps(config,ensure_ascii=False,separators=(",",":")).encode("utf-8")
+    result=usb_write_file(port,path,payload)
+    if not result.get("ok"):
+        raise RuntimeError(result.get("error","The remote rejected "+path))
+    # The running firmware still has the old settings in memory and would save
+    # them again. Restart it right away, erasing what it may have saved to NVS.
+    with USB_LOCK:
+        run_esptool(["--chip","esp32s3","--port",port,"--baud",str(SERIAL_BAUD),
+                     "--before","default_reset","--after","hard_reset",
+                     "erase_region","0x9000","0x5000"])
+    time.sleep(9)
+    config=json.loads(usb_read_file(port,path).decode("utf-8"))
+    saved=(config.get("settings") or {}).get("credentials") or {}
+    if any(saved.get(key) for key in ("wifiSsid","wifiProfiles","homebridgePassword",
+                                      "mqttHost","mqttPassword","homeAssistantUrl","homeAssistantToken")):
+        raise RuntimeError("The remote saved its old settings again.")
+    factory_log("Settings cleared.")
+
+def install_firmware_and_sd(port,clear_settings):
     """Step 2 of Setup New Remote: firmware, then the SD card, as one action.
 
     The SD card cannot be prepared first - preparing it talks to the running
@@ -2106,7 +2158,7 @@ def install_firmware_and_sd(port):
     prepared through it.
     """
     try:
-        flash_factory_board(port)
+        flash_factory_board(port,clear_settings)
     except Exception as error:
         FACTORY_STATE.update({"running":False,"done":False,"error":str(error),
                               "status":"Firmware installation failed."})
@@ -2118,6 +2170,15 @@ def install_firmware_and_sd(port):
                           "status":"Firmware installed. Waiting for the remote to restart..."})
     factory_log("Firmware installed. Waiting for the remote to restart...")
     time.sleep(9)
+    if clear_settings:
+        try:
+            clear_sd_settings(port)
+        except Exception as error:
+            FACTORY_STATE.update({"running":False,"done":False,
+                                  "error":"The firmware is installed, but the settings on the SD card could "
+                                          "not be cleared: "+str(error)+" Press Install again.",
+                                  "status":"Clearing the settings failed."})
+            return
     prepare_remote_sd(port,recovery=False)
 
 def prepare_remote_sd(port,recovery=False):
@@ -2475,7 +2536,8 @@ class Handler(BaseHTTPRequestHandler):
                 request=self.read_json(); port=(request.get("port") or "").strip()
                 if not port: raise RuntimeError("Choose the ESP32 USB serial port first.")
                 selected_factory_image()
-                start_factory_job(flash_factory_board,(port,))
+                clear=SETUP_SELECTION.get("detectedDevice")=="dock"
+                start_factory_job(flash_factory_board,(port,clear))
                 self.send_data(json.dumps({"ok":True}),"application/json")
             except Exception as e:
                 self.send_data(json.dumps({"ok":False,"error":str(e)}),"application/json",400)
@@ -2500,10 +2562,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_data(json.dumps({"ok":False,"error":str(e)}),"application/json",400); return
             if is_dock:
                 reset_factory_state("install-all","Installing dock firmware...","dock")
-                start_factory_job(flash_factory_board,(port,))
+                start_factory_job(flash_factory_board,(port,True))
             else:
                 reset_factory_state("install-all","Installing firmware...","setup")
-                start_factory_job(install_firmware_and_sd,(port,))
+                start_factory_job(install_firmware_and_sd,(port,bool(request.get("clearSettings"))))
             self.send_data(json.dumps({"ok":True}),"application/json")
         elif self.path.startswith("/setup/prepare-remote-sd"):
             if factory_job_running():

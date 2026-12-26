@@ -113,8 +113,9 @@ To put the database on a remote, use WebConfig: it sends it straight to the SD
 card, and the remote then searches it on its own.
 
 ### Setup New Remote
-Writes the firmware, partition table and a complete SD card to a blank board in
-one pass. See [Setting up a brand-new remote](#setting-up-a-brand-new-remote).
+Writes the firmware, partition table and a complete SD card in one pass, to a
+blank board or one that is already in use. See
+[Setting up a brand-new remote](#setting-up-a-brand-new-remote).
 
 ### Set Up a New Dock
 The same for a dock: flashes an ESP32-C3 and prepares it for pairing. Choose a
@@ -134,11 +135,12 @@ Every firmware version comes as two files:
 | File | Use it for | Your settings |
 |---|---|---|
 | Plain `.bin` | Updating a remote that already works, with *Recovery → Update Firmware* or WebConfig | **Kept** |
-| Name ends in `factory.bin` | *Setup New Remote*: a blank or unrecoverable board | **Erased** |
+| Name ends in `factory.bin` | *Setup New Remote*: any board, blank or not | **Kept**, unless you tick *Clear settings* |
 
 The plain file holds only the application. The factory file also has the
-bootloader and partition table a blank board needs, and is written from the very
-start of flash, straight through everything you have saved.
+bootloader and partition table a blank board needs. Studio leaves out the area
+with your settings when it writes it. Other flashing tools write the whole file
+and erase them.
 
 ---
 
@@ -152,10 +154,19 @@ an SD card formatted as FAT32 with Master Boot Record.
 2. In *Setup New Remote*, choose the USB port and press **Detect**. There is no
    button to hold down; if Studio cannot find the board, tap Reset once and try
    again.
-3. Choose the firmware and WebConfig files, then press **Install**. Studio
-   writes the firmware, waits for the remote to restart, and puts the folders,
-   WebConfig, icons and themes on the card.
-4. When it restarts, join it to your Wi-Fi and switch to
+3. Choose the firmware and WebConfig files.
+4. **Clear settings** appears once a firmware is chosen. It is off, which keeps
+   Wi-Fi networks, Bluetooth pairings, Home Assistant, MQTT and Homebridge
+   logins, and display options. Tick it to erase them, both in the remote and in
+   the copy it has on the SD card. Devices, activities and backups are kept
+   either way.
+
+   Backups on the card contain your Wi-Fi password and logins, and so may the
+   previous configuration, `/config/runtime.previous.json`. Before giving a
+   remote away, format the card as well.
+5. Press **Install**. Studio writes the firmware, waits for the remote to
+   restart, and puts the folders, WebConfig, icons and themes on the card.
+6. When it restarts, join it to your Wi-Fi and switch to
    [WebConfig](../webconfig/README.md) for everyday changes.
 
 If only the SD card part fails, fix the card and finish with
@@ -165,10 +176,13 @@ If only the SD card part fails, fix the card and finish with
 
 After Detect, **Install Sensor Test** installs a hardware self-test instead. It
 checks every display bus pin, the SD card and the microphone, and prints a
-pass/fail report to the USB serial monitor. It leaves the contents of the SD card
-alone. Studio asks for its file, which is not included: build it from
-[`src/sensor-test/`](../sensor-test/) and choose `firmware.factory.bin`.
-Afterwards, press **Install** to put OpenRemote on.
+pass/fail report to the USB serial monitor. The SD card and the remote's saved
+settings are kept. Studio asks for its file, which is not included: build it from
+[`src/sensor-test/`](../sensor-test/) and choose the file whose name ends in
+`factory.bin`.
+
+Afterwards, choose the OpenRemote firmware and WebConfig and press **Install**.
+With *Clear settings* off, everything is as it was before.
 
 ---
 

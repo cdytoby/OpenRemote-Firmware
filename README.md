@@ -299,6 +299,7 @@ infrared database. **WebConfig** does everything else, wirelessly. The
 | Remote firmware — ESP32-S3 | 6.12 | [`src/remote/`](src/remote/) |
 | WebConfig | 3.50 | [`src/webconfig/`](src/webconfig/) |
 | OpenRemote Studio | 2.88 | [`src/studio/`](src/studio/) |
+| Sensor Test — ESP32-S3 | 2.11 | [`src/sensor-test/`](src/sensor-test/) |
 
     src/remote/       ESP32-S3 remote firmware (PlatformIO)
     src/sensor-test/  hardware self-test firmware that Studio installs
@@ -311,9 +312,10 @@ infrared database. **WebConfig** does everything else, wirelessly. The
 
 Each component's folder holds its own build script and instructions.
 
-The firmware builds with [PlatformIO](https://platformio.org/):
-
-    cd src/remote && pio run -t upload
+The remote firmware and the sensor test need
+[PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/) and
+[Git](https://git-scm.com/downloads). See [BUILDING.md](src/remote/BUILDING.md)
+and the [sensor test's README](src/sensor-test/README.md).
 
 The remote talks to the dock in an ESP-NOW wire format that the upstream dock
 firmware must match exactly. `static_assert` pins the size of the structs; do

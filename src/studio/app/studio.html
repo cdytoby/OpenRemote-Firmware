@@ -135,7 +135,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
 .setupStepAlt button{font-size:12px}
 .setupChoices{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:2px 0 5px 41px}
 .setupChoices[hidden]{display:none}.setupChoice{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;border:1px solid var(--line2);border-radius:10px;padding:10px;background:rgba(255,255,255,.025)}
-.setupSensorChoice{grid-column:1/-1}
+.setupSensorChoice{grid-column:1/-1}.setupChoice[hidden]{display:none}label.setupChoice{cursor:pointer}.setupChoice input{width:auto;margin:0 4px}
 .setupChoice button{white-space:nowrap}.setupChoice span{min-width:0;color:var(--muted);font-size:12px;line-height:1.3;overflow-wrap:anywhere}.setupChoice strong{display:block;color:#dce7f5;margin-bottom:2px}
 .setupProgress{margin-top:14px}.setupProgress .progress{height:12px;margin-top:8px}
 .setupStatus{font-size:13px;color:#dce7f5;line-height:1.4;min-height:19px}.setupStatus.err{color:#ffb4ad}.setupStatus.ok{color:#b9f7c8}
@@ -301,7 +301,8 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <div id="setupChoices" class="setupChoices" hidden>
                 <div class="setupChoice"><button class="secondary setupAction" onclick="chooseSetupFirmware()">Choose Firmware</button><span id="setupFirmwareChoice"></span></div>
                 <div class="setupChoice"><button class="secondary setupAction" onclick="chooseSetupWebConfig()">Choose WebConfig</button><span id="setupWebConfigChoice"></span></div>
-                <div class="setupChoice setupSensorChoice"><button id="setupSensorInstall" class="secondary setupAction" onclick="flashSensorTest()" disabled>Install Sensor Test…</button><span>Choose a Sensor Test .bin and install that instead, to check the hardware. You can install OpenRemote afterwards.</span></div>
+                <label class="setupChoice setupSensorChoice" id="setupClearChoice" hidden><input type="checkbox" id="setupClearSettings" class="setupAction" onchange="renderSetupSelection()"><span><strong>Clear settings</strong>Erases all settings, in the remote and on its SD card: Wi-Fi networks, Bluetooth pairings, Home Assistant, MQTT and Homebridge logins, and display options. Leave it off to keep them. Devices, activities and backups are kept either way.</span></label>
+                <div class="setupChoice setupSensorChoice"><button id="setupSensorInstall" class="secondary setupAction" onclick="flashSensorTest()" disabled>Install Sensor Test…</button><span>Choose a Sensor Test .bin and install that instead, to check the hardware. The SD card and saved settings are kept. To return to OpenRemote, install it below with Clear settings off.</span></div>
               </div>
               <div class="setupStep locked" id="setupStep2"><span class="stepNumber">2</span><div><b>Install OpenRemote</b><small id="setupFirmwareText">Installs the firmware, waits for the remote to restart, then prepares the SD card inside it.</small></div><button id="setupInstall" class="primary setupAction" style="padding:12px 16px" onclick="installEverything()" disabled>Install</button></div>
             </div>
@@ -466,6 +467,7 @@ renderRecent();
 
 let setupBusy=false,setupSelection={boardDetected:false,detectedPort:'',firmwareInstalled:false,firmware:null,webConfig:null};
 function setupPortValue(){return(document.getElementById('setupPort')?.value||'').trim()}
+function setupClearSettings(){return !!document.getElementById('setupClearSettings')?.checked}
 function setSetupMessage(message,type=''){ setViewMessage('setup',message,type); }
 function setSetupBusy(busy){
   setupBusy=busy;
@@ -484,6 +486,7 @@ function renderSetupSelection(){
   let readyToInstall=boardReady&&firmware&&web&&setupPortValue();
   let firmwareChoice=document.getElementById('setupFirmwareChoice');
   if(firmwareChoice)firmwareChoice.innerHTML=firmware?`<strong>Firmware ${esc(firmware.version)}</strong>${esc(firmware.name)}${firmware.bundled?' · included':''}`:'No firmware selected - choose the complete image, its name ends in factory.bin';
+  let clearChoice=document.getElementById('setupClearChoice');if(clearChoice)clearChoice.hidden=!firmware;
   let webChoice=document.getElementById('setupWebConfigChoice');
   if(webChoice)webChoice.innerHTML=web?`<strong>WebConfig ${esc(web.version)}</strong>${esc(web.name)}${web.bundled?' · included':''}`:'No WebConfig selected';
   let install=document.getElementById('setupInstall');if(install)install.disabled=setupBusy||!readyToInstall;
@@ -504,7 +507,7 @@ function renderSetupSelection(){
     if(!setupPortValue())blockers.push('select the USB port');
     firmwareText.textContent=blockers.length
       ? 'Waiting on: '+blockers.join(', ')+'.'
-      : `Installs firmware ${firmware.version}, waits for the remote to restart, then prepares its SD card with WebConfig ${web.version}, Default icons and themes.`;
+      : `Installs firmware ${firmware.version}, ${setupClearSettings()?'erases the saved settings':'keeps the saved settings'}, waits for the remote to restart, then prepares its SD card with WebConfig ${web.version}, Default icons and themes.`;
   }
   let webText=document.getElementById('setupWebConfigText');
   let step2=document.getElementById('setupStep2');
@@ -670,7 +673,8 @@ async function installEverything(){
   if(!port){setSetupMessage('Plug in the remote and choose its USB serial port.','err');return;}
   let fw=setupSelection.firmware?.version||'selected';
   let wc=setupSelection.webConfig?.version||'selected';
-  if(!confirm(`Install OpenRemote ${fw} and prepare the SD card?\n\nThis replaces the ESP32-S3 internal flash, then creates any missing folders on the card and installs WebConfig ${wc}, Default icons and themes. Existing devices, activities and backups are left alone.\n\nLeave the SD card in the remote and close Arduino Serial Monitor.`))return;
+  let clearSettings=setupClearSettings();
+  if(!confirm(`Install OpenRemote ${fw} and prepare the SD card?\n\n${clearSettings?'ALL SETTINGS WILL BE ERASED, in the remote and on its SD card: Wi-Fi, Bluetooth pairings, logins and display options.':'All settings are kept.'}\n\nThis replaces the firmware, then creates any missing folders on the card and installs WebConfig ${wc}, Default icons and themes. Existing devices, activities and backups are left alone.\n\nLeave the SD card in the remote and close Arduino Serial Monitor.`))return;
   /* Clear anything left over from a previous failure so a retry always
      starts clean - a stuck busy flag or stale progress used to make Install
      look dead until Studio was restarted. */
@@ -679,7 +683,7 @@ async function installEverything(){
   try{ setSetupBusy(true); }catch(e){ setupBusy=true; }
   setSetupMessage('Installing firmware…');
   try{
-    let data=await setupPost('/setup/install-all',{port});
+    let data=await setupPost('/setup/install-all',{port,clearSettings});
     if(data.error){setupBusy=false;try{setSetupBusy(false);}catch(e){}
       setSetupMessage(data.error,'err');alert('Install could not start\n\n'+data.error+'\n\nPress Install again to retry.');}
   }catch(error){setupBusy=false;try{setSetupBusy(false);}catch(e){}
@@ -704,7 +708,7 @@ async function flashSensorTest(){
     if(data.error||data.cancelled){setSetupMessage(data.error||'Sensor Test selection cancelled.',data.error?'err':'');setSetupBusy(false);return;}
   }catch(error){setSetupMessage(error.message,'err');setSetupBusy(false);return;}
   setSetupBusy(false);setSetupMessage(setupSelection.sensorTest.name+' selected.');
-  if(!confirm('Install '+setupSelection.sensorTest.name+' on this ESP32-S3? This temporarily replaces OpenRemote in internal flash. Your SD card is not changed.'))return;
+  if(!confirm('Install '+setupSelection.sensorTest.name+' on this ESP32-S3? This temporarily replaces OpenRemote in internal flash. Your SD card and saved settings are not changed. To return to OpenRemote, install it here with Clear settings off.'))return;
   setSetupBusy(true);setSetupMessage('Starting Sensor Test installation…');
   try{
     let data=await setupPost('/setup/flash-sensor',{port});
