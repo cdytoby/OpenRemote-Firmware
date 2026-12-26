@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Build the LCD-ready OpenRemote default theme collection."""
+"""Build the default themes that Studio puts on the remote's SD card.
+
+Needs Pillow. Writes a preview, the RGB565 file the remote displays, and
+themes.json to app/factory/sd_template/themes/Default. The photographs three of
+the themes are made from are the *_source.png files beside this script.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +15,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 
-ROOT = Path(__file__).resolve().parents[1] / "themes" / "Default"
+SOURCES = Path(__file__).resolve().parent
+ROOT = SOURCES.parent / "app" / "factory" / "sd_template" / "themes" / "Default"
 WIDTH = 240
 HEIGHT = 320
 RGB565_REVISION = 3
@@ -163,7 +169,7 @@ def gradient_theme(theme: dict) -> Image.Image:
 
 
 def image_theme(theme: dict) -> Image.Image:
-    source_path = ROOT / f"{theme['id']}_source.png"
+    source_path = SOURCES / f"{theme['id']}_source.png"
     source = Image.open(source_path).convert("RGB")
     source = source.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
     source = ImageEnhance.Contrast(source).enhance(1.06)
@@ -237,8 +243,6 @@ def build() -> None:
         preview_path = ROOT / f"{theme['id']}.png"
         runtime_path = ROOT / f"{theme['id']}.rgb565"
         image.save(preview_path, optimize=True)
-        if theme["mode"] == "gradient":
-            image.save(ROOT / f"{theme['id']}_source.png", optimize=True)
         rgb565_dither(image, runtime_path)
         record = dict(theme)
         record.update(
@@ -255,7 +259,7 @@ def build() -> None:
         )
         manifest.append(record)
 
-    (ROOT / "themes.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (ROOT / "themes.json").write_text(json.dumps(manifest, indent=2) + "\n", newline="\n")
 
 
 if __name__ == "__main__":

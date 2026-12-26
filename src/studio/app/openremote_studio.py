@@ -210,6 +210,14 @@ def require_setup_files(include_webconfig=False):
         raise RuntimeError("Choose the OpenRemote WebConfig .html file first.")
     return SETUP_SELECTION
 
+def selected_webconfig():
+    if not SETUP_SELECTION.get("webConfig"):
+        raise RuntimeError("Choose the OpenRemote WebConfig .html file first.")
+    info=inspect_webconfig_file(SETUP_SELECTION["webConfig"]["path"])
+    if info["sha256"]!=SETUP_SELECTION["webConfig"].get("sha256"):
+        raise RuntimeError("The selected WebConfig changed after it was chosen. Choose it again.")
+    return info
+
 def setup_info():
     return {"ok":True,**factory_manifest(),"selection":SETUP_SELECTION}
 
@@ -2184,10 +2192,8 @@ def install_firmware_and_sd(port,clear_settings):
 def prepare_remote_sd(port,recovery=False):
     """Prepares the SD card inside the remote over USB.
 
-    recovery=True is the Recovery tab's path: it needs no firmware or
-    WebConfig selection at all, because the remote is already flashed and the
-    user is there precisely because setup could not be completed normally. It
-    falls back to the WebConfig bundled with Studio.
+    recovery=True is the Recovery tab's path: it needs a WebConfig but no
+    firmware, because the remote is already flashed.
 
     Firmware .bin files are never copied to the card - the remote runs from
     internal flash, and a spare copy on the card only wasted minutes of a
@@ -2199,25 +2205,16 @@ def prepare_remote_sd(port,recovery=False):
     try:
         firmware=None; webconfig=None
         files=[]
-        if recovery:
-            bundled=FACTORY_SD_TEMPLATE/"www"/"index.html"
-            if SETUP_SELECTION.get("webConfig"):
-                webconfig=inspect_webconfig_file(SETUP_SELECTION["webConfig"]["path"])
-                files.append(("/www/index.html",Path(webconfig["path"]).read_bytes()))
-            elif bundled.is_file():
-                files.append(("/www/index.html",bundled.read_bytes()))
-        else:
+        if not recovery:
             require_setup_files(include_webconfig=True)
             firmware=inspect_firmware_file(SETUP_SELECTION["firmware"]["path"])
             if firmware["sha256"]!=SETUP_SELECTION["firmware"].get("sha256"):
                 raise RuntimeError("The selected firmware changed after it was chosen. Choose it again.")
-            webconfig=inspect_webconfig_file(SETUP_SELECTION["webConfig"]["path"])
-            if webconfig["sha256"]!=SETUP_SELECTION["webConfig"].get("sha256"):
-                raise RuntimeError("The selected WebConfig changed after it was chosen. Choose it again.")
-            files.append(("/www/index.html",Path(webconfig["path"]).read_bytes()))
+        webconfig=selected_webconfig()
+        files.append(("/www/index.html",Path(webconfig["path"]).read_bytes()))
         version_payload=json.dumps({
             "firmwareVersion":(firmware or {}).get("version","unknown"),
-            "webConfigVersion":(webconfig or {}).get("version","bundled"),
+            "webConfigVersion":webconfig["version"],
             "preparedBy":"OpenRemote Studio "+APP_VERSION
         },indent=2).encode("utf-8")+b"\n"
         files.append(("/config/version.json",version_payload))
@@ -2305,7 +2302,7 @@ def prepare_remote_sd(port,recovery=False):
             completed+=len(payload)
             factory_log("Installed "+remote_path+" ("+str(len(payload))+" bytes)")
         message=("SD card ready"+
-                 (" with WebConfig "+webconfig["version"] if webconfig else " using the bundled WebConfig")+
+                 " with WebConfig "+webconfig["version"]+
                  (" (%d file(s) already present were skipped)."%skipped if skipped else "."))
         FACTORY_STATE.update({"running":False,"done":True,"progress":100,
                               "status":message,"error":"","filesInstalled":len(files),
@@ -2578,11 +2575,11 @@ class Handler(BaseHTTPRequestHandler):
             if not port:
                 self.send_data(json.dumps({"ok":False,"error":"Choose the remote's USB serial port first."}),"application/json",400); return
             recovery=bool(request.get("recovery"))
-            if not recovery:
-                try:
-                    require_setup_files(include_webconfig=True)
-                except Exception as e:
-                    self.send_data(json.dumps({"ok":False,"error":str(e)}),"application/json",400); return
+            try:
+                if recovery: selected_webconfig()
+                else: require_setup_files(include_webconfig=True)
+            except Exception as e:
+                self.send_data(json.dumps({"ok":False,"error":str(e)}),"application/json",400); return
             reset_factory_state("remote-sd","Preparing the SD card inside the remote...",
                                 "recovery" if recovery else "setup")
             start_factory_job(prepare_remote_sd,(port,recovery))

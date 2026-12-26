@@ -193,7 +193,7 @@ These work over USB, with the SD card left in the remote:
 - **Update Firmware** — installs a plain `.bin` and keeps every setting: saved
   Wi-Fi, Bluetooth pairings, devices, activities and display options.
 - **Install WebConfig** — restores the browser configurator to the SD card.
-- **Prepare SD Card** — rebuilds the folder structure a remote expects. Your own
+- **Prepare SD Card** — asks for a WebConfig `.html`, installs it, and rebuilds the folder structure a remote expects. Your own
   files are left alone.
 - **Load Backup** and **Load .IR File** — restore a saved configuration.
 - **Restore Factory Settings** — start over.
@@ -207,6 +207,7 @@ Studio is one Python program, the same on Windows and Linux:
     app/openremote_studio.py     the application
     app/studio.html              its interface
     app/factory/                 flash settings, and what it puts on a new SD card
+    themes/                      makes the default themes in app/factory
     version.txt                  the version
     requirements.txt             the libraries it uses
     requirements-build.txt       those, and what packaging needs

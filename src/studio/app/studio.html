@@ -353,7 +353,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <div class="setupStep"><span class="stepNumber">1</span><div><b>Update Firmware</b><small>Installs a firmware <b>.bin</b> over USB and <b>keeps every setting</b> - saved Wi-Fi, Bluetooth pairings, devices, activities and display options all survive. Use this when WebConfig cannot be reached to do it wirelessly. This is not Set Up a New Remote: that writes a blank board from scratch and erases the lot.</small></div><button id="recoveryFirmwareBtn" class="primary setupAction" style="padding:12px 16px" onclick="document.getElementById('recoveryFirmwareFile').click()">Choose Firmware</button></div>
               <input type="file" id="recoveryFirmwareFile" accept=".bin" hidden onchange="flashFirmwareOverUsb(this)">
               <div class="setupStep"><span class="stepNumber">2</span><div><b>Install WebConfig</b><small>Writes a WebConfig .html to the SD card as <b>www/index.html</b>. Use this when a WebConfig installed incompletely - the remote's own web page cannot replace itself once it is broken.</small></div><button id="webConfigUsbBtn" class="primary setupAction" style="padding:12px 16px" onclick="document.getElementById('webConfigUsbFile').click()">Choose WebConfig</button></div>
-              <div class="setupStep"><span class="stepNumber">3</span><div><b>Prepare SD Card</b><small>Creates any missing folders and installs WebConfig, Default icons and Default themes onto the card inside the remote. Existing files are skipped and your data is left alone. Choose a firmware and WebConfig on Remote Config first. Useful if setup step 3 could not finish - for example the card had to be reformatted to FAT32 on a computer.</small></div><button id="recoveryPrepareSd" class="primary setupAction" style="padding:12px 16px" onclick="prepareRemoteSdCard(recoveryPortValue(),true)">Prepare over USB</button></div>
+              <div class="setupStep"><span class="stepNumber">3</span><div><b>Prepare SD Card</b><small>Creates any missing folders and installs WebConfig, Default icons and Default themes onto the card inside the remote. Asks for the WebConfig .html file. Existing files are skipped and your data is left alone. Useful if setup step 3 could not finish - for example the card had to be reformatted to FAT32 on a computer.</small></div><button id="recoveryPrepareSd" class="primary setupAction" style="padding:12px 16px" onclick="prepareRemoteSdCard(recoveryPortValue(),true)">Prepare over USB</button></div>
               <div class="setupStep"><span class="stepNumber">4</span><div><b>Load Backup</b><small>Copies an OpenRemote backup to <b>/backups</b> on the card and applies it straight away, while the remote shows its progress on screen. Full backups replace the configuration; single-category exports (devices, learned, activities, macros, icons, themes) and WebConfig's per-device learned <b>.ir</b> exports merge into it, leaving everything else alone. Anything unrecognised is rejected before sending.</small></div><button id="recoveryLoadBackupBtn" class="secondary setupAction" onclick="document.getElementById('recoveryBackupFile').click()">Choose Backup</button></div>
               <input type="file" id="recoveryBackupFile" accept=".json,.ir,application/json" hidden onchange="loadBackupOverUsb(this)">
               <div class="setupStep"><span class="stepNumber">5</span><div><b>Load .IR File</b><small>Copies a Flipper-format <b>.ir</b> signals file straight into <b>/devices</b>, where the remote picks it up as a device. You are warned before overwriting a file of the same name. A WebConfig-exported learned device is OpenRemote JSON rather than a Flipper file, so it is sent to <b>/backups</b> and applied instead - either slot accepts either kind.</small></div><button id="recoveryLoadIrBtn" class="secondary setupAction" onclick="document.getElementById('recoveryIrFile').click()">Choose .IR File</button></div>
@@ -1071,7 +1071,17 @@ async function prepareRemoteSdCard(port,fromRecovery){
   var view=fromRecovery?'recovery':'setup';
   var say=function(m,t){setViewMessage(view,m,t);};
   if(!port){say("Choose the remote's USB serial port first.",'err');if(fromRecovery)alert("Choose the remote's USB serial port first.");return;}
-  if(!confirm('Prepare the SD card inside the remote?\n\nStudio creates any missing folders and installs WebConfig, Default icons and Default themes. Files already present are skipped, and your devices, activities and backups are left alone.\n\nClose Arduino Serial Monitor first.'))return;
+  /* Studio carries no WebConfig of its own, so ask for one unless setup
+     already did. */
+  if(!setupSelection.webConfig){
+    say('Choose the WebConfig .html file to install…');
+    try{
+      let data=await setupPost('/setup/choose-webconfig');
+      if(data.selection)setupSelection=data.selection;
+      if(data.error||data.cancelled){say(data.error||'WebConfig selection cancelled.',data.error?'err':'');return;}
+    }catch(error){say(error.message,'err');return;}
+  }
+  if(!confirm('Prepare the SD card inside the remote?\n\nStudio creates any missing folders and installs WebConfig '+setupSelection.webConfig.version+', Default icons and Default themes. Files already present are skipped, and your devices, activities and backups are left alone.\n\nClose Arduino Serial Monitor first.'))return;
   setupBusy=false; setupSummaryShown=false;
   try{ setSetupBusy(true); }catch(e){ setupBusy=true; }
   renderJobProgress(view,{progress:0,status:'Starting…',log:[]});
@@ -1080,8 +1090,7 @@ async function prepareRemoteSdCard(port,fromRecovery){
     let data=await setupPost('/setup/prepare-remote-sd',{port,recovery:!!fromRecovery});
     if(data.error){
       say(data.error,'err');setSetupBusy(false);
-      alert('Prepare SD Card could not start\n\n'+data.error+
-        '\n\nChoose a firmware .bin and a WebConfig .html on the Remote Config tab first - they tell Studio what to install.');
+      alert('Prepare SD Card could not start\n\n'+data.error);
     }
   }catch(error){
     say(error.message,'err');setSetupBusy(false);

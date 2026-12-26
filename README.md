@@ -305,7 +305,6 @@ infrared database. **WebConfig** does everything else, wirelessly. The
     src/sensor-test/  hardware self-test firmware that Studio installs
     src/webconfig/    single-file HTML configurator
     src/studio/       desktop app (Windows, Linux)
-    src/sd-card/      template of the remote's SD card
     docs/             pictures and notes
     tools/            scripts that publish all components together
     releases/         finished builds, one folder per version (not in git)
