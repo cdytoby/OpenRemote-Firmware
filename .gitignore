@@ -21,6 +21,9 @@ managed_components/
 /releases/
 *.bin
 
+# Personal script that builds everything for a GitHub release.
+/src/release-windows.ps1
+
 # Python virtual environments and bytecode.
 .venv/
 venv/

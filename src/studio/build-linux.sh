@@ -5,7 +5,8 @@
 #
 # Creates the virtual environment .venv if needed, installs the libraries from
 # requirements-build.txt into it, and runs PyInstaller. README.md lists the
-# system packages this needs.
+# system packages this needs. In WSL, the environment is in ~/.cache instead, so
+# that Windows can use the same checkout.
 #
 # Results go to releases/studio/<version>/ at the top of the repository:
 #
@@ -19,6 +20,7 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 venv="$here/.venv"
+if grep -qi microsoft /proc/version; then venv="${XDG_CACHE_HOME:-$HOME/.cache}/openremote-studio-build/venv"; fi
 
 version=$(tr -d '[:space:]' < "$here/version.txt")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "src/studio/version.txt must hold a version such as 3.0.0, not '$version'" >&2; exit 1; }
@@ -27,7 +29,7 @@ if [ -d "$venv/Scripts" ]; then
     echo "src/studio/.venv was made by Windows. Delete it, or build from a separate clone." >&2; exit 1
 fi
 if [ ! -x "$venv/bin/pip" ]; then
-    echo "Creating the virtual environment .venv"
+    echo "Creating the virtual environment $venv"
     python3 -m venv "$venv" || { echo "Creating it failed. See README.md for the packages to install." >&2; exit 1; }
 fi
 "$venv/bin/python" -m pip install --quiet --disable-pip-version-check -r "$here/requirements-build.txt"

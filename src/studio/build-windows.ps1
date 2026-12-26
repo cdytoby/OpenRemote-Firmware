@@ -49,11 +49,12 @@ try {
     & $python -m PyInstaller --noconfirm --log-level ERROR --distpath "$temp\dist" --workpath "$temp\work" (Join-Path $PSScriptRoot 'studio.spec')
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
 
-    # Replace the previous package only once the new one is complete.
-    if (Test-Path -LiteralPath $package) { Remove-Item -LiteralPath $package -Recurse -Force }
+    # Replace the previous package only once the new one is complete. The folder is
+    # emptied, not deleted: Windows refuses that while a program has it open.
+    New-Item -ItemType Directory -Force -Path $package | Out-Null
+    Get-ChildItem -LiteralPath $package -Force | Remove-Item -Recurse -Force
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-    New-Item -ItemType Directory -Force -Path $release | Out-Null
-    Copy-Item -LiteralPath "$temp\dist\OpenRemote Studio" -Destination $package -Recurse
+    Get-ChildItem -LiteralPath "$temp\dist\OpenRemote Studio" -Force | Copy-Item -Destination $package -Recurse
 }
 finally {
     if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }

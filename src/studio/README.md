@@ -206,9 +206,10 @@ run the script again.
 **Windows.** If it refuses to run scripts, use
 `powershell -ExecutionPolicy Bypass -File .\src\studio\build-windows.ps1`.
 
-**Linux.** The package has to be built on Linux. WSL works too, but in a clone of
-its own, because Windows and Linux cannot share one `.venv`. Debian and Ubuntu
-also need these packages (`libpython3.13` is for Python 3.13; match your
+**Linux.** The package has to be built on Linux. WSL works too, also from the
+checkout Windows uses: there, the virtual environment is in
+`~/.cache/openremote-studio-build` instead. Debian and Ubuntu also need these
+packages (`libpython3.13` is for Python 3.13; match your
 version):
 
 ```bash

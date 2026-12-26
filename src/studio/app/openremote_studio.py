@@ -2840,6 +2840,9 @@ def prepare_console():
 def main():
     global APP_SERVER
     print("OpenRemote Studio "+APP_VERSION,flush=True)
+    # The browser starts in the folder Studio is in. On Windows, Studio's own
+    # folder could then not be deleted or replaced until the browser is closed.
+    os.chdir(Path.home())
     if not acquire_instance_lock():
         # Another instance already owns the server - open a tab onto it
         # rather than starting a second server. Closing that tab does
