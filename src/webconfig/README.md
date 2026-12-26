@@ -29,7 +29,8 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
   buttons to one device
 
 Updating the firmware and *Format SD Card* were removed; both are now in
-[Studio](../studio/README.md#recovery).
+[Studio](../studio/README.md#how-to-use).
+Everything about the dock was removed too.
 
 **All features**
 
@@ -38,7 +39,8 @@ Updating the firmware and *Format SD Card* were removed; both are now in
 - Devices: learn commands from an existing remote, or find them in the infrared
   database and test them first
 - Home Assistant, MQTT and Homebridge
-- Own icons, themes and widgets
+- Own icons, themes and widgets. The Media widget
+  [does not work at the moment](../remote/README.md#media-widget)
 - Export and import of single devices
 - Backup and restore of everything, settings included. A backup contains your Wi-Fi
   passwords and logins in readable form, so keep it private. Use remote firmware 7.1.0

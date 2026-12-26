@@ -15,10 +15,9 @@ It runs on OpenRemote Rev 6, and should run on OMOTE Rev 5 without voice search.
 1. Download `OpenRemote_<version>.bin` from the [releases page](../../../../releases).
 2. Connect the remote to your computer over USB and start
    [Studio](../studio/README.md).
-3. Install the file:
-   - **New remote:** *Setup New Remote*. It also asks for the WebConfig file and
-     prepares the SD card.
-   - **Update:** *Recovery → Update Firmware*. All settings are kept.
+3. Install the file with *Setup New Remote*, both on a new remote and to update one. It also
+   asks for the WebConfig file and prepares the SD card. Settings already on the card are
+   kept.
 
 If the remote runs the original project's firmware, do not install this file over
 Wi-Fi with the original WebConfig. It would be written to the wrong place.
@@ -31,7 +30,7 @@ start without a card.
 
 | File | Holds |
 |---|---|
-| `settings.json` | Display, clock, sleep, buttons, paired docks and all other settings |
+| `settings.json` | Display, clock, sleep, buttons and all other settings |
 | `credentials.json` | Wi-Fi networks and the Homebridge, MQTT and Home Assistant logins |
 | `bluetooth.json` | Bluetooth pairings, per remote: they only work with the remote that made them |
 | `runtime.json` | Not settings: devices, activities, macros and pages |
@@ -65,7 +64,8 @@ before deep sleep, and reads that copy only when its flash has been erased.
 **Screen**
 
 - Swipeable pages, designed in WebConfig, with your own icons and themes
-- Widgets for time, weather, battery, power use and media
+- Widgets for time, weather, battery and power use; [Media](#media-widget) does not work
+  at the moment
 - Brightness panel: tap the status bar on any page
 - Settings for Adafruit and BuyDisplay screens
 
@@ -85,6 +85,13 @@ before deep sleep, and reads that copy only when its flash has been erased.
 | Red + Blue for 7 seconds | Resets the display settings and restarts, without asking. For a screen you cannot read; nothing else is changed |
 
 Both also send the buttons' normal commands.
+
+### Media widget
+
+The Media widget always shows *Nothing playing*. Only the dock could tell the remote what is
+playing, and support for the dock was removed. Controlling a Chromecast over Bluetooth still
+works. Making the widget work with Chromecast directly is on the
+[to-do list](../../docs/TODO.md#make-the-media-widget-work-with-chromecast).
 
 ## Integrations
 

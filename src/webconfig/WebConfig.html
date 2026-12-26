@@ -304,10 +304,6 @@
 .commandPillDelete{border:0;background:rgba(255,69,58,.22);color:#ff9d95;border-radius:999px;width:15px;height:15px;line-height:1;font-size:11px;font-weight:900;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .commandPillDelete:hover{background:rgba(255,69,58,.6);color:#fff}
 .commandEditHint{width:100%;font-size:11px;color:#ffb454;margin-top:2px}
-/* The picker and its Scan button share a row so the button reads as belonging
-   to the list rather than to the free-text field beneath it. */
-.castPickRow{display:flex;gap:8px;align-items:center}
-.castPickRow select{flex:1 1 auto;min-width:0}
 .addCommandStatus{margin-top:10px;font-size:12px;color:#9fb0c9;min-height:16px}
 .addCommandDialog{max-height:calc(100vh - 40px);overflow:auto;background:#0f151d;border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px;width:min(420px,94vw);box-shadow:0 24px 60px rgba(0,0,0,.5)}
 .statusMetaActions{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -315,15 +311,6 @@
 .versionPill[type="button"]{cursor:pointer;appearance:none;-webkit-appearance:none}
 .versionPill[type="button"]:hover{background:rgba(64,220,140,.23);border-color:rgba(64,220,140,.68)}
 .versionPill[type="button"]:active{transform:translateY(1px)}
-/* A dock sits directly under the remote it belongs to, indented so the
-   grouping reads without needing a heading. Its dot is the whole status:
-   bright green means it answered a ping just now, red means it is paired but
-   did not - the two cases a user actually needs to tell apart. */
-.dockStatusEntry{display:flex;align-items:center;gap:7px;margin-top:7px;padding-left:11px;border-left:2px solid rgba(255,255,255,.09)}
-.dockStatusEntry .statusMetaMain{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dockStatusEntry .versionPill{border-color:rgba(64,220,140,.4);background:rgba(64,220,140,.14);color:#8ce9a8}
-.dockStatusEntry.offline .versionPill{border-color:rgba(255,99,92,.42);background:rgba(255,99,92,.14);color:#ff9d95}
-.dockStatusMac{font-size:10.5px;color:#7c8ba3;padding-left:13px;margin-top:2px;letter-spacing:.2px}
 .deviceActionRow{display:flex;gap:8px;flex-wrap:wrap}
 .deviceSmallBtn{border:1px solid rgba(47,140,255,.32);background:rgba(47,140,255,.12);color:white;border-radius:12px;padding:8px 10px;font-size:12px;font-weight:900;cursor:pointer}
 .deviceSmallBtn:hover{background:rgba(47,140,255,.22)}
@@ -359,20 +346,11 @@
 .tvRemoteDpad{width:38px;height:38px;border-radius:50%;background:#1b2027;border:5px solid #262d36;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
 .tvRemoteRow{display:flex;gap:6px}
 .tvRemoteRow span{width:12px;height:12px;border-radius:50%;background:#242b33;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
-.sourceGarageFob{position:relative;width:56px;height:96px;margin:0 auto;border-radius:16px;background:linear-gradient(165deg,#32393f,#131619 75%);border:1px solid rgba(255,255,255,.14);box-shadow:0 14px 26px rgba(0,0,0,.3);padding:14px 8px 10px;display:flex;flex-direction:column;align-items:center;gap:7px}
-.garageFobAntenna{position:absolute;top:-16px;left:50%;width:2px;height:16px;background:linear-gradient(180deg,rgba(255,214,10,.75),rgba(255,214,10,0));transform:translateX(-50%)}
-.garageFobLed{width:7px;height:7px;border-radius:50%;background:#ffd60a;box-shadow:0 0 8px rgba(255,214,10,.8)}
-.garageFobBtn{width:32px;height:16px;border-radius:8px;background:linear-gradient(180deg,#333b44,#1c2128);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 2px 4px rgba(0,0,0,.3)}
 .irBeam{display:flex;justify-content:center;gap:9px}
 .irBeam span{width:8px;height:8px;border-radius:50%;background:#ff453a;box-shadow:0 0 16px rgba(255,69,58,.78);animation:irPulse 1.2s infinite ease-in-out}
 .irBeam span:nth-child(2){animation-delay:.18s}.irBeam span:nth-child(3){animation-delay:.36s}
 @keyframes irPulse{0%,100%{transform:scale(.7);opacity:.38}50%{transform:scale(1.35);opacity:1}}
-.rfWaves{position:relative;width:46px;height:46px;margin:0 auto}
-.rfWaves span{position:absolute;inset:0;border:2px solid #ffd60a;border-radius:50%;opacity:0;box-shadow:0 0 14px rgba(255,214,10,.6);animation:rfPulse 1.8s infinite ease-out}
-.rfWaves span:nth-child(2){animation-delay:.5s}.rfWaves span:nth-child(3){animation-delay:1s}
-@keyframes rfPulse{0%{transform:scale(.22);opacity:.95}100%{transform:scale(1.7);opacity:0}}
 .learnModal [hidden]{display:none!important}
-#learnModeRow{grid-template-columns:1fr;max-width:460px}
 .learnPrompt{border:1px solid rgba(47,140,255,.24);background:rgba(47,140,255,.10);border-radius:18px;padding:13px;color:#cfe5ff;font-size:13px;line-height:1.35;text-align:center}
 .learnedCodesList{display:grid;gap:10px;margin-top:12px}
 .learnedCodeItem{border:1px solid var(--line2);border-radius:16px;background:rgba(0,0,0,.12);padding:11px;display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -499,8 +477,6 @@
 .canvasItemForm.mode-widget .canvasBoundaryOverride,
 .canvasItemForm.mode-widget #canvasRepeatWrap{display:none!important}
 .canvasWidgetPreview{display:grid;place-items:center;padding:16px;border:1px solid var(--line2);border-radius:18px;background:rgba(0,0,0,.20)}
-/* Says plainly whether a dock is actually paired, because a relay switch
-   with no dock behind it silently changes nothing. */
 /* Show/hide on every password field. Applied by script rather than written
    into each one, so a field added later gets it without being remembered. */
 .pwField{position:relative;display:block}
@@ -509,8 +485,6 @@
 .pwReveal:hover{color:#fff;background:rgba(255,255,255,.08)}
 .pwReveal:disabled{opacity:.35;cursor:default}
 .pwReveal svg{width:19px;height:19px;pointer-events:none}
-.dockRelayNotice{margin-top:10px;border-radius:14px;padding:11px 13px;font-size:12.5px;line-height:1.45;border:1px solid rgba(255,196,60,.30);background:rgba(255,196,60,.10);color:#ffdfa1}
-.dockRelayNotice.ok{border-color:rgba(48,209,88,.28);background:rgba(48,209,88,.10);color:#b7f7c7}
 .mqttCommandList{display:grid;gap:12px;margin-top:14px}
 .mqttCommandRow{border:1px solid var(--line2);border-radius:18px;background:rgba(255,255,255,.035);padding:14px;display:grid;gap:10px;position:relative}
 .mqttCommandRow .mqttRowGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -2198,8 +2172,8 @@
   One rhythm for the whole Settings stack.
 
   It had three. The disclosure cards were on 22px, the factory reset
-  card on 18px, and the update cards (WebConfig/IR Database
-  and Dock) had no top margin at all - so they butted straight against
+  card on 18px, and the update card (WebConfig/IR Database)
+  had no top margin at all - so they butted straight against
   whatever was above them while everything else breathed. Every top-level card
   on this page now uses the same 22px.
 */
@@ -3890,16 +3864,7 @@
 .serviceSettingsStatus{padding:11px 13px;border-radius:12px;background:rgba(255,255,255,.045);color:#a9b9c8;font-size:12px;line-height:1.45}
 .serviceSettingsStatus.ok{color:#b7f7c7;background:rgba(48,209,88,.08)}
 .serviceSettingsStatus.err{color:#ffb4ad;background:rgba(255,69,58,.08)}
-.adbSetupCard{padding:15px;border:1px solid rgba(47,140,255,.24);border-radius:16px;background:rgba(47,140,255,.065);display:grid;gap:12px}
-.adbSetupCard h3{margin:0;font-size:15px}
-.adbSteps{margin:0;padding-left:20px;color:#a9b9c8;font-size:12px;line-height:1.55}
-.adbPairGrid{display:grid;grid-template-columns:1fr;gap:9px}
-.adbPairGrid label{display:grid;gap:7px}
-.adbCodeRow{display:grid;grid-template-columns:minmax(0,150px) auto;gap:9px;align-items:end}
-.adbConnectionStatus{display:flex;align-items:center;gap:8px}
-.adbConnectionDot{width:8px;height:8px;border-radius:50%;background:#ff9d95;box-shadow:0 0 12px rgba(255,99,92,.45);flex:0 0 auto}
-.adbConnectionStatus.connected .adbConnectionDot{background:#40dc8c;box-shadow:0 0 12px rgba(64,220,140,.55)}
-.adbDangerBtn{border-color:rgba(255,69,58,.38)!important;color:#ffaaa4!important;background:rgba(255,69,58,.09)!important}
+.widgetDangerBtn{border-color:rgba(255,69,58,.38)!important;color:#ffaaa4!important;background:rgba(255,69,58,.09)!important}
 .wizardCapabilityList{
   display:flex;
   flex-wrap:wrap;
@@ -3986,9 +3951,8 @@
 }
 .connectionBadge.ir{color:#ffc37d;background:rgba(255,145,51,.11);border:1px solid rgba(255,145,51,.28)}
 /* RF433 gets its own colour rather than sharing the infrared badge. They are
-   different radios leaving different hardware - the dock's CC1101 rather than
-   an IR LED - and one device can carry both, so they have to be told apart at
-   a glance. Red against infrared's orange. */
+   different radios leaving different hardware, and one device can carry both,
+   so they have to be told apart at a glance. Red against infrared's orange. */
 .connectionBadge.rf{color:#ff9d95;background:rgba(255,69,58,.12);border:1px solid rgba(255,69,58,.32)}
 .commandPill.rf{border-color:rgba(255,69,58,.34);background:rgba(255,69,58,.10);color:#ff9d95}
 .commandPill.rf:hover{border-color:rgba(255,69,58,.75);color:#fff;background:rgba(255,69,58,.22)}
@@ -4023,7 +3987,7 @@
   .deviceChoiceGrid{grid-template-columns:1fr}
   .deviceChoiceCard{min-height:98px}
   .wizardFormGrid,.homebridgeFormGrid{grid-template-columns:1fr}
-  .serviceWizardConnectRow,.adbPairGrid,.adbCodeRow{grid-template-columns:1fr}
+  .serviceWizardConnectRow{grid-template-columns:1fr}
   .homebridgeFormGrid label:nth-child(3){grid-column:auto}
   .serviceSettingsDialog{height:100%;max-height:none;border-radius:0}
   .serviceSettingsBody,.serviceSettingsFooter{padding-left:16px;padding-right:16px}
@@ -4265,7 +4229,6 @@
         <div class="batteryMetaBlock">
           <div class="statusMetaActions"><div class="statusMetaRow"><span class="statusDot small"></span><span class="statusMetaMain" id="statusRemoteName">Loading remote...</span></div><button class="versionPill" id="statusFirmwarePill" type="button" title="Flash the remote screen">v--</button></div>
           <div class="statusMetaSub" id="statusIp">--</div>
-          <div id="dockStatusList"></div>
         </div>
         <div class="batteryMetaBlock">
           <div class="statusMetaRow"><span class="statusDot small"></span><span class="statusMetaMain" id="deviceCountStatus">Devices: --</span></div>
@@ -4564,39 +4527,6 @@
       </div>
 
       <details class="card settingsDisclosure">
-        <summary><h2>OpenRemote Dock</h2></summary>
-        <div class="settingsDisclosureBody">
-          <div class="settingRow"><div><div class="settingName">ESP-NOW</div><div class="settingHint">Send commands to a paired blaster dock over ESP-NOW, Espressif's peer-to-peer Wi-Fi protocol</div></div><label class="switch"><input type="checkbox" id="espNowEnabled"><span></span></label></div>
-          <div class="wifiConnectionSummary">
-            <div><div class="settingName" id="espNowSettingsName">0 paired</div><div class="settingHint" id="espNowSettingsHint">Search finds a dock that's currently in pairing mode.</div></div>
-            <button class="smallBtn" id="espNowScanBtn" type="button">Search for devices</button>
-          </div>
-          <div class="wifiSettingsStatus" id="espNowSettingsStatus">Ready</div>
-          <div class="wifiNetworkList" id="espNowDeviceList"></div>
-          <div id="dockRouteControl" hidden>
-            <div class="settingRow"><div><div class="settingName">Transmit IR from</div><div class="settingHint">Choose either emitter, both together, or two clean sequential frames. Sequential can prevent IR interference, but it sends every command twice—do not use it for toggle commands such as Power.</div></div>
-              <select class="textInput" id="dockIrRoute" style="max-width:190px">
-                <option value="0">This remote</option>
-                <option value="1">Remote and dock</option>
-                <option value="2">Dock only</option>
-                <option value="3">Remote then dock (sequential)</option>
-              </select>
-            </div>
-            <div class="settingHint" id="dockRouteOrphanHint" hidden style="margin:-4px 0 10px">
-              This still names a dock, but none is paired. Commands are coming from
-              the remote's own emitter. Set it to <strong>This remote</strong> to make
-              that the saved choice, or pair a dock again.
-            </div>
-          </div>
-          <div id="dockControls" hidden>
-            <div class="settingRow"><div><div class="settingName">Dock RF433</div><div class="settingHint">Let the dock send RF433 commands. No RF hardware is fitted yet, so this has no effect until it is.</div></div><label class="switch"><input type="checkbox" id="dockRfEnabled"><span></span></label></div>
-            <div class="settingRow"><div><div class="settingName">Dock LED on transmit</div><div class="settingHint">Blink the dock's front LED as it transmits. Turning this off silences the LED only - the dock still transmits.</div></div><label class="switch"><input type="checkbox" id="dockLedOnTransmit"><span></span></label></div>
-            <div class="sliderItem settingsGroupSlider"><div class="sliderHead"><span>Dock LED brightness</span><b id="dockLedBrightnessVal">100%</b></div><input class="range" id="dockLedBrightness" type="range" min="5" max="100" value="100"><div class="settingHint">How bright the dock's status LED glows, lit or blinking. Sent to the dock when you sync.</div></div>
-          </div>
-        </div>
-      </details>
-
-      <details class="card settingsDisclosure">
         <summary><h2>Home Assistant</h2></summary>
         <div class="settingsDisclosureBody">
           <p class="settingHint" style="margin:6px 0 16px">OpenRemote reads your entity list straight from Home Assistant, so you tick the lights and switches you want rather than typing anything. Create a <b>long-lived access token</b> from your Home Assistant profile page, at the very bottom.</p>
@@ -4615,12 +4545,6 @@
             <input class="textInput" id="haToken" type="password" autocomplete="off" placeholder="Paste the token from your HA profile page">
             <div class="settingHint" id="haTokenHint">Saved on the remote's SD card in readable form, and part of the backups the remote makes.</div>
           </label>
-
-          <div class="settingRow" style="margin-top:18px">
-            <div><div class="settingName">Send through the dock</div><div class="settingHint" id="haViaDockHint">The dock is mains powered and already on Wi-Fi, so a button acts immediately.</div></div>
-            <label class="switch"><input type="checkbox" id="haViaDock" checked><span></span></label>
-          </div>
-          <div class="dockRelayNotice" id="haDockNotice" hidden></div>
 
           <div class="searchRow" style="margin-top:18px;grid-template-columns:1fr 1fr">
             <button class="smallBtn" id="haSaveBtn" type="button">Save connection</button>
@@ -4647,10 +4571,6 @@
             <input class="textInput" id="homebridgePassword" type="password" autocomplete="current-password" placeholder="Homebridge password">
             <div class="settingHint">Leave this blank to keep an already saved password.</div>
           </label>
-          <div class="settingRow" style="margin-top:18px">
-            <div><div class="settingName">Send through the dock</div><div class="settingHint">The dock is mains powered and already on Wi-Fi, so Homebridge commands act immediately.</div></div>
-            <label class="switch"><input type="checkbox" id="homebridgeViaDock"><span></span></label>
-          </div>
           <div class="searchRow" style="margin-top:18px;grid-template-columns:1fr 1fr">
             <button class="smallBtn" id="homebridgeSaveBtn" type="button">Save connection</button>
             <button class="smallBtn" id="homebridgeTestBtn" type="button">Test connection</button>
@@ -4690,14 +4610,8 @@
           <label style="display:block;margin-top:12px">
             <span class="fieldLabel">Client ID</span>
             <input class="textInput" id="mqttClientId" placeholder="OpenRemote-A1B2C3" autocomplete="off">
-            <div class="settingHint">Leave empty and the remote uses its own MAC address. The dock connects under its own ID, so the two never clash.</div>
+            <div class="settingHint">Leave empty and the remote uses its own MAC address.</div>
           </label>
-
-          <div class="settingRow" style="margin-top:18px">
-            <div><div class="settingName">Publish through the dock</div><div class="settingHint" id="mqttViaDockHint">The dock holds a broker session open, so a button publishes at once and subscribed topics keep updating while the remote sleeps.</div></div>
-            <label class="switch"><input type="checkbox" id="mqttViaDock" checked><span></span></label>
-          </div>
-          <div class="dockRelayNotice" id="mqttDockNotice" hidden></div>
 
           <div class="searchRow" style="margin-top:18px;grid-template-columns:1fr 1fr">
             <button class="smallBtn" id="mqttSaveBtn" type="button">Save broker settings</button>
@@ -4762,22 +4676,6 @@
           <div class="updateProgress" aria-hidden="true"><span class="updateProgressFill" id="irdbUpdateProgress"></span></div>
           <div class="updateProgressText" id="irdbUpdateProgressText">0 KB</div>
           <div class="updateStatus" id="irdbUpdateStatus">Ready</div>
-        </div>
-      </div>
-
-      <div class="card updateCard">
-        <div class="updatePane">
-          <div class="sectionTitle">Dock</div>
-          <h3>Update the dock wirelessly</h3>
-          <p>Select an ESP32-C3 dock <strong>.bin</strong>. It is stored on the SD card, then sent to the paired dock over ESP-NOW. The dock checks the whole image before it installs anything, so a transfer that fails leaves it running the firmware it already had.</p>
-          <input class="updateFile" id="dockUpdateFile" type="file" accept=".bin,application/octet-stream">
-          <div class="updateActions">
-            <button class="updateBtn" id="dockUpdateBtn" type="button">Choose Dock Firmware</button>
-            <button class="updateBtn" id="dockSendBtn" type="button" disabled>Send to Dock</button>
-          </div>
-          <div class="updateProgress" aria-hidden="true"><span class="updateProgressFill" id="dockUpdateProgress"></span></div>
-          <div class="updateProgressText" id="dockUpdateProgressText">0 KB</div>
-          <div class="updateStatus" id="dockUpdateStatus">Ready</div>
         </div>
       </div>
 
@@ -5322,7 +5220,7 @@
                 </button>
                 <button class="deviceChoiceCard" data-device-wizard-choice="learn-ir" type="button">
                   <span class="deviceChoiceIcon">⌁</span>
-                  <span class="deviceChoiceText"><strong>Learn a new device</strong><small>Teach OpenRemote IR or RF433 commands directly from an original remote. RF433 needs the charging dock.</small></span>
+                  <span class="deviceChoiceText"><strong>Learn a new device</strong><small>Teach OpenRemote infrared commands directly from an original remote.</small></span>
                   <span class="deviceChoiceArrow">›</span>
                 </button>
                 <button class="deviceChoiceCard" data-device-wizard-choice="bluetooth" type="button">
@@ -5352,7 +5250,7 @@
                 </button>
                 <button class="deviceChoiceCard" data-device-wizard-choice="import-file" type="button">
                   <span class="deviceChoiceIcon">↥</span>
-                  <span class="deviceChoiceText"><strong>Import a device file</strong><small>An .ir file saved from a device's Backup Device button &mdash; infrared, RF433, Homebridge, MQTT or Bluetooth &mdash; or a Global Caché code export.</small></span>
+                  <span class="deviceChoiceText"><strong>Import a device file</strong><small>An .ir file saved from a device's Backup Device button &mdash; infrared, Homebridge, MQTT or Bluetooth &mdash; or a Global Caché code export.</small></span>
                   <span class="deviceChoiceArrow">›</span>
                 </button>
               </div>
@@ -5487,24 +5385,10 @@
             <div>
               <div class="sectionTitle">Add command</div>
               <h2 id="addCommandTitle">Learn a new button</h2>
-              <p id="addCommandIntro">Point the original remote at OpenRemote's IR receiver and press the button you want to add.</p>
+              <p>Point the original remote at OpenRemote's IR receiver and press the button you want to add.</p>
             </div>
             <button class="cropCloseBtn" id="addCommandCloseBtn" type="button">&times;</button>
           </div>
-          <div class="wizardFormGrid">
-            <label>
-              <span class="fieldLabel">Signal type</span>
-              <select class="textInput" id="addCommandModeSelect">
-                <option value="ir">Infrared (this remote's receiver)</option>
-                <option value="rf">RF433 (via a paired ESP-NOW dock)</option>
-              </select>
-            </label>
-            <label id="addCommandRfDeviceRow" hidden>
-              <span class="fieldLabel">Dock</span>
-              <select class="textInput" id="addCommandRfDeviceSelect"></select>
-            </label>
-          </div>
-          <div class="wizardNotice" id="addCommandRfHint" hidden>RF433 needs at least one paired ESP-NOW dock. Pair one in Settings first.</div>
           <label class="fieldLabel" for="addCommandName">Command name</label>
           <input class="textInput" id="addCommandName" maxlength="40" placeholder="e.g. Subtitle">
           <div class="addCommandStatus" id="addCommandStatus"></div>
@@ -5519,9 +5403,9 @@
         <div class="learnDialog">
           <div class="learnTop">
             <div>
-              <div class="sectionTitle" id="learnSectionTitle">Learn IR</div>
+              <div class="sectionTitle">Learn IR</div>
               <h2>Learn a new device</h2>
-              <p id="learnIntroText">Create a device manually by teaching OpenRemote each button from the original remote.</p>
+              <p>Create a device manually by teaching OpenRemote each button from the original remote.</p>
             </div>
             <button class="cropCloseBtn" id="learnCloseBtn" type="button">×</button>
           </div>
@@ -5530,21 +5414,6 @@
             <div class="learnSetup">
               <label class="fieldLabel" for="learnDeviceName">Device name</label>
               <input class="textInput" id="learnDeviceName" value="Learned Device" maxlength="40">
-
-              <div class="wizardFormGrid" id="learnModeRow">
-                <label>
-                  <span class="fieldLabel">Signal type</span>
-                  <select class="textInput" id="learnModeSelect">
-                    <option value="ir">Infrared (this remote's receiver)</option>
-                    <option value="rf" id="learnModeRfOption">RF433 (via a paired ESP-NOW dock)</option>
-                  </select>
-                </label>
-                <label id="learnRfDeviceRow" hidden>
-                  <span class="fieldLabel">Dock</span>
-                  <select class="textInput" id="learnRfDeviceSelect"></select>
-                </label>
-              </div>
-              <div class="wizardNotice" id="learnRfHint" hidden>RF433 needs at least one paired ESP-NOW device. Pair a dock in Settings first.</div>
 
               <div class="learnButtonCreator">
                 <label class="fieldLabel" for="learnButtonName">Button name</label>
@@ -5564,21 +5433,13 @@
                   </div>
                   <div class="remoteMiniKeys"><span></span><span></span><span></span></div>
                 </div>
-                <div class="irBeam" id="learnIrBeam"><span></span><span></span><span></span></div>
-                <div class="sourceTvRemote" id="learnSourceTv">
+                <div class="irBeam"><span></span><span></span><span></span></div>
+                <div class="sourceTvRemote">
                   <div class="tvRemoteTip"></div>
                   <div class="tvRemotePower"></div>
                   <div class="tvRemoteDpad"></div>
                   <div class="tvRemoteRow"><span></span><span></span><span></span></div>
                   <div class="tvRemoteRow"><span></span><span></span><span></span></div>
-                </div>
-                <div class="rfWaves" id="learnRfWaves" hidden><span></span><span></span><span></span></div>
-                <div class="sourceGarageFob" id="learnSourceGarage" hidden>
-                  <div class="garageFobAntenna"></div>
-                  <div class="garageFobLed"></div>
-                  <div class="garageFobBtn"></div>
-                  <div class="garageFobBtn"></div>
-                  <div class="garageFobBtn"></div>
                 </div>
               </div>
 
@@ -5753,7 +5614,7 @@
           <div>
             <div class="sectionTitle">Widget</div>
             <h2>Battery</h2>
-            <p>The remote's own charge level, drawn large enough to read across a room. Tapping it expands to show the pack voltage, charging state and, when a dock is paired, the dock's link status.</p>
+            <p>The remote's own charge level, drawn large enough to read across a room. Tapping it expands to show the pack voltage and charging state.</p>
             <div class="widgetUsage" id="widgetUsageBattery">Not on any page yet</div>
           </div>
         </summary>
@@ -5855,6 +5716,7 @@
             <div class="sectionTitle">Widget</div>
             <h2>Media</h2>
             <p>What is playing right now &mdash; artwork, title, source and a live progress bar. The widget reads the media device on the page it sits on, so the same widget follows a Chromecast on one page and an Apple TV on another.</p>
+            <p><strong>Always shows &ldquo;Nothing playing&rdquo; for now:</strong> the remote has no way to find out what is playing.</p>
             <div class="widgetUsage" id="widgetUsageMedia">Not on any page yet</div>
           </div>
         </summary>
@@ -5875,47 +5737,17 @@
             <span class="fieldLabel">Device</span>
             <select class="textInput" id="widgetMediaDevice"></select>
           </label>
-          <label>
-            <span class="fieldLabel">Chromecast on the network</span>
-            <div class="castPickRow">
-              <select class="textInput" id="widgetMediaCastPick"><option value="">Scan to choose a Chromecast</option></select>
-              <button class="deviceSmallBtn" id="widgetMediaCastScan" type="button">Scan</button>
-            </div>
-            <input class="textInput" id="widgetMediaCastName" maxlength="30" placeholder="Or type a name">
-            <div class="settingHint" id="widgetMediaCastHint">The dock scans the network and lists what it finds. The name a Chromecast advertises is usually not what the device is called here &mdash; "Chromecast" in OpenRemote might be "Lounge Room TV" on the network. Leave it empty to use the device name instead. Part of the name is enough.</div>
-          </label>
           <div class="settingRow">
             <div><div class="settingName">Expand when playback starts</div><div class="settingHint">The widget opens itself to full screen the first time a new title starts playing. Shrink it once and it stays small until the title changes.</div></div>
             <label class="switch"><input type="checkbox" id="widgetMediaAutoExpand" checked><span></span></label>
           </div>
           <div class="settingRow">
-            <div><div class="settingName">Download artwork</div><div class="settingHint">Poster art is fetched by the dock and cached on the remote's SD card. Turn this off for a larger text-only layout with no artwork placeholder.</div></div>
+            <div><div class="settingName">Download artwork</div><div class="settingHint">Poster art is cached on the remote's SD card. Turn this off for a larger text-only layout with no artwork placeholder.</div></div>
             <label class="switch"><input type="checkbox" id="widgetMediaArtwork" checked><span></span></label>
           </div>
           <div class="settingRow">
             <div><div class="settingName">Clear Cached Artwork</div><div class="settingHint">Deletes downloaded posters from the remote's SD card. Artwork is fetched again the next time each title appears.</div><div class="widgetStatus" id="widgetMediaArtworkCacheStatus"></div></div>
             <button class="deviceSmallBtn" id="widgetMediaClearArtwork" type="button">Clear</button>
-          </div>
-          <div class="adbSetupCard">
-            <div>
-              <div class="sectionTitle">Rich metadata connection</div>
-              <h3>Enable ADB on Google TV / Chromecast</h3>
-            </div>
-            <ol class="adbSteps">
-              <li>On Google TV, open <b>Settings → System → About</b> and press <b>Android TV OS build</b> seven times.</li>
-              <li>Return to <b>Settings → System → Developer options</b>, open <b>Wireless debugging</b>, and turn it on.</li>
-              <li>Select <b>Pair device with pairing code</b>. Keep that screen open.</li>
-              <li>Enter the displayed IP address and pairing port plus the six-digit code below. The dock keeps its approved ADB identity after power loss.</li>
-            </ol>
-            <div class="adbPairGrid">
-              <label><span class="fieldLabel">IP address and pairing port</span><input class="textInput" id="widgetMediaAdbAddress" placeholder="192.168.1.124:43009" autocomplete="off"></label>
-              <div class="adbCodeRow">
-                <label><span class="fieldLabel">Six-digit code</span><input class="textInput" id="widgetMediaAdbCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" autocomplete="one-time-code"></label>
-                <button class="deviceSmallBtn" id="widgetMediaAdbPair" type="button">Pair dock</button>
-              </div>
-            </div>
-            <div class="widgetStatus adbConnectionStatus" id="widgetMediaAdbStatus"><span class="adbConnectionDot" aria-hidden="true"></span><span id="widgetMediaAdbStatusText">Checking ADB connection...</span></div>
-            <button class="deviceSmallBtn adbDangerBtn" id="widgetMediaAdbForget" type="button">Delete saved Chromecast connection</button>
           </div>
         </div>
       </details>
@@ -6221,7 +6053,7 @@
     return {
       weather:{background:"theme",location:"",latitude:null,longitude:null,units:"c",showRange:true,intervalHours:6},
       battery:{background:"theme",showPercent:true,showVoltage:false,warnBelow:20,statistic:"default",percentInIcon:false},
-      media:{background:"theme",source:"auto",deviceId:"",castName:"",viaDock:true,autoExpand:true,artwork:true},
+      media:{background:"theme",source:"auto",deviceId:"",autoExpand:true,artwork:true},
       power:{background:"theme",range:"60m",colours:defaultPowerColours()}
     };
   }
@@ -6322,11 +6154,6 @@
     out.media.background=typeof media.background==="string" && media.background!=="solid" ? media.background : "theme";
     out.media.source=media.source==="device" ? "device" : "auto";
     out.media.deviceId=typeof media.deviceId==="string" ? media.deviceId : "";
-    out.media.castName=typeof media.castName==="string" ? media.castName.slice(0,30) : "";
-    // Rich media always comes through the mains-powered dock. Keep the value
-    // in runtime.json for compatibility with existing firmware, but never
-    // expose or honour a direct-Wi-Fi mode on the battery remote.
-    out.media.viaDock=true;
     out.media.autoExpand=media.autoExpand!==false;
     out.media.artwork=media.artwork!==false;
     return out;
@@ -6912,8 +6739,6 @@
     if(autoExpand) autoExpand.checked=widgetSettings.media.autoExpand;
     var artwork=document.getElementById("widgetMediaArtwork");
     if(artwork) artwork.checked=widgetSettings.media.artwork;
-    var castNameInput=document.getElementById("widgetMediaCastName");
-    if(castNameInput) castNameInput.value=widgetSettings.media.castName || "";
     var mediaBackground=document.getElementById("widgetMediaBackground");
     if(mediaBackground) mediaBackground.value=widgetSettings.media.background;
     renderCustomWidgetLibrary();
@@ -7089,55 +6914,6 @@
     bindSelect("widgetMediaSource",function(v){ widgetSettings.media.source=v==="device" ? "device" : "auto"; });
     bindSelect("widgetMediaBackground",function(v){ widgetSettings.media.background=widgetWallpaperById(v) ? v : "theme"; });
     bindSelect("widgetMediaDevice",function(v){ widgetSettings.media.deviceId=v; });
-    var castName=document.getElementById("widgetMediaCastName");
-    if(castName) castName.addEventListener("input",function(){
-      widgetSettings.media.castName=castName.value.trim().slice(0,30);
-      markSyncChanged();
-    },false);
-    var castPick=document.getElementById("widgetMediaCastPick");
-    if(castPick) castPick.addEventListener("change",function(){
-      if(!castPick.value) return;
-      // The picker fills the text field rather than replacing it: a name that
-      // is not on the air right now - a television that is switched off - must
-      // still be settable, and the field is the thing that is actually saved.
-      widgetSettings.media.castName=castPick.value.slice(0,30);
-      if(castName) castName.value=widgetSettings.media.castName;
-      markSyncChanged();
-    },false);
-    var castScan=document.getElementById("widgetMediaCastScan");
-    if(castScan) castScan.addEventListener("click",function(){
-      var hint=document.getElementById("widgetMediaCastHint");
-      castScan.disabled=true;
-      var previous=castScan.textContent;
-      castScan.textContent="Scanning...";
-      if(hint) hint.textContent="Asking the dock to look for Chromecasts. This takes a few seconds.";
-      remoteFetch("/api/cast/scan",{method:"POST"}).then(function(result){
-        var names=(result && Array.isArray(result.names)) ? result.names : [];
-        if(castPick){
-          castPick.innerHTML="";
-          var first=document.createElement("option");
-          first.value="";
-          first.textContent=names.length ? "Choose a Chromecast" : "None found";
-          castPick.appendChild(first);
-          names.forEach(function(name){
-            var option=document.createElement("option");
-            option.value=name; option.textContent=name;
-            castPick.appendChild(option);
-          });
-          if(widgetSettings.media.castName) castPick.value=widgetSettings.media.castName;
-        }
-        if(hint){
-          hint.textContent=names.length
-            ? "Found "+names.length+" Chromecast"+(names.length===1?"":"s")+". Choose one, or type a name."
-            : "No Chromecasts answered. They must be powered on and on the same network as the dock.";
-        }
-      }).catch(function(error){
-        if(hint) hint.textContent="Could not scan: "+error.message;
-      }).then(function(){
-        castScan.disabled=false;
-        castScan.textContent=previous;
-      });
-    },false);
     bindSwitch("widgetMediaAutoExpand",function(v){ widgetSettings.media.autoExpand=v; });
     bindSwitch("widgetMediaArtwork",function(v){ widgetSettings.media.artwork=v; });
 
@@ -7318,7 +7094,6 @@
       ctx.fillStyle="rgba(255,255,255,.55)";ctx.fillRect(cellX+cellW,cellY+cellH*.35,expanded?6:4,cellH*.3);ctx.restore();
       widgetCanvasText(ctx,"78%",expanded?width/2:84,expanded?166:48,expanded?48:30,900,expanded?"center":"left");
       widgetCanvasText(ctx,"3.94 V · Discharging",expanded?width/2:84,expanded?194:66,12,600,expanded?"center":"left",muted);
-      if(expanded)widgetCanvasText(ctx,"Dock linked",width/2,224,12,600,"center",muted);
     }
   }
 
@@ -7384,7 +7159,7 @@
       var actions=document.createElement("div");actions.className="widgetWallpaperActions";
       var edit=document.createElement("button");edit.type="button";edit.className="deviceSmallBtn";edit.textContent="Edit";
       edit.addEventListener("click",function(){openWidgetWallpaperEditor(wallpaper.id);});actions.appendChild(edit);
-      var del=document.createElement("button");del.type="button";del.className="deviceSmallBtn adbDangerBtn";del.textContent="Delete";
+      var del=document.createElement("button");del.type="button";del.className="deviceSmallBtn widgetDangerBtn";del.textContent="Delete";
       del.addEventListener("click",function(){
         if(!confirm("Delete Widget Wallpaper “"+wallpaper.name+"”?"))return;
         widgetWallpapers=widgetWallpapers.filter(function(item){return item.id!==wallpaper.id;});
@@ -7494,7 +7269,7 @@
       edit.addEventListener("click",function(){openCustomWidgetEditor(widget.id);});
       actions.appendChild(edit);
       var del=document.createElement("button");
-      del.type="button";del.className="deviceSmallBtn adbDangerBtn";del.textContent="Delete";
+      del.type="button";del.className="deviceSmallBtn widgetDangerBtn";del.textContent="Delete";
       del.addEventListener("click",function(){
         var inUse=customWidgetUsageCount(widget.id);
         var question="Delete custom widget “"+widget.name+"”?"+
@@ -7679,7 +7454,6 @@
   }
 
   bindRange("brightness","brightnessVal","%");
-  bindRange("dockLedBrightness","dockLedBrightnessVal","%");
   bindRange("sleepTimer","sleepVal"," sec");
   /*
     The remote's own LCD slider (Settings > Display > Motion sensitivity)
@@ -7716,12 +7490,6 @@
   var statusLabel=document.getElementById("timeStatus");
   var remoteNameInput=document.getElementById("remoteNameInput");
   var bluetoothEnabled=document.getElementById("bluetoothEnabled");
-  var espNowEnabled=document.getElementById("espNowEnabled");
-  var espNowScanBtn=document.getElementById("espNowScanBtn");
-  var espNowDeviceList=document.getElementById("espNowDeviceList");
-  var espNowSettingsName=document.getElementById("espNowSettingsName");
-  var espNowSettingsHint=document.getElementById("espNowSettingsHint");
-  var espNowSettingsStatus=document.getElementById("espNowSettingsStatus");
   var clockEnabled=document.getElementById("clockEnabled");
   var clock24Hour=document.getElementById("clock24Hour");
   var clockUseInternetTime=document.getElementById("clockUseInternetTime");
@@ -7899,7 +7667,7 @@
      remote never reports them, and a sync used to turn MQTT and Home Assistant
      off and empty their addresses. */
   var mqttStatusLoaded=false, haStatusLoaded=false;
-  var mqttSavedConnection={configured:false,enabled:false,host:"",port:1883,username:"",clientId:"",passwordSaved:false,viaDock:true};
+  var mqttSavedConnection={configured:false,enabled:false,host:"",port:1883,username:"",clientId:"",passwordSaved:false};
 
   function setMqttStatus(message,kind){
     var el=document.getElementById("mqttStatus");
@@ -7918,13 +7686,10 @@
         port:Number(data.port)||1883,
         username:typeof data.username==="string" ? data.username : "",
         clientId:typeof data.clientId==="string" ? data.clientId : "",
-        passwordSaved:data.passwordSaved===true,
-        viaDock:data.viaDock!==false
+        passwordSaved:data.passwordSaved===true
       };
       var enabled=document.getElementById("mqttEnabled");
       if(enabled) enabled.checked=data.enabled===true;
-      var viaDock=document.getElementById("mqttViaDock");
-      if(viaDock) viaDock.checked=data.viaDock!==false;
       ["host","username","clientId"].forEach(function(key){
         var el=document.getElementById("mqtt"+key.charAt(0).toUpperCase()+key.slice(1));
         if(el && typeof data[key]==="string" && document.activeElement!==el) el.value=data[key];
@@ -7939,8 +7704,6 @@
         : "Leave empty for an open broker";
       if(!data.configured){
         setMqttStatus("Not configured yet. Enter a broker address and turn MQTT on.","");
-      }else if(data.usingDock){
-        setMqttStatus("Publishing through the dock, which holds the broker session open.","ok");
       }else if(data.connected){
         setMqttStatus("Connected to "+data.host+":"+data.port+" from the remote.","ok");
       }else{
@@ -7959,8 +7722,7 @@
       port:Number(mqttFieldValue("mqttPort"))||1883,
       username:mqttFieldValue("mqttUsername"),
       clientId:mqttFieldValue("mqttClientId"),
-      enabled:!!(document.getElementById("mqttEnabled")||{}).checked,
-      viaDock:!document.getElementById("mqttViaDock") || !!document.getElementById("mqttViaDock").checked
+      enabled:!!(document.getElementById("mqttEnabled")||{}).checked
     };
     // Only send a password that was actually typed; an empty box means
     // "keep the stored one", which the firmware understands.
@@ -7990,10 +7752,8 @@
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({topic:"openremote/test",payload:"hello from OpenRemote"})
-    }).then(function(data){
-      setMqttStatus(data.usedDock
-        ? "Test message published through the dock. Subscribe to openremote/test on your broker to see it."
-        : "Test message published from the remote. Subscribe to openremote/test on your broker to see it.","ok");
+    }).then(function(){
+      setMqttStatus("Test message published. Subscribe to openremote/test on your broker to see it.","ok");
     }).catch(function(error){
       setMqttStatus("Test failed: "+(error && error.message ? error.message : error),"err");
     }).then(function(){
@@ -8006,10 +7766,8 @@
     if(save) save.addEventListener("click",saveMqttSettings,false);
     var test=document.getElementById("mqttTestBtn");
     if(test) test.addEventListener("click",testMqttPublish,false);
-    ["mqttEnabled","mqttViaDock"].forEach(function(id){
-      var el=document.getElementById(id);
-      if(el) el.addEventListener("change",function(){ markSyncChanged(); },false);
-    });
+    var enabled=document.getElementById("mqttEnabled");
+    if(enabled) enabled.addEventListener("change",function(){ markSyncChanged(); },false);
   }
 
   /* ------------------------------------------------------------------ *
@@ -8024,8 +7782,8 @@
      and MQTT credentials use.
    * ------------------------------------------------------------------ */
   var haDiscoveredEntities=[];
-  var haSavedConnection={configured:false,enabled:false,url:"",tokenSaved:false,viaDock:true};
-  var homebridgeSavedConnection={configured:false,address:"",username:"",passwordSaved:false,viaDock:false};
+  var haSavedConnection={configured:false,enabled:false,url:"",tokenSaved:false};
+  var homebridgeSavedConnection={configured:false,address:"",username:"",passwordSaved:false};
 
   /*
     Which state counts as "on" for a domain. Home Assistant does not use "on"
@@ -8043,53 +7801,6 @@
     return "on";
   }
 
-  function dockIsPaired(){
-    return !!(espNowKnownDevices && espNowKnownDevices.length);
-  }
-
-  /*
-    A relay switch with no dock behind it silently changes nothing, so say so
-    rather than leaving the user to wonder. The dock is genuinely optional
-    for all three integrations - it is a speed and battery choice, not a
-    requirement - and the wording has to be accurate about that.
-  */
-  function renderDockRelayNotices(){
-    var paired=dockIsPaired();
-    [["haDockNotice","haViaDock","Home Assistant calls",
-      "Live entity state on your tiles",
-      "tiles still show live state, polled every few seconds while the screen is awake"],
-     ["mqttDockNotice","mqttViaDock","MQTT messages",
-      "The live value of any state topic your tiles watch",
-      "tiles still show live state, but only while the screen is awake"]].forEach(function(entry){
-      var notice=document.getElementById(entry[0]);
-      var toggle=document.getElementById(entry[1]);
-      if(!notice) return;
-      var wantsDock=!toggle || !!toggle.checked;
-      /* Both paths give live tiles; what differs is how live, and what it
-         costs. Saying the dock is required would be untrue, and saying the
-         two are equivalent would be just as misleading. */
-      if(paired && wantsDock){
-        notice.hidden=false;
-        notice.className="dockRelayNotice ok";
-        notice.textContent="A dock is paired, so "+entry[2]+" go out through it and act immediately. "+
-          entry[3]+" arrives the moment it changes, and keeps arriving while the remote sleeps.";
-      }else if(!paired && wantsDock){
-        notice.hidden=false;
-        notice.className="dockRelayNotice";
-        notice.textContent="No dock is paired, so this switch has nothing to use yet. "+
-          entry[2].charAt(0).toUpperCase()+entry[2].slice(1)+
-          " still work, and "+entry[4]+" - but the remote brings its own Wi-Fi up to do it, which takes a few seconds per press and costs battery. Pair a dock to make it instant and free.";
-      }else{
-        notice.hidden=false;
-        notice.className="dockRelayNotice";
-        notice.textContent="The remote does this itself, bringing its Wi-Fi up each time. "+
-          entry[4].charAt(0).toUpperCase()+entry[4].slice(1)+
-          ", and it costs battery to keep there."+
-          (paired ? " A dock is paired, so turning this on would make it instant and free." : "");
-      }
-    });
-  }
-
   function setHaStatus(message,kind){
     var el=document.getElementById("haStatus");
     if(!el) return;
@@ -8104,13 +7815,10 @@
         configured:data.configured===true,
         enabled:data.enabled===true,
         url:typeof data.url==="string" ? data.url : "",
-        tokenSaved:data.tokenSaved===true,
-        viaDock:data.viaDock!==false
+        tokenSaved:data.tokenSaved===true
       };
       var enabled=document.getElementById("haEnabled");
       if(enabled) enabled.checked=data.enabled===true;
-      var viaDock=document.getElementById("haViaDock");
-      if(viaDock) viaDock.checked=data.viaDock!==false;
       var url=document.getElementById("haUrl");
       if(url && typeof data.url==="string" && document.activeElement!==url) url.value=data.url;
       var token=document.getElementById("haToken");
@@ -8132,7 +7840,6 @@
       }else{
         setHaStatus("Saved for "+data.url+". The remote connects only when it needs to.","");
       }
-      renderDockRelayNotices();
       return data;
     });
   }
@@ -8143,8 +7850,7 @@
     setHaStatus("Saving...","");
     var body={
       url:mqttFieldValue("haUrl"),
-      enabled:!!(document.getElementById("haEnabled")||{}).checked,
-      viaDock:!document.getElementById("haViaDock") || !!document.getElementById("haViaDock").checked
+      enabled:!!(document.getElementById("haEnabled")||{}).checked
     };
     var token=mqttFieldValue("haToken");
     if(token) body.token=token;
@@ -8309,14 +8015,8 @@
     if(save) save.addEventListener("click",saveHomeAssistantSettings,false);
     var test=document.getElementById("haTestBtn");
     if(test) test.addEventListener("click",testHomeAssistant,false);
-    ["haEnabled","haViaDock","mqttViaDock"].forEach(function(id){
-      var el=document.getElementById(id);
-      if(el) el.addEventListener("change",function(){
-        renderDockRelayNotices();
-        markSyncChanged();
-      },false);
-    });
-    renderDockRelayNotices();
+    var enabled=document.getElementById("haEnabled");
+    if(enabled) enabled.addEventListener("change",function(){ markSyncChanged(); },false);
   }
 
   /* ------------------------------------------------------------------ *
@@ -8352,42 +8052,36 @@
       fields.innerHTML=
         '<div class="settingRow"><div><div class="settingName">Enable Home Assistant</div><div class="settingHint">Allow the remote to contact this server.</div></div><label class="switch"><input type="checkbox" id="serviceHaEnabled"><span></span></label></div>'+
         '<label><span class="fieldLabel">Home Assistant address</span><input class="textInput" id="serviceHaUrl" placeholder="http://homeassistant.local:8123" autocomplete="off"></label>'+
-        '<label><span class="fieldLabel">Long-lived access token</span><input class="textInput" id="serviceHaToken" type="password" autocomplete="off"><div class="settingHint">Create this at the bottom of your Home Assistant profile page. Leave blank to keep a saved token.</div></label>'+
-        '<div class="settingRow"><div><div class="settingName">Send through the dock</div><div class="settingHint">The dock stays on Wi-Fi and acts immediately.</div></div><label class="switch"><input type="checkbox" id="serviceHaViaDock"><span></span></label></div>';
+        '<label><span class="fieldLabel">Long-lived access token</span><input class="textInput" id="serviceHaToken" type="password" autocomplete="off"><div class="settingHint">Create this at the bottom of your Home Assistant profile page. Leave blank to keep a saved token.</div></label>';
       document.getElementById("serviceHaEnabled").checked=data.enabled===true;
       document.getElementById("serviceHaUrl").value=data.url||"";
       document.getElementById("serviceHaToken").placeholder=data.tokenSaved ? "Saved - leave blank to reuse" : "Paste the token from your HA profile";
-      document.getElementById("serviceHaViaDock").checked=data.viaDock!==false;
     }else if(kind==="homebridge"){
       if(title) title.textContent="Home Bridge settings";
       if(subtitle) subtitle.textContent="Saved here once and reused whenever you add Homebridge accessories.";
       fields.innerHTML=
         '<label><span class="fieldLabel">Homebridge address<span style="font-weight:600;opacity:.72;margin-left:6px">default http://homebridge.local/login</span></span><input class="textInput" id="serviceHbAddress" placeholder="http://homebridge.local/login" autocomplete="off"></label>'+
         '<label><span class="fieldLabel">Username</span><input class="textInput" id="serviceHbUsername" autocomplete="username"></label>'+
-        '<label><span class="fieldLabel">Password</span><input class="textInput" id="serviceHbPassword" type="password" autocomplete="current-password"><div class="settingHint">Leave blank to keep a saved password.</div></label>'+
-        '<div class="settingRow"><div><div class="settingName">Send through the dock</div><div class="settingHint">The dock stays on Wi-Fi and acts immediately.</div></div><label class="switch"><input type="checkbox" id="serviceHbViaDock"><span></span></label></div>';
+        '<label><span class="fieldLabel">Password</span><input class="textInput" id="serviceHbPassword" type="password" autocomplete="current-password"><div class="settingHint">Leave blank to keep a saved password.</div></label>';
       document.getElementById("serviceHbAddress").value=data.address||"http://homebridge.local/login";
       document.getElementById("serviceHbUsername").value=data.username||"";
       document.getElementById("serviceHbPassword").placeholder=data.passwordSaved ? "Saved - leave blank to reuse" : "Homebridge password";
-      document.getElementById("serviceHbViaDock").checked=data.viaDock===true;
     }else{
       if(title) title.textContent="MQTT settings";
       if(subtitle) subtitle.textContent="Saved here once and reused whenever you add an MQTT device.";
       fields.innerHTML=
-        '<div class="settingRow"><div><div class="settingName">Enable MQTT</div><div class="settingHint">Allow the remote or dock to connect to this broker.</div></div><label class="switch"><input type="checkbox" id="serviceMqttEnabled"><span></span></label></div>'+
+        '<div class="settingRow"><div><div class="settingName">Enable MQTT</div><div class="settingHint">Allow the remote to connect to this broker.</div></div><label class="switch"><input type="checkbox" id="serviceMqttEnabled"><span></span></label></div>'+
         '<label><span class="fieldLabel">Broker address</span><input class="textInput" id="serviceMqttHost" placeholder="192.168.1.20" autocomplete="off"></label>'+
         '<label><span class="fieldLabel">Port</span><input class="textInput" id="serviceMqttPort" type="number" min="1" max="65535"></label>'+
         '<label><span class="fieldLabel">Username</span><input class="textInput" id="serviceMqttUsername" autocomplete="username"></label>'+
         '<label><span class="fieldLabel">Password</span><input class="textInput" id="serviceMqttPassword" type="password" autocomplete="current-password"><div class="settingHint">Leave blank to keep a saved password.</div></label>'+
-        '<label><span class="fieldLabel">Client ID</span><input class="textInput" id="serviceMqttClientId" placeholder="OpenRemote-A1B2C3" autocomplete="off"></label>'+
-        '<div class="settingRow"><div><div class="settingName">Publish through the dock</div><div class="settingHint">The dock keeps the broker connection ready while the remote sleeps.</div></div><label class="switch"><input type="checkbox" id="serviceMqttViaDock"><span></span></label></div>';
+        '<label><span class="fieldLabel">Client ID</span><input class="textInput" id="serviceMqttClientId" placeholder="OpenRemote-A1B2C3" autocomplete="off"></label>';
       document.getElementById("serviceMqttEnabled").checked=data.enabled===true;
       document.getElementById("serviceMqttHost").value=data.host||"";
       document.getElementById("serviceMqttPort").value=data.port||1883;
       document.getElementById("serviceMqttUsername").value=data.username||"";
       document.getElementById("serviceMqttPassword").placeholder=data.passwordSaved ? "Saved - leave blank to reuse" : "Leave empty for an open broker";
       document.getElementById("serviceMqttClientId").value=data.clientId||"";
-      document.getElementById("serviceMqttViaDock").checked=data.viaDock!==false;
     }
     attachPasswordReveals(fields);
   }
@@ -8425,17 +8119,17 @@
     var body={};
     if(serviceSettingsKind==="homeassistant"){
       endpoint="/api/homeassistant/config";
-      body={url:serviceEditorValue("serviceHaUrl"),enabled:!!(document.getElementById("serviceHaEnabled")||{}).checked,viaDock:!!(document.getElementById("serviceHaViaDock")||{}).checked};
+      body={url:serviceEditorValue("serviceHaUrl"),enabled:!!(document.getElementById("serviceHaEnabled")||{}).checked};
       var haTokenValue=serviceEditorValue("serviceHaToken");
       if(haTokenValue) body.token=haTokenValue;
     }else if(serviceSettingsKind==="homebridge"){
       endpoint="/api/homebridge/config";
-      body={address:serviceEditorValue("serviceHbAddress"),username:serviceEditorValue("serviceHbUsername"),viaDock:!!(document.getElementById("serviceHbViaDock")||{}).checked};
+      body={address:serviceEditorValue("serviceHbAddress"),username:serviceEditorValue("serviceHbUsername")};
       var hbPasswordValue=serviceEditorValue("serviceHbPassword");
       if(hbPasswordValue) body.password=hbPasswordValue;
     }else{
       endpoint="/api/mqtt/config";
-      body={host:serviceEditorValue("serviceMqttHost"),port:Number(serviceEditorValue("serviceMqttPort"))||1883,username:serviceEditorValue("serviceMqttUsername"),clientId:serviceEditorValue("serviceMqttClientId"),enabled:!!(document.getElementById("serviceMqttEnabled")||{}).checked,viaDock:!!(document.getElementById("serviceMqttViaDock")||{}).checked};
+      body={host:serviceEditorValue("serviceMqttHost"),port:Number(serviceEditorValue("serviceMqttPort"))||1883,username:serviceEditorValue("serviceMqttUsername"),clientId:serviceEditorValue("serviceMqttClientId"),enabled:!!(document.getElementById("serviceMqttEnabled")||{}).checked};
       var mqttPasswordValue=serviceEditorValue("serviceMqttPassword");
       if(mqttPasswordValue) body.password=mqttPasswordValue;
     }
@@ -8575,8 +8269,8 @@
     currentRemoteSettings() below is built from this page's own controls, so it
     only ever describes settings WebConfig has a UI for. The remote owns several
     that it does not - the LCD driver, module, bus clock, buffering and drive
-    strength, the menu style, the backlight PWM frequency, the Debug Menu switch
-    and the ESP-NOW transmit power. Rebuilding the object from the DOM alone
+    strength, the menu style, the backlight PWM frequency and the Debug Menu
+    switch. Rebuilding the object from the DOM alone
     dropped every one of them, so they vanished from the synced runtime.json and
     from any backup taken through WebConfig.
 
@@ -8644,20 +8338,12 @@
       // must preserve the state chosen on the LCD instead of silently enabling it.
       wifiEnabled:remoteWifiEnabledState!==false,
       bluetoothEnabled:!bluetoothEnabled || !!bluetoothEnabled.checked,
-      espNowEnabled:!!espNowEnabled && !!espNowEnabled.checked,
-      irRoute:Number((document.getElementById("dockIrRoute")||{}).value||0),
-      dockRfEnabled:!document.getElementById("dockRfEnabled") || !!document.getElementById("dockRfEnabled").checked,
-      dockLedOnTransmit:!document.getElementById("dockLedOnTransmit") || !!document.getElementById("dockLedOnTransmit").checked,
-      dockLedBrightness:Math.max(5,Math.min(100,Number((document.getElementById("dockLedBrightness")||{}).value)||100)),
-      homebridgeViaDock:!!document.getElementById("homebridgeViaDock") && !!document.getElementById("homebridgeViaDock").checked,
       /* Host, port and client id are not secret, so a sync carries them and a
          restore puts the setup back. The username and password go to the
          remote through /api/mqtt/config and never appear here. */
       homeAssistantEnabled:!!document.getElementById("haEnabled") && !!document.getElementById("haEnabled").checked,
-      homeAssistantViaDock:!document.getElementById("haViaDock") || !!document.getElementById("haViaDock").checked,
       homeAssistantUrl:mqttFieldValue("haUrl"),
       mqttEnabled:!!document.getElementById("mqttEnabled") && !!document.getElementById("mqttEnabled").checked,
-      mqttViaDock:!document.getElementById("mqttViaDock") || !!document.getElementById("mqttViaDock").checked,
       mqttHost:mqttFieldValue("mqttHost"),
       mqttPort:Number(mqttFieldValue("mqttPort"))||1883,
       mqttClientId:mqttFieldValue("mqttClientId"),
@@ -8681,9 +8367,9 @@
       buttonBoxesEnabled:!buttonBoxesEnabled || !!buttonBoxesEnabled.checked,
       activityBoxesEnabled:!activityBoxesEnabled || !!activityBoxesEnabled.checked
     };
-    if(!mqttStatusLoaded) ["mqttEnabled","mqttViaDock","mqttHost","mqttPort","mqttClientId"]
+    if(!mqttStatusLoaded) ["mqttEnabled","mqttHost","mqttPort","mqttClientId"]
       .forEach(function(key){ delete owned[key]; });
-    if(!haStatusLoaded) ["homeAssistantEnabled","homeAssistantViaDock","homeAssistantUrl"]
+    if(!haStatusLoaded) ["homeAssistantEnabled","homeAssistantUrl"]
       .forEach(function(key){ delete owned[key]; });
     Object.keys(owned).forEach(function(key){ merged[key]=owned[key]; });
     /*
@@ -8725,22 +8411,6 @@
       backup written while they were empty cannot blank a working login either.
     */
     delete merged.credentials;
-    /*
-      Nor the paired ESP-NOW devices.
-
-      The remote owns this list. WebConfig changes it only through
-      /api/espnow/devices, which updates the entry and persists it within a few
-      seconds - but the list also lives in settings.espNowDevices, so it
-      arrived here at page load and was merged back into every sync payload.
-      applySettingsJson() rebuilds the paired list from it, so renaming the dock
-      worked, showed the new name on the LCD, and was then reverted by the next
-      sync to whatever the name had been when the page loaded.
-
-      That is the same failure as settings.credentials and irDeviceNames: a key
-      WebConfig round-trips from page load but does not own. Renaming on the
-      LCD always stuck because nothing uploaded a stale copy over it.
-    */
-    delete merged.espNowDevices;
     return merged;
   }
 
@@ -8905,8 +8575,7 @@
     var hbUsername=mqttFieldValue("homebridgeUsername");
     if(hbAddress && hbUsername){
       push("Homebridge","/api/homebridge/config",{
-        address:hbAddress,username:hbUsername,
-        viaDock:!!(document.getElementById("homebridgeViaDock")||{}).checked
+        address:hbAddress,username:hbUsername
       },"homebridgePassword","password");
     }
 
@@ -8917,9 +8586,7 @@
         port:Number(mqttFieldValue("mqttPort"))||1883,
         username:mqttFieldValue("mqttUsername"),
         clientId:mqttFieldValue("mqttClientId"),
-        enabled:!!(document.getElementById("mqttEnabled")||{}).checked,
-        viaDock:!document.getElementById("mqttViaDock") ||
-          !!document.getElementById("mqttViaDock").checked
+        enabled:!!(document.getElementById("mqttEnabled")||{}).checked
       },"mqttPassword","password");
     }
 
@@ -8927,9 +8594,7 @@
     if(haUrl){
       push("Home Assistant","/api/homeassistant/config",{
         url:haUrl,
-        enabled:!!(document.getElementById("haEnabled")||{}).checked,
-        viaDock:!document.getElementById("haViaDock") ||
-          !!document.getElementById("haViaDock").checked
+        enabled:!!(document.getElementById("haEnabled")||{}).checked
       },"haToken","token");
     }
 
@@ -9057,28 +8722,6 @@
     };
     if(mayRefreshControls){
       if(bluetoothEnabled) bluetoothEnabled.checked=status.bluetoothEnabled!==false;
-      if(espNowEnabled && typeof status.espNowEnabled!=="undefined") espNowEnabled.checked=status.espNowEnabled===true;
-      var routeSelect=document.getElementById("dockIrRoute");
-      if(routeSelect && typeof status.irRoute!=="undefined") routeSelect.value=String(status.irRoute);
-      if(routeSelect && !routeSelect.dataset.orphanWatch){
-        routeSelect.dataset.orphanWatch="1";
-        routeSelect.addEventListener("change",renderDockControls);
-      }
-      var rfSwitch=document.getElementById("dockRfEnabled");
-      if(rfSwitch && typeof status.dockRfEnabled!=="undefined") rfSwitch.checked=status.dockRfEnabled===true;
-      var ledSwitch=document.getElementById("dockLedOnTransmit");
-      if(ledSwitch && typeof status.dockLedOnTransmit!=="undefined") ledSwitch.checked=status.dockLedOnTransmit===true;
-      /* Set directly, label too: firing input here would mark the page unsynced. */
-      var ledBrightness=document.getElementById("dockLedBrightness");
-      var ledBrightnessVal=document.getElementById("dockLedBrightnessVal");
-      if(ledBrightness && typeof status.dockLedBrightness!=="undefined"){
-        ledBrightness.value=String(status.dockLedBrightness);
-        if(ledBrightnessVal) ledBrightnessVal.textContent=status.dockLedBrightness+"%";
-      }
-      var hbDockSwitch=document.getElementById("homebridgeViaDock");
-      if(hbDockSwitch && typeof status.homebridgeViaDock!=="undefined") hbDockSwitch.checked=status.homebridgeViaDock===true;
-      renderDockStatusRow(status);
-      renderDockControls();
       if(clockEnabled) clockEnabled.checked=status.clockEnabled!==false;
       if(clock24Hour && typeof status.clock24Hour!=="undefined") clock24Hour.checked=status.clock24Hour===true;
       if(clockUseInternetTime) clockUseInternetTime.checked=status.clockUseInternetTime!==false;
@@ -9191,60 +8834,8 @@
     });
   }
 
-  function setAdbConnectionStatus(message,connected){
-    var status=document.getElementById("widgetMediaAdbStatus");
-    var text=document.getElementById("widgetMediaAdbStatusText");
-    if(status) status.classList.toggle("connected",connected===true);
-    if(text) text.textContent=message || (connected ? "ADB connected" : "ADB not connected");
-  }
-
-  function loadAdbConnectionStatus(){
-    setAdbConnectionStatus("Checking the dock's ADB connection...",false);
-    return postRemoteJson("/api/media/adb",{action:"status"}).then(function(data){
-      setAdbConnectionStatus(data.message,data.connected===true);
-      return data;
-    }).catch(function(error){
-      setAdbConnectionStatus("Could not check ADB: "+error.message,false);
-      throw error;
-    });
-  }
-
   function initMediaConnectionControls(){
-    var pair=document.getElementById("widgetMediaAdbPair");
-    var forget=document.getElementById("widgetMediaAdbForget");
     var clear=document.getElementById("widgetMediaClearArtwork");
-    if(pair) pair.addEventListener("click",function(){
-      var address=(document.getElementById("widgetMediaAdbAddress")||{}).value||"";
-      var code=(document.getElementById("widgetMediaAdbCode")||{}).value||"";
-      address=address.trim(); code=code.trim();
-      if(!/^\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}$/.test(address)){
-        setAdbConnectionStatus("Enter the IP address and pairing port shown on the TV.",false); return;
-      }
-      if(!/^\d{6}$/.test(code)){
-        setAdbConnectionStatus("Enter the six-digit pairing code shown on the TV.",false); return;
-      }
-      pair.disabled=true;
-      setAdbConnectionStatus("The dock is checking its ADB authorization...",false);
-      postRemoteJson("/api/media/adb",{action:"pair",address:address,code:code}).then(function(data){
-        setAdbConnectionStatus(data.message,data.connected===true);
-        if(data.connected){
-          var codeInput=document.getElementById("widgetMediaAdbCode");
-          if(codeInput) codeInput.value="";
-        }
-      }).catch(function(error){
-        setAdbConnectionStatus("ADB pairing failed: "+error.message,false);
-      }).then(function(){ pair.disabled=false; });
-    },false);
-    if(forget) forget.addEventListener("click",function(){
-      if(!window.confirm("Delete the Chromecast connection saved on the dock?")) return;
-      forget.disabled=true;
-      setAdbConnectionStatus("Deleting the saved Chromecast connection...",false);
-      postRemoteJson("/api/media/adb",{action:"forget"}).then(function(data){
-        setAdbConnectionStatus(data.message,false);
-      }).catch(function(error){
-        setAdbConnectionStatus("Could not delete the connection: "+error.message,false);
-      }).then(function(){ forget.disabled=false; });
-    },false);
     if(clear) clear.addEventListener("click",function(){
       if(!window.confirm("Delete all cached media artwork from the remote's SD card?")) return;
       var status=document.getElementById("widgetMediaArtworkCacheStatus");
@@ -9276,8 +8867,6 @@
     var statusLoad=loadRemoteStatus().catch(function(){return null;});
     loadRemoteIcons();
     loadWifiNetworks().catch(function(){});
-    loadEspNowDevices().catch(function(){});
-    loadAdbConnectionStatus().catch(function(){});
     remoteStatusPollTimer=window.setInterval(function(){loadRemoteStatus().catch(function(){});},15000);
     return statusLoad;
   }
@@ -9511,305 +9100,6 @@
       pollWifiSettings();
     }).catch(function(error){ setWifiSettingsStatus(error.message,"err"); });
   }
-
-  // ESP-NOW paired devices - search/add/remove counterpart to the on-device
-  // "ESP-NOW Devices" screen (Settings > Debug). Both drive the same
-  // firmware-side state, so a pairing done from either surface shows up on
-  // the other next time this list is loaded.
-  var espNowScanPollTimer=null;
-  var espNowKnownDevices=[];
-  var espNowKnownCandidates=[];
-
-  function setEspNowStatus(text,type){
-    if(!espNowSettingsStatus) return;
-    espNowSettingsStatus.textContent=text;
-    espNowSettingsStatus.className="wifiSettingsStatus"+(type?" "+type:"");
-  }
-
-  function macLooksValid(mac){
-    return /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(mac||"");
-  }
-
-  // Hidden until a dock is paired: three controls that can do nothing explain
-  // nothing, and invite fiddling with settings that will not take effect.
-  // A dock gets its own dot beside the remote's, named as the user named it,
-  // with the firmware it reports and its ESP-NOW address. Hidden entirely when
-  // no dock is paired rather than shown empty - a row that says nothing is
-  // worse than no row.
-  /*
-    Every paired dock, listed directly beneath the remote it belongs to.
-
-    The dot carries the whole status and only has two meanings: bright green
-    for a dock that answered a ping just now, red for one that is paired and
-    did not. Those are the two cases worth telling apart - "it is set up and
-    working" against "it is set up and you cannot reach it". A dock that is
-    not paired at all is not listed, because an empty row explains nothing.
-
-    The version sits in the same pill the remote uses, with no "Dock firmware"
-    label: the indent and the position under the remote already say what it is.
-  */
-  // Remembered so the list can fall back to it on firmware older than 4.31,
-  // which reports one global dockConnected instead of a flag per dock.
-  var lastDockStatus=null;
-
-  function renderDockStatusList(){
-    var host=document.getElementById("dockStatusList");
-    if(!host) return;
-    host.innerHTML="";
-    (espNowKnownDevices||[]).forEach(function(dock,dockIdx){
-      /*
-        Firmware 4.31 and newer answers with a per-dock "online", proven by
-        that dock replying to a ping. Older firmware has no such field, and
-        treating a missing one as "not in range" would paint every dock red on
-        a remote that is working perfectly - so fall back to the single global
-        flag it does report, which describes the first paired dock.
-      */
-      var online;
-      if(typeof dock.online==="boolean") online=dock.online;
-      else if(dockIdx===0 && lastDockStatus) online=lastDockStatus.dockConnected===true;
-      else online=true;
-      var row=document.createElement("div");
-      row.className="dockStatusEntry"+(online?"":" offline");
-      var dot=document.createElement("span");
-      dot.className="statusDot small";
-      if(!online){
-        dot.style.background="#ff635c";
-        dot.style.boxShadow="0 0 14px rgba(255,99,92,.55)";
-      }
-      var name=document.createElement("span");
-      name.className="statusMetaMain";
-      name.textContent=dock.name||"OpenRemote Dock";
-      var pill=document.createElement("button");
-      pill.className="versionPill";
-      pill.type="button";
-      pill.title="Flash this dock's LED";
-      // Only shown once the dock has actually said what it runs. A dock that
-      // has not answered since boot has no version to report and inventing
-      // one would be worse than a dash.
-      var fw=dock.firmware || (dockIdx===0 && lastDockStatus ? lastDockStatus.dockFirmware : "");
-      pill.textContent=fw ? ("v"+fw) : "v--";
-      pill.addEventListener("click",function(){
-        pill.disabled=true;
-        remoteFetch("/api/identify/dock?device="+dockIdx,{method:"POST"}).catch(function(error){
-          setEspNowStatus("Could not ping the dock: "+error.message,"err");
-        }).then(function(){ window.setTimeout(function(){ pill.disabled=false; },700); });
-      },false);
-      row.appendChild(dot); row.appendChild(name); row.appendChild(pill);
-      host.appendChild(row);
-      var mac=document.createElement("div");
-      mac.className="dockStatusMac";
-      mac.textContent=(dock.mac||"")+(online?"":"  ·  not in range");
-      host.appendChild(mac);
-    });
-  }
-
-  function renderDockStatusRow(status){ lastDockStatus=status||null; renderDockStatusList(); }
-
-  /*
-    The dock-only switches stay hidden with nothing paired, but "Transmit IR
-    from" must not. While it names anything other than the remote it is actively
-    deciding where commands go, and hiding it is what made a stale "Dock only"
-    impossible to undo: with no dock paired the remote transmitted nothing at
-    all - useDock false because there is no dock, useLocal false because the
-    route said dock - and the one control that could fix it was itself gated on
-    having a dock. Firmware 4.74 falls back to the local emitter in that state;
-    this is the other half, making the setting reachable so the fallback does
-    not have to be permanent.
-  */
-  function renderDockControls(){
-    var paired=!!(espNowKnownDevices && espNowKnownDevices.length);
-    var routeSelect=document.getElementById("dockIrRoute");
-    var route=Number((routeSelect||{}).value||0);
-    var orphanedRoute=!paired && route!==0;
-    var routePanel=document.getElementById("dockRouteControl");
-    if(routePanel) routePanel.hidden=!(paired || orphanedRoute);
-    var orphanHint=document.getElementById("dockRouteOrphanHint");
-    if(orphanHint) orphanHint.hidden=!orphanedRoute;
-    var panel=document.getElementById("dockControls");
-    if(panel) panel.hidden=!paired;
-  }
-
-  function renderEspNowList(){
-    if(!espNowDeviceList) return;
-    espNowDeviceList.innerHTML="";
-    if(espNowSettingsName){
-      espNowSettingsName.textContent=espNowKnownDevices.length===1 ? "1 paired" : espNowKnownDevices.length+" paired";
-    }
-    var pairedMacIndex={};
-    espNowKnownDevices.forEach(function(device){
-      if(device && device.mac) pairedMacIndex[String(device.mac).toUpperCase()]=true;
-    });
-    var unpairedCandidates=espNowKnownCandidates.filter(function(candidate){
-      return candidate && candidate.mac &&
-             !pairedMacIndex[String(candidate.mac).toUpperCase()];
-    });
-    var rows=espNowKnownDevices.length+unpairedCandidates.length;
-    if(!rows){
-      var empty=document.createElement("div");
-      empty.className="wifiEmpty";
-      empty.textContent=espNowScanPollTimer ? "Listening for a dock in pairing mode..." : "No paired devices yet. Press Search to pair one.";
-      espNowDeviceList.appendChild(empty);
-      return;
-    }
-    renderDockControls();
-    espNowKnownDevices.forEach(function(device){
-      var row=document.createElement("div");
-      row.className="wifiNetworkRow";
-      var info=document.createElement("div");
-      var name=document.createElement("div");
-      name.className="wifiNetworkName";
-      name.textContent=device.name || "ESP-NOW Device";
-      var meta=document.createElement("div");
-      meta.className="wifiNetworkMeta";
-      meta.textContent=device.mac;
-      info.appendChild(name);info.appendChild(meta);
-      var actions=document.createElement("div");
-      actions.className="wifiNetworkActions";
-      // Renaming is the same call as pairing: the firmware's addEspNowDevice()
-      // updates the name when the MAC is already known, so there is no second
-      // endpoint and no risk of the two drifting apart.
-      var rename=document.createElement("button");
-      rename.className="smallBtn";rename.type="button";rename.textContent="Rename";
-      rename.addEventListener("click",function(){
-        var next=window.prompt("Name for this dock",device.name||"OpenRemote Dock");
-        if(next===null) return;
-        next=next.trim();
-        if(!next){ setEspNowStatus("Enter a name","err"); return; }
-        if(next.length>23) next=next.slice(0,23);
-        addEspNowDevice(device.mac,next);
-      },false);
-      actions.appendChild(rename);
-      var forget=document.createElement("button");
-      forget.className="smallBtn";forget.type="button";forget.textContent="Forget";
-      forget.addEventListener("click",function(){ removeEspNowDevice(device.mac); },false);
-      actions.appendChild(forget);
-      row.appendChild(info);row.appendChild(actions);
-      espNowDeviceList.appendChild(row);
-    });
-    /*
-      Candidates that are already paired are not candidates.
-
-      The firmware records any dock that answers a pairing scan, including one
-      this remote is already paired with, and this list rendered every one of
-      them with an Add button. So a scan made the dock you already had appear a
-      SECOND time, below itself, offering to add it - and because adding an
-      already-known MAC just updates its name, pressing Add looked like it did
-      nothing. Two symptoms, one cause: "it doesn't save" and "there's a weird
-      extra Add button" were the same bug.
-    */
-    var pairedMacs={};
-    espNowKnownDevices.forEach(function(device){
-      if(device && device.mac) pairedMacs[String(device.mac).toUpperCase()]=true;
-    });
-    espNowKnownCandidates.filter(function(candidate){
-      return candidate && candidate.mac &&
-             !pairedMacs[String(candidate.mac).toUpperCase()];
-    }).forEach(function(candidate){
-      var row=document.createElement("div");
-      row.className="wifiNetworkRow";
-      var info=document.createElement("div");
-      var name=document.createElement("div");
-      name.className="wifiNetworkName";
-      name.textContent=candidate.name || "ESP-NOW Device";
-      var meta=document.createElement("div");
-      meta.className="wifiNetworkMeta";
-      meta.textContent=candidate.mac+" · found nearby";
-      info.appendChild(name);info.appendChild(meta);
-      var actions=document.createElement("div");
-      actions.className="wifiNetworkActions";
-      var add=document.createElement("button");
-      add.className="smallBtn";add.type="button";add.textContent="Add";
-      add.addEventListener("click",function(){ addEspNowDevice(candidate.mac,candidate.name); },false);
-      actions.appendChild(add);
-      row.appendChild(info);row.appendChild(actions);
-      espNowDeviceList.appendChild(row);
-    });
-  }
-
-  function loadEspNowDevices(){
-    // probe=1 makes the remote bring the ESP-NOW radio up and actually ping
-    // each dock before answering. Without it the reachability it reports is
-    // whenever something last happened to be sent, which with an on-demand
-    // radio can be minutes ago - a working dock would show as out of range.
-    return remoteFetch("/api/espnow/devices?probe=1").then(function(data){
-      espNowKnownDevices=Array.isArray(data.devices) ? data.devices : [];
-      renderEspNowList();
-      renderDockStatusList();
-      renderDockRelayNotices();
-      return data;
-    }).catch(function(error){
-      var detail=String(error && error.message || "");
-      setEspNowStatus(detail.indexOf("<!DOCTYPE")>=0 || detail.indexOf("404")>=0
-        ? "ESP-NOW device management requires OpenRemote firmware 3.07 or newer."
-        : "Could not read paired devices: "+detail,"err");
-      throw error;
-    });
-  }
-
-  function addEspNowDevice(mac,name){
-    if(!macLooksValid(mac)){ setEspNowStatus("Enter a MAC address like AA:BB:CC:DD:EE:FF","err"); return; }
-    setEspNowStatus("Adding "+mac+"...","");
-    return remoteFetch("/api/espnow/devices",{
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({mac:mac,name:name||""})
-    }).then(function(data){
-      espNowKnownDevices=Array.isArray(data.devices) ? data.devices : espNowKnownDevices;
-      espNowKnownCandidates=espNowKnownCandidates.filter(function(c){ return c.mac!==mac; });
-      renderEspNowList();
-      setEspNowStatus(espNowKnownDevices.some(function(d){return d.mac===mac;}) ? "Saved." : "Paired.","ok");
-      renderDockControls();
-      renderDockRelayNotices();
-    }).catch(function(error){ setEspNowStatus(error.message,"err"); });
-  }
-
-  function removeEspNowDevice(mac){
-    return remoteFetch("/api/espnow/devices",{
-      method:"DELETE",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({mac:mac})
-    }).then(function(data){
-      espNowKnownDevices=Array.isArray(data.devices) ? data.devices : espNowKnownDevices.filter(function(d){ return d.mac!==mac; });
-      renderEspNowList();
-      setEspNowStatus("Removed.","ok");
-      renderDockRelayNotices();
-    }).catch(function(error){ setEspNowStatus(error.message,"err"); });
-  }
-
-  function stopEspNowScanPoll(){
-    if(espNowScanPollTimer){ window.clearTimeout(espNowScanPollTimer); espNowScanPollTimer=null; }
-    if(espNowScanBtn){ espNowScanBtn.disabled=false; espNowScanBtn.textContent="Search for devices"; }
-  }
-
-  function pollEspNowScan(){
-    var attempts=0;
-    function poll(){
-      attempts++;
-      remoteFetch("/api/espnow/scan/status").then(function(data){
-        espNowKnownCandidates=Array.isArray(data.candidates) ? data.candidates : [];
-        renderEspNowList();
-        if(data.state==="listening" && attempts<40){
-          espNowScanPollTimer=window.setTimeout(poll,700);
-        }else{
-          stopEspNowScanPoll();
-          setEspNowStatus(espNowKnownCandidates.length ? "Found "+espNowKnownCandidates.length+" nearby device(s)." : "No devices found. Make sure the dock is in pairing mode.","");
-          renderEspNowList();
-        }
-      }).catch(function(error){
-        if(attempts<5){ espNowScanPollTimer=window.setTimeout(poll,1000); }
-        else { stopEspNowScanPoll(); setEspNowStatus(error.message,"err"); }
-      });
-    }
-    poll();
-  }
-
-  if(espNowScanBtn) espNowScanBtn.addEventListener("click",function(){
-    espNowScanBtn.disabled=true;espNowScanBtn.textContent="Listening...";
-    setEspNowStatus("Listening for a dock in pairing mode...","");
-    espNowKnownCandidates=[];
-    remoteFetch("/api/espnow/scan/start",{method:"POST"}).then(pollEspNowScan).catch(function(error){
-      stopEspNowScanPoll();
-      setEspNowStatus(error.message,"err");
-    });
-  },false);
 
   if(wifiScanBtn) wifiScanBtn.addEventListener("click",function(){
     wifiScanBtn.disabled=true;wifiScanBtn.textContent="Scanning...";
@@ -10933,15 +10223,6 @@
   var remoteIrdbSearchSeq=0;
   var addedDevices=[];
   var learnDraft=null;
-  var learnMode="ir";
-  var rfLearnPollTimer=null;
-  var learnModeSelect=document.getElementById("learnModeSelect");
-  var learnModeRfOption=document.getElementById("learnModeRfOption");
-  var learnRfDeviceRow=document.getElementById("learnRfDeviceRow");
-  var learnRfDeviceSelect=document.getElementById("learnRfDeviceSelect");
-  var learnRfHint=document.getElementById("learnRfHint");
-  var learnSectionTitle=document.getElementById("learnSectionTitle");
-  var learnIntroText=document.getElementById("learnIntroText");
   var irLearnPollTimer=null;
 
   function cloneCommands(commands){
@@ -11050,9 +10331,9 @@
     return "ir";
   }
 
-  // A command goes out over RF433 only when it is routed through a dock and
-  // says so. Everything else - including a dock-routed infrared command - is
-  // infrared, which is what the pill colours have to reflect.
+  // RF433 commands cannot be learned or sent any more, but a device made by an
+  // older WebConfig can hold them. They keep their mark, or the remote would
+  // send them as infrared.
   function isRfCommand(cmd){
     return !!(cmd && cmd.espNow && cmd.espNow.transport==="rf433");
   }
@@ -11558,8 +10839,7 @@
         configured:data.configured===true,
         address:typeof data.address==="string" ? data.address : "",
         username:typeof data.username==="string" ? data.username : "",
-        passwordSaved:data.passwordSaved===true,
-        viaDock:data.viaDock===true
+        passwordSaved:data.passwordSaved===true
       };
       if(address && data.address) address.value=data.address;
       if(username && data.username) username.value=data.username;
@@ -11600,8 +10880,7 @@
     setHomebridgeSettingsStatus("Saving Homebridge connection…","");
     var body={
       address:mqttFieldValue("homebridgeAddress"),
-      username:mqttFieldValue("homebridgeUsername"),
-      viaDock:!!(document.getElementById("homebridgeViaDock")||{}).checked
+      username:mqttFieldValue("homebridgeUsername")
     };
     var password=mqttFieldValue("homebridgePassword");
     if(password) body.password=password;
@@ -11638,8 +10917,6 @@
     if(save) save.addEventListener("click",saveHomebridgeSettings,false);
     var test=document.getElementById("homebridgeTestBtn");
     if(test) test.addEventListener("click",testHomebridgeSettings,false);
-    var viaDock=document.getElementById("homebridgeViaDock");
-    if(viaDock) viaDock.addEventListener("change",function(){ markSyncChanged(); },false);
   }
 
   function addSelectedHomebridgeAccessories(){
@@ -12037,9 +11314,9 @@
   /*
     Sends one IR signal immediately, without adding the device.
 
-    The remote transmits it through whichever route is set in Settings - its own
-    emitter, the dock, or both - so what you hear the television do here is
-    exactly what the saved command will do. Nothing is stored: the firmware
+    The remote transmits it through whichever route is set in its own settings,
+    so what you hear the television do here is exactly what the saved command
+    will do. Nothing is stored: the firmware
     builds the command, sends it, and frees it inside the one request.
   */
   function testIrdbCommand(pill,record,deviceLabel){
@@ -12758,51 +12035,6 @@
   // --- Add command modal -------------------------------------------------
   var addCommandDevice=null;
   var addCommandPollTimer=null;
-  // "ir" or "rf". The Add command modal used to be infrared only, so a device
-  // that had been learned over RF433 could gain new buttons only by going all
-  // the way back through the device wizard.
-  var addCommandMode="ir";
-
-  function currentAddCommandRfMac(){
-    var select=document.getElementById("addCommandRfDeviceSelect");
-    if(select && select.value) return select.value;
-    return espNowKnownDevices.length ? espNowKnownDevices[0].mac : "";
-  }
-
-  function updateAddCommandModeUi(){
-    var isRf=addCommandMode==="rf";
-    var row=document.getElementById("addCommandRfDeviceRow");
-    var hint=document.getElementById("addCommandRfHint");
-    var select=document.getElementById("addCommandRfDeviceSelect");
-    var intro=document.getElementById("addCommandIntro");
-    if(row) row.hidden=!isRf;
-    if(hint) hint.hidden=!isRf || espNowKnownDevices.length>0;
-    if(intro){
-      intro.textContent=isRf
-        ? "Point the original remote at the dock's RF receiver and press the button you want to add."
-        : "Point the original remote at OpenRemote's IR receiver and press the button you want to add.";
-    }
-    if(select && isRf){
-      // Rebuilt on every switch into RF rather than once, because a dock can
-      // be paired or forgotten while this modal is open.
-      var wanted=select.value;
-      select.innerHTML="";
-      if(!espNowKnownDevices.length){
-        var none=document.createElement("option");
-        none.value="";
-        none.textContent="No paired docks";
-        select.appendChild(none);
-      }else{
-        espNowKnownDevices.forEach(function(dock){
-          var option=document.createElement("option");
-          option.value=dock.mac;
-          option.textContent=(dock.name||"Dock")+" ("+dock.mac+")";
-          select.appendChild(option);
-        });
-        if(wanted) select.value=wanted;
-      }
-    }
-  }
 
   function setAddCommandStatus(text,tone){
     var el=document.getElementById("addCommandStatus");
@@ -12818,13 +12050,6 @@
     var name=document.getElementById("addCommandName");
     if(title) title.textContent="Add a button to "+device.name;
     if(name) name.value="";
-    // Default back to IR each time. Carrying the last choice over meant a
-    // single RF device silently turned every later "add command" into an RF
-    // learn, which fails on a remote with no dock in range and reads as a bug.
-    addCommandMode="ir";
-    var modeSelect=document.getElementById("addCommandModeSelect");
-    if(modeSelect) modeSelect.value="ir";
-    updateAddCommandModeUi();
     setAddCommandStatus("");
     if(modal){ modal.classList.add("open"); modal.setAttribute("aria-hidden","false"); }
     if(name) name.focus();
@@ -12835,11 +12060,8 @@
     if(modal){ modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); }
     if(addCommandPollTimer){ window.clearTimeout(addCommandPollTimer); addCommandPollTimer=null; }
     // Leave the receiver in a known state - an abandoned learn would otherwise
-    // keep listening until its own timeout expires. Both are cancelled rather
-    // than only the active mode's, because the user can switch signal type
-    // mid-learn and the other side would be left running.
+    // keep listening until its own timeout expires.
     remoteFetch("/api/ir/learn/cancel",{method:"POST"}).catch(function(){});
-    remoteFetch("/api/rf/learn/cancel",{method:"POST"}).catch(function(){});
     addCommandDevice=null;
     renderAddedDevices();
   }
@@ -12872,8 +12094,6 @@
       return;
     }
 
-    if(addCommandMode==="rf"){ startAddCommandRfLearn(device,name,input,button); return; }
-
     if(button) button.disabled=true;
     setAddCommandStatus("Listening… press “"+name+"” on the original remote now.");
     remoteFetch("/api/ir/learn/start",{method:"POST"}).then(function(){
@@ -12904,61 +12124,12 @@
     });
   }
 
-  // The RF half of startAddCommandLearn(). Same shape as the IR path - start,
-  // poll, hand the capture to finishAddCommand() - but it goes out through a
-  // paired dock's CC1101 and the finished command carries an espNow routing
-  // block so the remote knows to send it back through that dock rather than
-  // firing its own IR LED.
-  function startAddCommandRfLearn(device,name,input,button){
-    var mac=currentAddCommandRfMac();
-    if(!mac){
-      setAddCommandStatus("Pair an ESP-NOW dock first (Settings > OpenRemote Dock).","bad");
-      return;
-    }
-    // An .ir file has no way to express "send this over RF433 through a dock",
-    // so this refuses rather than writing a block that would come back as a
-    // dead infrared button on the next config reload.
-    if(device.fileBacked){
-      setAddCommandStatus("This device is backed by an .ir file, which can only hold infrared codes. Add RF433 buttons to a learned device instead.","bad");
-      return;
-    }
-    if(button) button.disabled=true;
-    setAddCommandStatus("Point the original remote at the dock and press “"+name+"”. Listening for 15 seconds…");
-    remoteFetch("/api/rf/learn/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mac:mac})}).then(function(){
-      function poll(){
-        remoteFetch("/api/rf/learn/status").then(function(result){
-          if(!addCommandDevice) return;                 // modal closed mid-poll
-          if(result.state==="listening"){
-            addCommandPollTimer=window.setTimeout(poll,250);
-            return;
-          }
-          addCommandPollTimer=null;
-          if(button) button.disabled=false;
-          if(!(result.state==="captured" && result.ir && result.ir.data)){
-            setAddCommandStatus(result.error || "No usable RF433 signal was captured. Try again.","bad");
-            return;
-          }
-          finishAddCommand(device,name,result.ir,input,{mac:mac,transport:"rf433"});
-        }).catch(function(error){
-          addCommandPollTimer=null;
-          if(button) button.disabled=false;
-          setAddCommandStatus("RF433 learning failed: "+error.message,"bad");
-        });
-      }
-      poll();
-    }).catch(function(error){
-      if(button) button.disabled=false;
-      setAddCommandStatus("Could not start the dock's RF433 receiver: "+error.message,"bad");
-    });
-  }
-
-  function finishAddCommand(device,name,ir,input,espNow){
+  function finishAddCommand(device,name,ir,input){
     var command={
       id:"cmd_"+Date.now()+"_"+Math.random().toString(16).slice(2),
       name:name,
       ir:ir
     };
-    if(espNow) command.espNow=espNow;
     if(!device.fileBacked){
       device.commands.push(command);
       markSyncChanged();
@@ -12996,12 +12167,6 @@
     var close=document.getElementById("addCommandCloseBtn");
     var modal=document.getElementById("addCommandModal");
     var name=document.getElementById("addCommandName");
-    var mode=document.getElementById("addCommandModeSelect");
-    if(mode) mode.addEventListener("change",function(){
-      addCommandMode=mode.value==="rf" ? "rf" : "ir";
-      updateAddCommandModeUi();
-      setAddCommandStatus("");
-    },false);
     if(learn) learn.addEventListener("click",startAddCommandLearn,false);
     if(done) done.addEventListener("click",closeAddCommandModal,false);
     if(close) close.addEventListener("click",closeAddCommandModal,false);
@@ -13288,7 +12453,7 @@
         pill.type="button";
         pill.className=editingCommands ? "commandPill editing" : "commandPill";
         // Coloured by how the command actually leaves the box, so a mixed
-        // device shows at a glance which buttons need the dock's radio.
+        // device shows at a glance which buttons are not infrared.
         if(isRfCommand(cmd) && !editingCommands) pill.className+=" rf";
         if(editingCommands){
           var label=document.createElement("span");
@@ -13366,58 +12531,6 @@
   }
 
 
-  function updateLearnModeUi(){
-    // RF433 is left selectable even with no paired dock, so the mode and
-    // its animation/graphic can be previewed - learnRfButton() below is
-    // still the real gate and refuses to start without a paired device.
-    var canRf=espNowKnownDevices.length>0;
-    if(learnRfHint) learnRfHint.hidden=learnMode!=="rf" || canRf;
-    var showRfDevice=learnMode==="rf";
-    if(learnRfDeviceRow) learnRfDeviceRow.hidden=!showRfDevice;
-    if(learnRfDeviceSelect && showRfDevice){
-      learnRfDeviceSelect.innerHTML="";
-      // The dropdown is visible for the whole of RF433 mode now, so it needs
-      // to say something when nothing is paired rather than render as an
-      // empty control that reads as broken.
-      if(!espNowKnownDevices.length){
-        var none=document.createElement("option");
-        none.value="";
-        none.disabled=true;
-        none.selected=true;
-        none.textContent="No dock paired";
-        learnRfDeviceSelect.appendChild(none);
-      }
-      espNowKnownDevices.forEach(function(device){
-        var opt=document.createElement("option");
-        opt.value=device.mac;
-        opt.textContent=device.name || device.mac;
-        learnRfDeviceSelect.appendChild(opt);
-      });
-    }
-    if(learnSectionTitle) learnSectionTitle.textContent=learnMode==="rf" ? "Learn RF433" : "Learn IR";
-    if(learnIntroText) learnIntroText.textContent=learnMode==="rf"
-      ? "Teach OpenRemote each button from the original remote via a paired ESP-NOW dock's RF433 receiver."
-      : "Create a device manually by teaching OpenRemote each button from the original remote.";
-    var learnIrBeam=document.getElementById("learnIrBeam");
-    var learnRfWaves=document.getElementById("learnRfWaves");
-    var learnSourceTv=document.getElementById("learnSourceTv");
-    var learnSourceGarage=document.getElementById("learnSourceGarage");
-    if(learnIrBeam) learnIrBeam.hidden=learnMode==="rf";
-    if(learnRfWaves) learnRfWaves.hidden=learnMode!=="rf";
-    if(learnSourceTv) learnSourceTv.hidden=learnMode==="rf";
-    if(learnSourceGarage) learnSourceGarage.hidden=learnMode!=="rf";
-  }
-
-  if(learnModeSelect) learnModeSelect.addEventListener("change",function(){
-    learnMode=learnModeSelect.value==="rf" ? "rf" : "ir";
-    updateLearnModeUi();
-  },false);
-
-  function currentLearnRfMac(){
-    if(learnRfDeviceSelect && !learnRfDeviceRow.hidden && learnRfDeviceSelect.value) return learnRfDeviceSelect.value;
-    return espNowKnownDevices.length ? espNowKnownDevices[0].mac : "";
-  }
-
   function openLearnModal(existingIndex){
     var modal=document.getElementById("learnModal");
     var nameInput=document.getElementById("learnDeviceName");
@@ -13433,9 +12546,6 @@
       });
     }
     if(nameInput) nameInput.value=learnDraft.name;
-    learnMode="ir";
-    if(learnModeSelect) learnModeSelect.value="ir";
-    loadEspNowDevices().then(updateLearnModeUi).catch(updateLearnModeUi);
     if(modal){
       modal.classList.add("open");
       modal.setAttribute("aria-hidden","false");
@@ -13452,10 +12562,7 @@
     }
     if(irLearnPollTimer) window.clearTimeout(irLearnPollTimer);
     irLearnPollTimer=null;
-    if(rfLearnPollTimer) window.clearTimeout(rfLearnPollTimer);
-    rfLearnPollTimer=null;
     remoteFetch("/api/ir/learn/cancel",{method:"POST"}).catch(function(){});
-    remoteFetch("/api/rf/learn/cancel",{method:"POST"}).catch(function(){});
     learnDraft=null;
   }
 
@@ -13515,7 +12622,6 @@
       setLearnPrompt("This device already has the 50-command maximum.");
       return;
     }
-    if(learnMode==="rf") return learnRfButton();
     var input=document.getElementById("learnButtonName");
     var button=document.getElementById("learnButtonBtn");
     var name=(input && input.value ? input.value.trim() : "") || "Button "+(learnDraft.commands.length+1);
@@ -13553,54 +12659,6 @@
       poll();
     }).catch(function(error){
       setLearnPrompt("Could not start the remote IR receiver: "+error.message);
-      if(button) button.disabled=false;
-    });
-  }
-
-  function learnRfButton(){
-    var mac=currentLearnRfMac();
-    if(!mac){
-      setLearnPrompt("Pair an ESP-NOW device first (Settings > OpenRemote Dock).");
-      return;
-    }
-    var input=document.getElementById("learnButtonName");
-    var button=document.getElementById("learnButtonBtn");
-    var name=(input && input.value ? input.value.trim() : "") || "Button "+(learnDraft.commands.length+1);
-    if(button) button.disabled=true;
-    setLearnPrompt("Point the original remote at the dock and press “"+name+"”. Listening for 15 seconds…");
-    remoteFetch("/api/rf/learn/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mac:mac})}).then(function(){
-      function poll(){
-        if(!learnDraft) return;
-        remoteFetch("/api/rf/learn/status").then(function(result){
-          if(!learnDraft) return;
-          if(result.state==="listening"){
-            rfLearnPollTimer=window.setTimeout(poll,250);
-            return;
-          }
-          if(result.state==="captured" && result.ir && result.ir.data){
-            learnDraft.commands.push({
-              id:"learn_"+Date.now()+"_"+Math.random().toString(16).slice(2),
-              name:name,
-              ir:result.ir,
-              espNow:{mac:mac,transport:"rf433"}
-            });
-            if(input) input.value="";
-            renderLearnedCodes();
-            setLearnPrompt("Captured the real RF433 signal for “"+name+"”. Add another button or finish the device.");
-          }else{
-            setLearnPrompt(result.error || "No usable RF433 signal was captured. Try again.");
-          }
-          if(button) button.disabled=false;
-          rfLearnPollTimer=null;
-        }).catch(function(error){
-          setLearnPrompt("RF433 learning failed: "+error.message);
-          if(button) button.disabled=false;
-          rfLearnPollTimer=null;
-        });
-      }
-      poll();
-    }).catch(function(error){
-      setLearnPrompt("Could not start the dock's RF433 receiver: "+error.message);
       if(button) button.disabled=false;
     });
   }
@@ -21446,89 +20504,6 @@
     },false);
   }
 
-  var dockInput=document.getElementById("dockUpdateFile");
-  var dockChoose=document.getElementById("dockUpdateBtn");
-  var dockSend=document.getElementById("dockSendBtn");
-  var dockStatus=document.getElementById("dockUpdateStatus");
-  var dockPoll=null;
-
-  function dockStopPolling(){
-    if(dockPoll){ window.clearInterval(dockPoll); dockPoll=null; }
-  }
-
-  // The remote reports its own progress, because it - not the browser - is the
-  // thing actually pushing chunks at the dock. The upload only gets the image
-  // as far as the SD card.
-  function dockWatchProgress(){
-    dockStopPolling();
-    dockPoll=window.setInterval(function(){
-      remoteFetch("/api/dock/update/status").then(function(data){
-        if(!data || !data.ok) return;
-        var total=data.total||0, sent=data.sent||0;
-        setUpdateProgress("dockUpdateProgress","dockUpdateProgressText",sent,total);
-        if(data.state==="sending"||data.state==="starting"){
-          dockStatus.textContent="Sending to the dock... "+(data.percent||0)+"%";
-        }else if(data.state==="verifying"){
-          dockStatus.textContent="Dock is verifying the image...";
-        }else if(data.state==="done"){
-          dockStatus.textContent="Dock updated. It is restarting on the new firmware.";
-          dockSend.disabled=false; dockStopPolling();
-        }else if(data.state==="failed"){
-          dockStatus.textContent="Dock update failed: "+(data.error||"unknown error");
-          dockSend.disabled=false; dockStopPolling();
-        }
-      }).catch(function(){});
-    },700);
-  }
-
-  if(dockChoose && dockInput){
-    dockChoose.addEventListener("click",function(){ dockInput.click(); },false);
-    dockInput.addEventListener("change",function(){
-      var file=dockInput.files && dockInput.files[0];
-      if(!file) return;
-      if(!/\.bin$/i.test(file.name)){
-        dockStatus.textContent="Choose a .bin file";
-        dockInput.value="";
-        return;
-      }
-      dockChoose.disabled=true;
-      dockSend.disabled=true;
-      dockStatus.textContent="Uploading dock firmware to the SD card...";
-      setUpdateProgress("dockUpdateProgress","dockUpdateProgressText",0,file.size);
-      uploadLargeFile("dock",file,"/api/dock/firmware","firmware",file.name,
-                      "dockUpdateProgress","dockUpdateProgressText").then(function(){
-        setUpdateProgress("dockUpdateProgress","dockUpdateProgressText",file.size,file.size);
-        dockStatus.textContent="Stored. Press Send to Dock when the dock is powered and in range.";
-        dockSend.disabled=false;
-      }).catch(function(error){
-        // The remote refuses remote firmware here, so this is the message that
-        // explains a wrong .bin rather than letting it reach the dock.
-        dockStatus.textContent="Dock firmware upload failed: "+error.message;
-      }).then(function(){
-        dockChoose.disabled=false;
-        dockInput.value="";
-      });
-    },false);
-  }
-
-  if(dockSend){
-    dockSend.addEventListener("click",function(){
-      dockSend.disabled=true;
-      dockStatus.textContent="Asking the remote to start the transfer...";
-      /* remoteFetch, not fetch: it attaches X-OpenRemote-Token. These two dock
-         calls were the only ones in this file using a bare fetch, so they were
-         the only ones arriving unauthenticated - the remote answered 403 with
-         a bare {"ok":false} carrying no error text, and this handler reported
-         the resulting blank as "unknown error". */
-      remoteFetch("/api/dock/update",{method:"POST"}).then(function(){
-        dockWatchProgress();
-      }).catch(function(error){
-        dockStatus.textContent="Could not start: "+error.message;
-        dockSend.disabled=false;
-      });
-    },false);
-  }
-
   function normalizeRemoteIrdbDevice(row){
     row=row || {};
     var commands=Array.isArray(row.commands) ? row.commands : (Array.isArray(row.buttons) ? row.buttons : []);
@@ -21812,7 +20787,6 @@
         applyRemoteStatus({
           wifiEnabled:data.settings.wifiEnabled,
           bluetoothEnabled:data.settings.bluetoothEnabled,
-          espNowEnabled:data.settings.espNowEnabled,
           clockEnabled:data.settings.clockEnabled,
           clock24Hour:data.settings.clock24Hour,
           clockUseInternetTime:data.settings.clockUseInternetTime,

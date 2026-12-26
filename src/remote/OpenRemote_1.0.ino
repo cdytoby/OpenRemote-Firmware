@@ -40,9 +40,7 @@ static constexpr char OPENREMOTE_FIRMWARE_MARKER[] =
 #include <SPI.h>
 #include <SD.h>
 #include <WiFi.h>
-#include <esp_now.h>
 #include <esp_wifi.h>
-#include <esp_rom_crc.h>
 #include <HTTPClient.h>
 #include <NetworkClientSecure.h>
 #include <PubSubClient.h>
@@ -863,30 +861,6 @@ struct DeviceCommand {
   bool showText;
   bool repeatDefault;
   /*
-    The dock this command is addressed to, kept as a MAC and resolved to an
-    index at send time rather than at parse time. Resolving during the config
-    parse meant the answer depended on whether the paired-device list happened
-    to be loaded yet, and went stale the moment a dock was re-paired: the
-    lookup failed, kind stayed RAW instead of becoming ESPNOW, and the command
-    quietly fell through to relayIrToDock() - which forces the transport to IR.
-    An RF433 button therefore came out of the dock's infrared LED, silently,
-    with every log line reporting a perfectly successful send.
-  */
-  uint8_t espNowMac[6];
-  uint8_t espNowTransport;
-  /*
-    Which encoding the payload actually is, kept because `kind` cannot say.
-    ESP-NOW is a routing overlay: a learned code is decoded into RAW timings
-    or PARSED protocol fields exactly as a local command is, and then `kind`
-    is overwritten with ESPNOW so transmitIrCommand() routes it to the dock.
-    That overwrite threw away the only record of which decode had happened,
-    so buildEspNowPayload() - which tests `kind` against RAW and PARSED -
-    matched neither and rejected every single ESP-NOW command with "command
-    has no IR data to send". Values match the wire header's encoding field:
-    0 = PARSED, 1 = RAW.
-  */
-  uint8_t espNowEncoding;
-  /*
     Heap strings rather than fixed arrays. MAX_RUNTIME_DEVICES *
     MAX_DEVICE_COMMANDS is 2400 commands, so a 96-byte topic and a 48-byte
     payload inline would cost roughly 300KB of PSRAM to hold nothing at all
@@ -908,282 +882,9 @@ struct DeviceCommand {
   float haDataValue;
   bool haHasData;
   bool haShowState;     // whether this tile reports the entity's live state
-  enum Kind : uint8_t { NONE, PARSED, RAW, BLE_HID, HOMEBRIDGE, ESPNOW, MQTT,
+  enum Kind : uint8_t { NONE, PARSED, RAW, BLE_HID, HOMEBRIDGE, MQTT,
                         HOMEASSISTANT } kind;
 };
-
-// ESP-NOW transport values for DeviceCommand::espNowTransport - what the
-// paired peer is expected to do with the payload once it arrives.
-static const uint8_t ESPNOW_TRANSPORT_IR = 0;
-static const uint8_t ESPNOW_TRANSPORT_RF433 = 1;
-
-// Where an ordinary IR command is actually emitted.
-//
-// Until now a command reached the dock only if it had been configured with the
-// ESPNOW kind, so every normal IR command went out of the remote's own emitter
-// and the dock never saw one - which is why a paired dock sat there with its
-// LED dark while commands were plainly working. This is the routing that was
-// missing, not a fault in the dock.
-static const uint8_t IR_ROUTE_REMOTE = 0;  // The remote's own emitter only.
-static const uint8_t IR_ROUTE_BOTH   = 1;  // Both with their original overlap.
-static const uint8_t IR_ROUTE_DOCK   = 2;  // The dock only.
-static const uint8_t IR_ROUTE_SEQUENTIAL = 3;  // Remote frame, then dock frame.
-
-// The floor for a held repeat that goes through the dock. A typical captured
-// code runs ~190ms of air time and the dock reports the real figure per burst;
-// 210ms leaves a small margin over that without being noticeably slower to a
-// person holding a volume button.
-static const uint16_t DOCK_MIN_REPEAT_INTERVAL_MS = 210;
-
-// Settings pushed to the dock rather than kept here, so the dock behaves the
-// same however it is woken.
-static const uint32_t ESPNOW_DOCK_SETTINGS_MAGIC = 0x4F524453UL;  // "ORDS"
-static const uint32_t ESPNOW_DOCK_PING_MAGIC     = 0x4F525047UL;  // "ORPG"
-// How long a dock stays "in range" after its last reply. Comfortably longer
-// than the ping cadence, short enough that a dock switched off is noticed.
-static const unsigned long DOCK_PRESENCE_GRACE_MS = 30000UL;
-// Sent as the radio is released, so the dock can put its LED out at the same
-// moment the remote's pill outline goes white instead of waiting to notice
-// the silence.
-static const uint32_t ESPNOW_DOCK_LINK_DOWN_MAGIC = 0x4F524C44UL;  // "ORLD"
-// Dock -> remote, in reply to a ping. Without it the remote knows a dock is
-// there but nothing about what it is running.
-static const uint32_t ESPNOW_DOCK_INFO_MAGIC = 0x4F524449UL;  // "ORDI"
-static const uint32_t ESPNOW_NOWPLAYING_MAGIC = 0x4F524E50UL;  // "ORNP"
-static const uint32_t ESPNOW_MEDIA_TARGET_MAGIC = 0x4F524D54UL;  // "ORMT"
-static const uint32_t ESPNOW_NOWPLAYING_REQ_MAGIC = 0x4F524E52UL;  // "ORNR"
-static const uint32_t ESPNOW_ARTWORK_MAGIC = 0x4F524157UL;        // "ORAW"
-static const uint32_t ESPNOW_ARTWORK_REQUEST_MAGIC = 0x4F524158UL; // "ORAX"
-static const uint32_t ESPNOW_ARTWORK_BEGIN_MAGIC = 0x4F524142UL;   // "ORAB"
-static const uint32_t ESPNOW_ARTWORK_DATA_MAGIC = 0x4F524144UL;    // "ORAD"
-static const uint32_t ESPNOW_ARTWORK_END_MAGIC = 0x4F524145UL;     // "ORAE"
-static const uint32_t ESPNOW_ARTWORK_ACK_MAGIC = 0x4F52414BUL;     // "ORAK"
-static const uint16_t ESPNOW_ARTWORK_CHUNK_BYTES = 160;
-static const uint16_t ESPNOW_ARTWORK_DIMENSION = 96;
-
-// Dock -> remote: the identity of the poster for the current title. The URL is
-// only a cache key; the remote must never fetch it over Wi-Fi. Poster bytes are
-// supplied separately by the dock over ESP-NOW.
-struct __attribute__((packed)) EspNowArtworkPacket {
-  uint32_t magic;
-  char url[200];
-};
-static_assert(sizeof(EspNowArtworkPacket) == 204,
-              "artwork layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowArtworkRequestPacket {
-  uint32_t magic;
-  char url[200];
-};
-
-struct __attribute__((packed)) EspNowArtworkBeginPacket {
-  uint32_t magic;
-  uint32_t transferId;
-  uint32_t totalBytes;
-  uint32_t crc32;
-  uint16_t width;
-  uint16_t height;
-  char url[200];
-};
-
-struct __attribute__((packed)) EspNowArtworkDataPacket {
-  uint32_t magic;
-  uint32_t transferId;
-  uint32_t seq;
-  uint16_t len;
-  uint8_t data[ESPNOW_ARTWORK_CHUNK_BYTES];
-};
-
-struct __attribute__((packed)) EspNowArtworkEndPacket {
-  uint32_t magic;
-  uint32_t transferId;
-  uint32_t crc32;
-};
-
-struct __attribute__((packed)) EspNowArtworkAckPacket {
-  uint32_t magic;
-  uint32_t transferId;
-  uint32_t nextSeq;
-  uint8_t status;
-};
-
-static_assert(sizeof(EspNowArtworkBeginPacket) == 220,
-              "artwork begin exceeds ESP-NOW payload");
-static_assert(sizeof(EspNowArtworkDataPacket) == 174,
-              "artwork data exceeds proven ESP-NOW payload");
-static const uint32_t ESPNOW_CAST_SCAN_MAGIC = 0x4F524353UL;   // "ORCS"
-
-// Remote -> dock: send what is playing, now. See serviceMediaRadio().
-struct __attribute__((packed)) EspNowNowPlayingRequestPacket {
-  uint32_t magic;
-};
-static const uint32_t ESPNOW_CAST_LIST_MAGIC = 0x4F52434CUL;   // "ORCL"
-
-// Remote -> dock: look for Chromecasts now, and say what you find.
-struct __attribute__((packed)) EspNowCastScanPacket {
-  uint32_t magic;
-};
-
-/*
-  Dock -> remote: the Chromecasts on the network, by advertised name, so
-  WebConfig can offer them as a list. Six names of thirty-two characters is
-  197 bytes with the header - inside one ESP-NOW frame, so nothing has to be
-  reassembled.
-*/
-struct __attribute__((packed)) EspNowCastListPacket {
-  uint32_t magic;
-  uint8_t count;
-  char names[6][32];
-};
-static_assert(sizeof(EspNowCastListPacket) == 197,
-              "cast list layout drifted from the dock");
-
-// Last list the dock reported, held for WebConfig to read back.
-char castDiscoveredNames[6][32] = {};
-uint8_t castDiscoveredCount = 0;
-volatile bool castListDirty = false;
-volatile bool castListRequestPending = false;
-volatile bool adbControlPending = false;
-volatile bool adbControlReplyReady = false;
-volatile uint8_t adbControlStatus = 0;
-char adbControlMessage[96] = "";
-
-/*
-  Remote -> dock: the one Chromecast the media widget is about.
-
-  The remote decides, because it is the end that knows which device the user
-  is actually on - either the device the widget is pinned to, or the device
-  page currently open. The dock then watches that one and nothing else, rather
-  than rotating through every Chromecast in the house and reporting whichever
-  happened to be playing.
-*/
-struct __attribute__((packed)) EspNowMediaTargetPacket {
-  uint32_t magic;
-  char name[32];
-};
-static_assert(sizeof(EspNowMediaTargetPacket) == 36,
-              "media target layout drifted from the dock");
-
-/*
-  Dock -> remote, for the media widget.
-
-  The dock does the Chromecast polling because it is mains powered and always
-  on; doing it from here would mean waking the radio every few seconds, which
-  is the opposite of what a battery remote should do. The dock only sends when
-  something meaningful changes - the position clock is advanced here between
-  updates, so a ticking timer costs no frames at all.
-*/
-struct __attribute__((packed)) EspNowNowPlayingPacket {
-  uint32_t magic;
-  uint8_t valid;
-  uint8_t playing;
-  uint32_t position;
-  uint32_t duration;
-  char title[128];
-  char subtitle[48];
-  char source[24];
-};
-static_assert(sizeof(EspNowNowPlayingPacket) == 214,
-              "now playing layout drifted from the dock");
-// Homebridge relayed through the dock. The dock is mains powered and holds its
-// Wi-Fi association open, so it can issue the HTTP call immediately, where the
-// remote would have to bring a radio up and associate first - seconds, every
-// time.
-static const uint32_t ESPNOW_DOCK_WIFI_MAGIC   = 0x4F525743UL;  // "ORWC"
-static const uint32_t ESPNOW_DOCK_HBCFG_MAGIC  = 0x4F524843UL;  // "ORHC"
-static const uint32_t ESPNOW_HOMEBRIDGE_MAGIC  = 0x4F524842UL;  // "ORHB"
-static const uint32_t ESPNOW_HOMEBRIDGE_RESULT_MAGIC = 0x4F524852UL;  // "ORHR"
-// --- MQTT over the dock ---
-static const uint32_t ESPNOW_DOCK_MQTTCFG_MAGIC   = 0x4F524D43UL;  // "ORMC"
-static const uint32_t ESPNOW_MQTT_PUBLISH_MAGIC   = 0x4F524D50UL;  // "ORMP"
-static const uint32_t ESPNOW_MQTT_RESULT_MAGIC    = 0x4F524D52UL;  // "ORMR"
-static const uint32_t ESPNOW_MQTT_SUBSCRIBE_MAGIC = 0x4F524D53UL;  // "ORMS"
-static const uint32_t ESPNOW_MQTT_STATE_MAGIC     = 0x4F524D54UL;  // "ORMT"
-// --- Home Assistant over the dock ---
-static const uint32_t ESPNOW_DOCK_HACFG_MAGIC  = 0x4F524143UL;  // "ORAC"
-static const uint32_t ESPNOW_DOCK_HATOKEN_MAGIC = 0x4F524154UL; // "ORAT"
-static const uint32_t ESPNOW_HA_CALL_MAGIC     = 0x4F524148UL;  // "ORAH"
-static const uint32_t ESPNOW_HA_RESULT_MAGIC   = 0x4F524152UL;  // "ORAR"
-static const uint32_t ESPNOW_HA_WATCH_MAGIC    = 0x4F524157UL;  // "ORAW"
-static const uint32_t ESPNOW_HA_STATE_MAGIC    = 0x4F524153UL;  // "ORAS"
-static const uint32_t ESPNOW_DOCK_IDENTIFY_MAGIC = 0x4F524944UL;  // "ORID"
-static const uint32_t ESPNOW_ADB_CONTROL_MAGIC   = 0x4F524441UL;  // "ORDA"
-static const uint32_t ESPNOW_ADB_RESULT_MAGIC    = 0x4F524452UL;  // "ORDR"
-
-struct __attribute__((packed)) EspNowDockInfoPacket {
-  uint32_t magic;
-  char version[8];
-  char name[24];
-  // Whether a CC1101 answered on the dock's SPI pins. Without it, a dock with
-  // no radio fitted and a dock nobody pointed a remote control at both arrive
-  // as the same learn timeout.
-  uint8_t rfPresent;
-};
-static_assert(sizeof(EspNowDockInfoPacket) == 37, "dock info layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowDockSettingsPacket {
-  uint32_t magic;
-  uint8_t rfEnabled;       // RF433 receiver/transmitter on the dock.
-  uint8_t ledOnTransmit;   // Blink the dock's LED when it transmits.
-  // Status LED brightness, 5-100%. A dock older than 1.83 ignores it, and a
-  // dock reading 0 from an older remote lights the LED fully.
-  uint8_t ledBrightness;
-  uint8_t reserved;
-};
-static_assert(sizeof(EspNowDockSettingsPacket) == 8, "dock settings layout drifted from the dock");
-
-/*
-  Weather and time through the dock - see requestDockData(). The remote asks
-  (ORDQ) when it needs something; the dock answers (ORDU) from what it keeps.
-*/
-static const uint32_t ESPNOW_DOCK_DATA_REQ_MAGIC = 0x4F524451UL;  // "ORDQ"
-static const uint32_t ESPNOW_DOCK_DATA_MAGIC     = 0x4F524455UL;  // "ORDU"
-static const uint8_t DOCK_DATA_WANT_TIME = 0x01;
-static const uint8_t DOCK_DATA_WANT_WEATHER = 0x02;
-static const uint8_t DOCK_DATA_TIME_VALID = 0x01;
-static const uint8_t DOCK_DATA_WEATHER_VALID = 0x02;
-static const uint8_t DOCK_DATA_RANGE_VALID = 0x04;
-static const uint8_t DOCK_DATA_WIFI_CONFIGURED = 0x08;
-
-struct __attribute__((packed)) EspNowDockDataRequestPacket {
-  uint32_t magic;
-  uint8_t wants;
-  uint8_t intervalHours;
-  uint8_t locationValid;
-  uint8_t reserved;
-  float latitude;
-  float longitude;
-  char timezone[48];     // POSIX TZ rule, for the 2am-anchored weather slots
-};
-static_assert(sizeof(EspNowDockDataRequestPacket) == 64, "dock data request layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowDockDataPacket {
-  uint32_t magic;
-  uint8_t flags;
-  uint32_t epoch;                // UTC seconds, as the dock sends the frame
-  uint32_t weatherFetchedEpoch;  // UTC seconds the reading was fetched, 0 unknown
-  float temperatureC;
-  float highC;
-  float lowC;
-  int16_t code;                  // WMO weather code; worded here
-};
-static_assert(sizeof(EspNowDockDataPacket) == 27, "dock data layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowAdbControlPacket {
-  uint32_t magic;
-  uint8_t action;              // 0 status, 1 authorize/check address, 2 forget.
-  char address[48];
-  char code[7];
-};
-
-struct __attribute__((packed)) EspNowAdbResultPacket {
-  uint32_t magic;
-  uint8_t status;              // 0 no target, 1 disconnected, 2 connected, 3 forgotten.
-  char message[96];
-};
-
-static_assert(sizeof(EspNowAdbControlPacket) == 60, "ADB control layout drifted from the dock");
-static_assert(sizeof(EspNowAdbResultPacket) == 101, "ADB result layout drifted from the dock");
 
 struct PhysicalBinding {
   uint8_t deviceIndex;
@@ -1339,14 +1040,6 @@ struct WidgetSettings {
   char mediaExpandedWallpaper[96];
   bool mediaUseNamedDevice;
   char mediaDeviceId[48];
-  /*
-    The name the Chromecast advertises to the network, which is usually not
-    what the device is called here - "Chromecast" in a device list against
-    "Lounge Room TV" on the air. Nothing can connect those two names
-    automatically, so this is asked for directly rather than guessed at.
-  */
-  char mediaCastName[32];
-  bool mediaViaDock;
   bool mediaAutoExpand;
   bool mediaArtwork;
 
@@ -1363,7 +1056,7 @@ struct WidgetSettings {
 WidgetSettings widgetSettings = {
   false, "", "", "", 0.0f, 0.0f, false, false, true, 6,
   false, "", "", true, false, 20, 0,
-  false, "", "", false, "", "", true, true, true,
+  false, "", "", false, "", true, true,
   false, "", "", POWER_RANGE_DEFAULT
 };
 
@@ -1448,9 +1141,9 @@ time_t weatherLastSlotEpoch = 0;
 
   position/duration are in seconds and positionAtMs records when the position
   was last known to be true, so the progress bar can be advanced locally
-  between updates instead of polling the player once a second. Nothing fills
-  this in yet - the Cast client is the next piece of work - so a Media widget
-  currently draws its "nothing playing" face.
+  between updates instead of polling the player once a second. Nothing on the
+  remote fills this in, so a Media widget draws its "nothing playing" face;
+  only ORUSB MEDIADEMO sets it, for screenshots.
 */
 struct NowPlaying {
   bool valid;
@@ -1687,7 +1380,6 @@ static const uint32_t BUTTON_WAKE_WINDOW_MS = 8000UL;
 bool raiseToWake = true;
 bool irRepeatEnabled = true;
 bool chromecastRepeatEnabled = true;
-bool rfRepeatEnabled = true;
 uint16_t physicalRepeatDelayMs = 400;
 uint8_t physicalRepeatRateHz = 9;
 uint8_t buttonBacklightBrightness = 100;
@@ -1722,7 +1414,7 @@ uint64_t manualClockEpoch = 0;
   Whether the wall clock holds the real time (5.88). time() >= 1700000000 is
   not enough: a cold boot seeds a placeholder date that passes that test, and
   the battery model measured a ~300 day "discharge" across the jump to the
-  real time. Set only by NTP, the dock, or the user setting the time; carried
+  real time. Set only by NTP or the user setting the time; carried
   across deep sleep, where the RTC keeps counting, and lost on any other boot.
 */
 RTC_DATA_ATTR bool rtcWallClockTrusted = false;
@@ -1736,16 +1428,6 @@ String homebridgeUsername;
 String homebridgePassword;
 String homebridgeToken;
 String remoteName = "OpenRemote";
-uint8_t irRoute = IR_ROUTE_REMOTE;
-bool dockRfEnabled = true;
-bool dockLedOnTransmit = true;
-uint8_t dockLedBrightness = 100;   // The dock's status LED, percent, 5-100.
-
-// Send Homebridge commands through the dock rather than from here. Off by
-// default: it only works once the dock has the Wi-Fi and Homebridge details,
-// and quietly changing where commands originate would be a poor surprise.
-bool homebridgeViaDock = false;
-
 /*
   MQTT broker.
 
@@ -1765,7 +1447,6 @@ bool homebridgeViaDock = false;
 bool haEnabled = false;
 String haBaseUrl;
 String haToken;
-bool haViaDock = true;
 
 bool mqttEnabled = false;
 String mqttHost;
@@ -1773,70 +1454,6 @@ uint16_t mqttPort = 1883;
 String mqttUsername;
 String mqttPassword;
 String mqttClientId;
-bool mqttViaDock = true;
-volatile bool homebridgeDockPending = false;
-volatile bool homebridgeConfigPushWanted = false;
-volatile bool mqttConfigPushWanted = false;
-volatile bool homebridgeDockOk = false;
-volatile int homebridgeDockStatus = 0;
-char homebridgeDockErrorText[64] = {0};
-// Bring the dock link up when the remote wakes, rather than waiting for the
-// first command. Off by default: picking the remote off a table is not a
-// commitment to send anything - the accelerometer sees every nudge - so this
-// spends battery on a link usually never used. Worth having for anyone who
-// would rather trade that for the first press feeling identical to the rest of
-// a burst, which is exactly the trade it is.
-// ESP-NOW transmit power, 0 = Low, 1 = Medium, 2 = High. Held as an index
-// rather than a raw value because the driver's unit is quarter-dBm and the
-// legal range is 8..84 - numbers that mean nothing on a settings row.
-uint8_t espNowTxPower = 2;
-static const int8_t ESPNOW_TX_POWER_LEVELS[3] = {34, 60, 78};  // 8.5 / 15 / 19.5 dBm
-static const char *ESPNOW_TX_POWER_OPTIONS = "Low\nMedium\nHigh";
-// "Online" means the dock acknowledged our last unicast at the MAC layer. That
-// is a real link check and costs no dock firmware: ESP-NOW acks every unicast,
-// so a powered dock in range answers whether or not it understands the payload.
-volatile bool dockLinkOnline = false;
-volatile bool espNowSendWaiting = false;
-volatile bool espNowSendSucceeded = false;
-// Kept so a failure can be reported by the caller that cares, rather than
-// vanishing inside the retry helper.
-esp_err_t espNowLastSendError = ESP_OK;
-unsigned long dockLastAckMs = 0;
-unsigned long dockNextPingMs = 0;
-uint8_t dockPairAckMac[6] = {0};
-uint8_t dockPairAckRetriesLeft = 0;
-unsigned long dockPairAckNextMs = 0;
-bool dockPairAckSent = false;
-// Set from the ESP-NOW send callback (Wi-Fi task); acted on in loop(), because
-// LVGL objects must only be touched from the UI task.
-volatile bool dockLinkIndicatorDirty = false;
-// What the dock last told us about itself. Empty until it answers a ping.
-char dockReportedVersion[9] = {0};
-
-// On-demand ESP-NOW.
-//
-// 3.61 held the whole Wi-Fi station up whenever a dock was paired, which cost
-// standby current all day for a radio used a few seconds at a time. It did that
-// because ESP-NOW was tied to networkStackActive - a full association: connect,
-// authenticate, DHCP, seconds of work.
-//
-// ESP-NOW needs none of that. It needs the radio powered and parked on the
-// right channel, which is a mode change and a channel set - no AP, no DHCP, no
-// router involved at all. The radio is brought up on demand and dropped as
-// soon as the operation that requested it finishes.
-//
-// The channel is the catch: a dock locks onto whichever channel it first heard
-// the remote on, so standalone mode has to use that same channel rather than
-// whatever the radio defaults to. It is remembered here and in NVS.
-bool espNowStandalone = false;
-unsigned long lastEspNowPsAssertMs = 0;      // We brought the radio up ourselves.
-uint8_t espNowChannel = 0;          // 0 = not yet known.
-// Sweep bounds for espNowRecoverChannel(). 1-13 is the 2.4GHz set every
-// region shares; 14 is Japan-only and no ESP32 defaults to it.
-static const uint8_t ESPNOW_CHANNEL_MIN = 1;
-static const uint8_t ESPNOW_CHANNEL_MAX = 13;
-bool espNowRecoverChannel(const uint8_t mac[6], const uint8_t *payload, size_t len);
-uint32_t espNowLastBringUpMs = 0;   // Measured, so the cost is known not guessed.
 char sdStatusText[64] = "Not checked";
 
 enum SettingsView {
@@ -1850,8 +1467,6 @@ enum SettingsView {
   SETTINGS_DISPLAY,
   SETTINGS_BUTTONS,
   SETTINGS_DEBUG,
-  SETTINGS_DOCK,
-  SETTINGS_DOCK_RENAME,
   SETTINGS_BATTERY,
   SETTINGS_BACKUP,
   SETTINGS_ABOUT,
@@ -1898,7 +1513,7 @@ lv_indev_t *physicalNavInputDevice = nullptr;
 uint32_t physicalNavCurrentKey = 0;
 // Tracks every object addPhysicalNavFocusable() has registered on the
 // current screen, in registration order, so a same-screen rebuild (a
-// switch toggling, a slider moving, the ESP-NOW list changing - anything
+// switch toggling, a slider moving - anything
 // that calls renderSettingsPage() again for the SAME settingsView) can
 // restore which one was focused and how far the page had scrolled,
 // instead of every rebuild snapping back to the first row and the top of
@@ -1923,7 +1538,7 @@ lv_color_t lvRgb(uint8_t r, uint8_t g, uint8_t b);
 // makeSettingRow()'s row it wasn't noticeably visible against this panel
 // styling. An explicit outline, applied to every object added to
 // physicalNavGroup, replaces relying on the theme default. Same accent
-// colour already used for the ESP-NOW/device picker modals' borders, so
+// colour already used for the device picker modal's borders, so
 // it reads as "this app's highlight colour" rather than a new one.
 void ensurePhysicalNavFocusStyle() {
   if (physicalNavFocusStyleReady) return;
@@ -2593,386 +2208,6 @@ unsigned long bleForgetPairingDeadlineMs = 0;
 unsigned long blePairingUntilMs = 0;
 bool blePairingSleepHeld = false;
 
-// ---------------------------------------------------------------------------
-// ESP-NOW paired devices (blaster docks) - see 3.07 changelog entry.
-// ---------------------------------------------------------------------------
-static const uint8_t MAX_ESPNOW_DEVICES = 8;
-static const uint32_t ESPNOW_ANNOUNCE_MAGIC = 0x4F52454EUL;  // "OREN"
-static const uint32_t ESPNOW_RF_LEARN_START_MAGIC = 0x4F524C53UL;  // "ORLS"
-static const uint32_t ESPNOW_RF_LEARN_RESULT_MAGIC = 0x4F524C52UL;  // "ORLR"
-static const uint32_t ESPNOW_PAIR_ACK_MAGIC = 0x4F525041UL;  // "ORPA"
-
-// Firmware transfer, remote -> dock. The dock acks every chunk, so this is
-// stop-and-wait: the remote never runs ahead of a dock busy writing flash, and
-// a lost frame costs one retry rather than the whole image.
-//
-// These four must stay byte-identical with OpenRemote_Dock.ino, where the same
-// static_asserts guard them from the other side.
-static const uint32_t ESPNOW_OTA_BEGIN_MAGIC = 0x4F524F42UL;  // "OROB"
-static const uint32_t ESPNOW_OTA_DATA_MAGIC  = 0x4F524F44UL;  // "OROD"
-static const uint32_t ESPNOW_OTA_END_MAGIC   = 0x4F524F45UL;  // "OROE"
-static const uint32_t ESPNOW_OTA_ACK_MAGIC   = 0x4F524F41UL;  // "OROA"
-
-// 4 magic + 4 seq + 2 len + 240 payload is exactly ESP-NOW's 250 byte ceiling.
-// 160, not 240. A 240 byte chunk plus its 10 byte header is exactly 250, which
-// is ESP_NOW_MAX_DATA_LEN - the very top of what ESP-NOW will carry - and at
-// that size the frame was being acknowledged by the receiving radio and then
-// discarded by the receiving ESP-NOW stack before any callback ran. From the
-// sending side it looked like a perfect send into silence, which is why it
-// survived so many rounds of looking elsewhere.
-//
-// Measured on this link rather than guessed: a 5 byte ping, a 9 byte ack, a 20
-// byte OTA begin and a 179 byte raw IR command all cross reliably, and only the
-// 250 byte chunk never arrived. 160 + 10 = 170 sits inside everything proven to
-// work. It costs about 35% more chunks on a transfer that happens rarely, which
-// is a trade worth making for one that completes.
-static const uint16_t ESPNOW_OTA_CHUNK_BYTES = 160;
-
-struct __attribute__((packed)) EspNowOtaBeginPacket {
-  uint32_t magic;
-  uint32_t totalBytes;
-  uint32_t crc32;
-  char version[8];
-};
-
-struct __attribute__((packed)) EspNowOtaDataHeader {
-  uint32_t magic;
-  uint32_t seq;
-  uint16_t len;
-};
-
-struct __attribute__((packed)) EspNowOtaEndPacket {
-  uint32_t magic;
-  uint32_t crc32;
-};
-
-struct __attribute__((packed)) EspNowOtaAckPacket {
-  uint32_t magic;
-  uint32_t seq;
-  uint8_t status;
-};
-
-static const uint8_t OTA_ACK_OK = 0;
-static const uint8_t OTA_ACK_BEGIN_REFUSED = 1;
-static const uint8_t OTA_ACK_WRITE_FAILED = 2;
-static const uint8_t OTA_ACK_VERIFY_FAILED = 3;
-static const uint8_t OTA_ACK_COMPLETE = 4;
-// Added to the dock in 1.19 and never mirrored here, which is the bug that
-// broke every dock update since. The dock sends this when it gives up waiting;
-// the remote did not recognise it, fell past all four known error codes, and
-// took an ABORT for an ACCEPTANCE.
-static const uint8_t OTA_ACK_STALLED = 5;
-
-static_assert(sizeof(EspNowOtaBeginPacket) == 20, "OTA begin layout drifted from the dock");
-static_assert(sizeof(EspNowOtaDataHeader) == 10, "OTA data header layout drifted from the dock");
-static_assert(sizeof(EspNowOtaEndPacket) == 8, "OTA end layout drifted from the dock");
-static_assert(sizeof(EspNowOtaAckPacket) == 9, "OTA ack layout drifted from the dock");
-static_assert(sizeof(EspNowOtaDataHeader) + ESPNOW_OTA_CHUNK_BYTES == 170,
-              "OTA data frame must exactly fill the ESP-NOW payload");
-
-static const char DOCK_FIRMWARE_PATH[] = "/dock/firmware.bin";
-static const uint32_t DOCK_OTA_ACK_TIMEOUT_MS = 400;
-static const uint8_t DOCK_OTA_MAX_RETRIES = 8;
-// Begin and end are not data chunks and must not be timed like them.
-//
-// The dock answers a begin only after esp_ota_begin(), which ERASES the whole
-// target partition - a megabyte of flash on the C3, and several seconds during
-// which the dock cannot answer anything. The old budget for that was
-// 400ms x 8 = 3.2 seconds, so the remote always gave up first, reported "the
-// dock stopped responding", and left the dock erasing for an update that had
-// already been abandoned. The dock then sat waiting for data that would never
-// come and timed out too - both ends blaming the other, which is exactly what
-// the two logs showed. The end frame is the same shape of problem: the dock
-// verifies the whole image before answering.
-//
-// 15 seconds, not 6. A dual capture of a successful transfer measured the
-// begin-phase erase at 5.72 seconds against the old 6000ms budget - about 280ms
-// of headroom on a run that happened to pass. The failure mode past that edge
-// is not a clean retry: the retry arrives while the dock is still erasing, the
-// dock takes it as a fresh begin, calls esp_ota_abort() and erases the whole
-// 0x1E0000 slot AGAIN, and the remote's next timeout lands in that second erase
-// the same way. Each attempt makes the next one likelier to fail.
-//
-// Nothing is lost by waiting longer. This is a ceiling, not a delay: the
-// acceptance ack ends the wait the instant it arrives, and the dock repeats
-// that ack every second until data starts flowing, so a genuinely dead dock
-// still fails in 15s x 5 rather than hanging. The end frame gets the same
-// budget for the same reason - it verifies the whole image before answering.
-static const uint32_t DOCK_OTA_SLOW_TIMEOUT_MS = 15000;
-static const uint8_t DOCK_OTA_SLOW_MAX_RETRIES = 5;
-
-enum DockOtaState : uint8_t {
-  DOCK_OTA_IDLE = 0,
-  DOCK_OTA_BEGIN,
-  DOCK_OTA_DATA,
-  DOCK_OTA_END,
-  DOCK_OTA_DONE,
-  DOCK_OTA_FAILED,
-};
-
-DockOtaState dockOtaState = DOCK_OTA_IDLE;
-uint8_t dockOtaDeviceIndex = 0;
-File dockOtaFile;
-uint32_t dockOtaTotalBytes = 0;
-uint32_t dockOtaSentBytes = 0;
-uint32_t dockOtaSeq = 0;
-uint32_t dockOtaCrc = 0;
-char dockOtaVersion[9] = {0};
-unsigned long dockOtaLastSendMs = 0;
-uint8_t dockOtaRetries = 0;
-String dockOtaError;
-// Set for the whole of dockOtaPrepare(), which brings the ESP-NOW link up and
-// then spends over a second checksumming a 1.4MB image off the SD card before
-// it can set dockOtaState. loop() runs on the other core throughout that gap,
-// and serviceEspNow()'s "nothing is in flight, put the radio away" rule saw an
-// idle dockOtaState and released the link that had just been raised for this
-// transfer - measured at 1131ms wide. The begin frame then went out into a
-// deinitialised stack ("esp now not init!"), and because nothing re-raises the
-// link mid-transfer, all six attempts failed the same way and the remote
-// reported a dock that had never heard anything at all.
-volatile bool dockOtaPreparing = false;
-volatile uint32_t dockOtaAckedSeq = 0;
-volatile uint8_t dockOtaAckStatus = 0;
-volatile bool dockOtaAckPending = false;
-static const uint32_t ESPNOW_SCAN_TIMEOUT_MS = 20000UL;
-static const uint32_t ESPNOW_RF_LEARN_TIMEOUT_MS = 15000UL;
-static const size_t ESPNOW_MAX_PAYLOAD_BYTES = 250;
-
-struct EspNowPairedDevice {
-  uint8_t mac[6];
-  char name[24];
-  // Learned from the dock's info reply, not stored: a dock that has never
-  // introduced itself since boot leaves rfKnown false, and nothing is
-  // refused on a guess.
-  bool rfKnown;
-  bool rfPresent;
-  // Per dock rather than one global pair, so a second dock is not described
-  // using the first one's firmware and reachability. Both come from that
-  // dock's own reply to a ping, so "in range" means it actually answered
-  // rather than that it is merely on the paired list.
-  char version[9];
-  unsigned long lastSeenMs;
-};
-
-struct EspNowCandidate {
-  uint8_t mac[6];
-  char name[24];
-};
-
-// Wire format broadcast by a dock in pairing mode - magic-tagged so stray
-// 2.4GHz traffic during the scan window can't be mistaken for a real dock.
-struct __attribute__((packed)) EspNowAnnouncePacket {
-  uint32_t magic;
-  char name[24];
-};
-
-// Sent remote -> dock the moment a dock is paired, so the dock can say so on
-// its own LED.
-//
-// Pairing used to be silent from the dock's point of view: the remote stored
-// the new device and sent nothing, so a dock had no way to know it had been
-// paired and could only infer it from the first command that arrived - which
-// might be minutes later, or not until the next time someone used the remote.
-// The dock firmware already accepts this packet, so nothing there needs to
-// change; it just stops having to guess.
-struct __attribute__((packed)) EspNowPairAckPacket {
-  uint32_t magic;
-  char name[24];  // The remote's name, so a dock can show who paired with it.
-};
-
-// Sent remote -> dock to open an RF433 receive window - dock firmware
-// doesn't exist yet, so this is only ever transmitted, never answered, until
-// it does. See the 3.08 changelog entry.
-
-// --- Homebridge over the dock ---------------------------------------------
-// Wi-Fi credentials and Homebridge details travel as two packets rather than
-// one, so each stays comfortably inside a single 250-byte ESP-NOW frame.
-struct __attribute__((packed)) EspNowDockWifiPacket {
-  uint32_t magic;
-  char ssid[33];
-  char password[65];
-};
-static_assert(sizeof(EspNowDockWifiPacket) == 102, "dock Wi-Fi config layout drifted from the dock");
-
-// The dock logs in and manages its own token, so the remote never has to hand
-// one over or keep it fresh.
-struct __attribute__((packed)) EspNowDockHomebridgePacket {
-  uint32_t magic;
-  char address[65];
-  char username[33];
-  char password[65];
-};
-static_assert(sizeof(EspNowDockHomebridgePacket) == 167, "dock Homebridge config layout drifted from the dock");
-
-// Mirrors the Homebridge fields DeviceCommand carries, so the dock can perform
-// set, toggle and relative-step itself rather than the remote reading a value
-// first and sending only the answer.
-struct __attribute__((packed)) EspNowHomebridgePacket {
-  uint32_t magic;
-  uint8_t operation;    // 0 = set, 1 = toggle, 2 = step
-  uint8_t valueType;    // 0 = string, 1 = bool, 2 = number
-  float value;
-  float step;
-  float minimum;
-  float maximum;
-  char accessoryId[72];
-  char characteristic[40];
-  char stringValue[28];
-};
-static_assert(sizeof(EspNowHomebridgePacket) == 162, "Homebridge command layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowHomebridgeResultPacket {
-  uint32_t magic;
-  uint8_t ok;
-  int16_t httpStatus;
-  char error[64];
-};
-static_assert(sizeof(EspNowHomebridgeResultPacket) == 71, "Homebridge result layout drifted from the dock");
-
-/* --- MQTT over the dock ---------------------------------------------------
-   The dock is the natural home for MQTT. It is mains powered and already
-   holds Wi-Fi up permanently for the Homebridge relay, so it can keep a
-   broker session and its subscriptions alive; the remote cannot, because its
-   radio is off whenever nothing needs it.
-
-   Every layout below is pinned with a static_assert and must match the dock
-   firmware byte for byte. */
-struct __attribute__((packed)) EspNowDockMqttPacket {
-  uint32_t magic;
-  uint16_t port;
-  uint8_t enabled;
-  char host[65];
-  char username[33];
-  char password[65];
-  char clientId[33];
-};
-static_assert(sizeof(EspNowDockMqttPacket) == 203, "dock MQTT config layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowMqttPublishPacket {
-  uint32_t magic;
-  uint8_t qos;
-  uint8_t retain;
-  char topic[96];
-  char payload[96];
-};
-static_assert(sizeof(EspNowMqttPublishPacket) == 198, "MQTT publish layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowMqttResultPacket {
-  uint32_t magic;
-  uint8_t ok;
-  char error[64];
-};
-static_assert(sizeof(EspNowMqttResultPacket) == 69, "MQTT result layout drifted from the dock");
-
-/* One topic per frame. total is how many frames make up this list, so the
-   dock knows when it has the whole thing; total 0 clears every subscription. */
-struct __attribute__((packed)) EspNowMqttSubscribePacket {
-  uint32_t magic;
-  uint8_t index;
-  uint8_t total;
-  char topic[96];
-};
-static_assert(sizeof(EspNowMqttSubscribePacket) == 102, "MQTT subscribe layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowMqttStatePacket {
-  uint32_t magic;
-  char topic[96];
-  char value[64];
-};
-static_assert(sizeof(EspNowMqttStatePacket) == 164, "MQTT state layout drifted from the dock");
-
-/* --- Home Assistant over the dock ------------------------------------------
-   The access token is a JWT of roughly 180 characters, which will not fit in
-   one 250-byte frame beside a URL, so it arrives in numbered chunks and is
-   reassembled on the dock. Layouts are pinned on both sides. */
-struct __attribute__((packed)) EspNowDockHaConfigPacket {
-  uint32_t magic;
-  uint8_t enabled;
-  char baseUrl[97];
-};
-static_assert(sizeof(EspNowDockHaConfigPacket) == 102, "dock HA config layout drifted from the dock");
-
-static const uint8_t HA_TOKEN_CHUNK = 120;
-static const uint8_t HA_TOKEN_MAX_CHUNKS = 3;
-
-struct __attribute__((packed)) EspNowDockHaTokenPacket {
-  uint32_t magic;
-  uint8_t index;
-  uint8_t total;
-  char chunk[HA_TOKEN_CHUNK + 1];
-};
-static_assert(sizeof(EspNowDockHaTokenPacket) == 127, "dock HA token layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowHaCallPacket {
-  uint32_t magic;
-  uint8_t hasData;
-  float dataValue;
-  char entityId[64];
-  char service[40];
-  char dataKey[24];
-};
-static_assert(sizeof(EspNowHaCallPacket) == 137, "HA call layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowHaResultPacket {
-  uint32_t magic;
-  uint8_t ok;
-  int16_t httpStatus;
-  char error[64];
-};
-static_assert(sizeof(EspNowHaResultPacket) == 71, "HA result layout drifted from the dock");
-
-/* Which entities the dock should watch. One per frame, numbered, so a
-   shrinking list replaces the old one rather than accumulating. */
-struct __attribute__((packed)) EspNowHaWatchPacket {
-  uint32_t magic;
-  uint8_t index;
-  uint8_t total;
-  char entityId[64];
-};
-static_assert(sizeof(EspNowHaWatchPacket) == 70, "HA watch layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowHaStatePacket {
-  uint32_t magic;
-  char entityId[64];
-  char state[48];
-};
-static_assert(sizeof(EspNowHaStatePacket) == 116, "HA state layout drifted from the dock");
-
-struct __attribute__((packed)) EspNowRfLearnStartPacket {
-  uint32_t magic;
-  uint32_t timeoutMs;
-};
-
-// Sent dock -> remote once a signal is captured (or the window times out
-// with nothing seen). rawCount uint16_t timings (microseconds) follow this
-// header - same layout as EspNowCommandHeader's RAW encoding, deliberately,
-// so a captured code and a to-be-sent command are structurally the same
-// thing on the wire.
-struct __attribute__((packed)) EspNowRfLearnResultHeader {
-  uint32_t magic;
-  uint8_t ok;
-  uint16_t rawCount;
-};
-
-bool espNowEnabled = false;
-bool espNowRadioActive = false;
-EspNowPairedDevice espNowDevices[MAX_ESPNOW_DEVICES];
-uint8_t espNowDeviceCount = 0;
-
-bool espNowScanActive = false;
-unsigned long espNowScanStartedMs = 0;
-EspNowCandidate espNowCandidates[MAX_ESPNOW_DEVICES];
-uint8_t espNowCandidateCount = 0;
-bool espNowDevicesModalDirty = false;
-
-// RF433 learn session state - mirrors irLearningActive/irLearningResult's
-// shape closely on purpose, so the HTTP handlers and WebConfig JS below are
-// near copies of the existing IR-learn ones rather than a new design.
-bool rfLearnActive = false;
-unsigned long rfLearnStartedMs = 0;
-uint8_t rfLearnTargetIndex = 0;
-String rfLearnResultJson;
-String rfLearnError;
 volatile unsigned long bleKeepAliveUntilMs = 0;
 volatile bool bleBondStateSavePending = false;
 volatile bool bleDeviceProvisionPending = false;
@@ -3182,7 +2417,6 @@ lv_obj_t *splitDiagnosticAnchor = nullptr;
 int16_t splitDiagnosticAnchorY = INT16_MAX;
 int16_t splitDiagnosticLastY = INT16_MIN;
 lv_obj_t *deviceModal = nullptr;
-lv_obj_t *espNowDevicesModal = nullptr;
 lv_obj_t *brightnessOverlay = nullptr;
 // Pairing progress overlay.
 //
@@ -3298,11 +2532,6 @@ unsigned long nextBatteryPageRefreshMs = 0;
 unsigned long nextSetupApStatusRefreshMs = 0;
 unsigned long brightnessLastActivityMs = 0;
 unsigned long commandFeedbackUntilMs = 0;
-// Lit blue only while an ESP-NOW transaction owns the radio. Unlike the red
-// flash, this follows the actual dock link lifetime so the pill and dock LED
-// return to idle together.
-bool espNowCommandFeedbackActive = false;
-unsigned long espNowPulseUntilMs = 0;
 bool commandFeedbackActive = false;
 unsigned long buttonTestFeedbackUntilMs = 0;
 bool buttonTestFeedbackActive = false;
@@ -3536,19 +2765,6 @@ void parkNetworkStackForBle();
 bool wifiKeepAliveWanted();
 bool webConfigQrPageActive();
 String formatMacAddress(const uint8_t mac[6]);
-bool parseMacAddress(const char *text, uint8_t mac[6]);
-int findEspNowDeviceIndexByMac(const uint8_t mac[6]);
-int findEspNowCandidateIndexByMac(const uint8_t mac[6]);
-void espNowRegisterAllPeers();
-void startEspNow();
-void stopEspNow();
-void serviceEspNow(unsigned long now);
-bool startEspNowScan();
-void cancelEspNowScan();
-bool addEspNowDevice(const uint8_t mac[6], const char *name);
-bool removeEspNowDevice(const uint8_t mac[6]);
-bool sendEspNowCommand(const DeviceCommand &command);
-bool dockOtaPrepare(uint8_t deviceIndex, String &error);
 // Reported by /api/config, which is built well above the IRDB handlers.
 bool irdbSearchAvailable();
 bool irdbDetailAvailable();
@@ -3560,108 +2776,18 @@ void serviceDisplayRescueCombo(unsigned long now);
 // implementation, which needs saveSettings() and flushSettingsToCard().
 uint8_t lcdPanelDropdownSelection();
 void lcdPanelDropdownEvent(lv_event_t *e);
-bool relayIrToDock(const DeviceCommand &command);
-bool dockConnected();
-extern bool nowPlayingRefreshWanted;
 // Both are defined down with the media widget, and both are used above it.
 const void *mediaArtSource();
-bool mediaWidgetOnScreen();
 void mediaArtRelease();
 // Set by whichever task sends a command - including the HTTP task - and acted
 // on by the Arduino loop, which is the only task allowed to touch LVGL.
-// Set by the ESP-NOW receive callback, acted on by loop(). The widget redraw
-// touches LVGL, and that belongs to the loop task alone - the same rule whose
-// breach corrupted the heap in 4.32.
-/*
-  The poster for whatever is playing, and where it is kept.
-
-  Cached on the SD card and keyed by the address it came from, so a series
-  watched night after night is transferred once and then read locally forever.
-  The dock owns all network access and sends poster bytes over ESP-NOW; this
-  remote never joins Wi-Fi to retrieve artwork.
-*/
-char mediaArtUrl[200] = "";
-char mediaArtFile[48] = "";
 static const char *MEDIA_ART_DIR = "/media/art";
-volatile bool mediaArtUrlChanged = false;
+static const uint16_t MEDIA_ART_DIMENSION = 96;
 lv_img_dsc_t mediaArtDescriptor = {};
 uint8_t *mediaArtPixels = nullptr;
-uint8_t *mediaArtIncoming = nullptr;
-volatile bool mediaArtRequestWanted = false;
-volatile bool mediaArtRequestAwaitingDock = false;
-volatile uint32_t mediaArtRequestDeadlineMs = 0;
-uint32_t mediaArtNextRequestMs = 0;
-volatile bool mediaArtTransferActive = false;
-volatile bool mediaArtTransferComplete = false;
-volatile uint32_t mediaArtTransferId = 0;
-volatile uint32_t mediaArtTransferBytes = 0;
-volatile uint32_t mediaArtTransferTotal = 0;
-volatile uint32_t mediaArtTransferCrc = 0;
-volatile uint32_t mediaArtTransferNextSeq = 0;
-volatile uint32_t mediaArtTransferLastMs = 0;
-volatile uint16_t mediaArtTransferWidth = 0;
-volatile uint16_t mediaArtTransferHeight = 0;
-char mediaArtTransferUrl[200] = "";
-volatile uint32_t mediaArtLastCompletedId = 0;
-volatile uint32_t mediaArtLastCompletedSeq = 0;
-volatile uint32_t mediaArtLastCompletedCrc = 0;
-volatile bool mediaArtAckPending = false;
-uint8_t mediaArtAckMac[6] = {};
-volatile uint32_t mediaArtAckTransferId = 0;
-volatile uint32_t mediaArtAckNextSeq = 0;
-volatile uint8_t mediaArtAckStatus = 0;
 volatile bool nowPlayingDirty = false;
-// Printed from loop() rather than the callback: Serial from the Wi-Fi task
-// competes with the same UART the loop uses and has garbled output before.
-volatile bool nowPlayingLogWanted = false;
-volatile bool nowPlayingReplyPending = false;
-// Weather and time from the dock - see requestDockData().
-volatile bool dockDataArrived = false;
-EspNowDockDataPacket dockDataIncoming = {};
-bool dockDataRequestPending = false;
-uint8_t dockDataRequestWants = 0;
-uint32_t dockDataRequestDeadlineMs = 0;
-uint32_t dockDataRetryAfterMs = 0;
-bool timeSyncUseOwnWifi = false;   // set only after a day with no dock answer
-bool dockTimeSyncWanted = false;   // a due clock sync the dock has not answered yet
-uint8_t dockDataFailures = 0;      // consecutive unanswered requests, for the backoff
-bool weatherUseOwnWifi = false;
-bool dockDataPreferred();
-bool weatherWidgetOnScreen();
-void requestDockData(uint8_t wants);
-volatile uint32_t nowPlayingReplyDeadlineMs = 0;
-volatile bool espNowProbePending = false;
 volatile bool commandFeedbackWanted = false;
-volatile bool espNowCommandFeedbackWanted = false;
-void sendDockSettings();
-void serviceDockLink(unsigned long now);
-void serviceDockPairAck(unsigned long now);
-bool ensureEspNowLink();
-bool sendEspNowWithRetry(const uint8_t mac[6], const uint8_t *payload, size_t len);
-void releaseEspNowLink(const char *reason);
-void refreshDockLinkIndicator();
-void applyDockLinkPillColour();
-lv_color_t pillIdleColour();
-void clearEspNowCommandFeedback();
-void flashEspNowCommandFeedback();
-void applyEspNowPulse(bool bright);
-void serviceEspNowCommandFeedback(unsigned long now);
-bool dockOtaBusy();
-bool espNowOperationBusy();
-bool espNowDockRadioRequired();
 void applyCommandFeedbackStyle(bool active);
-void serviceDockOta(unsigned long now);
-bool startRfLearn(uint8_t deviceIndex);
-void cancelRfLearn();
-void showEspNowDevicesModal();
-void serviceEspNowSearchOverlay(unsigned long now);
-void hideEspNowSearchOverlay();
-void showEspNowSearchBlocked(const char *why);
-void showEspNowPairedOverlay(lv_event_t *e);
-void showEspNowSearchOverlay();
-void showEspNowSearchScanning();
-void toggleEspNowDevicesModal(lv_event_t *e);
-void serviceEspNowDevicesModal(unsigned long now);
 void startSetupAccessPoint();
 void stopSetupAccessPoint(bool resumeStation = true);
 void configureWebServer();
@@ -3685,13 +2811,6 @@ void renderClockCityPage();
 void renderDisplayPage();
 void renderButtonsPage();
 void renderDebugPage();
-void renderDockPage();
-void espNowTxPowerDropdownEvent(lv_event_t *e);
-void applyEspNowTxPower();
-void renderDockRenamePage();
-void renderDockRenamePageOmote(const char *current);
-void espNowRenameClicked(lv_event_t *e);
-extern uint8_t dockRenameIndex;
 void renderBatteryPage();
 void renderBackupRestorePage();
 void stepLcdBackupAnim();
@@ -4126,7 +3245,6 @@ bool beginBleHidKeyHold(DeviceCommand *command) {
   if (!sendBleHidState(*command, true)) return false;
   heldBleHidCommand = command;
   flashCommandFeedback();
-  nowPlayingRefreshWanted = true;
   Serial.printf("Bluetooth key hold: %s pressed\n", command->label);
   return true;
 }
@@ -4138,7 +3256,6 @@ void endBleHidKeyHold(const DeviceCommand *command = nullptr) {
   heldBleHidCommand = nullptr;
   sendBleHidState(*released, false);
   bleKeepAliveUntilMs = millis() + BLE_POST_CONNECT_GRACE_MS;
-  nowPlayingRefreshWanted = true;
   Serial.printf("Bluetooth key hold: %s released\n", released->label);
 }
 
@@ -4155,11 +3272,8 @@ void beginHeldIrCommand(DeviceCommand *command, bool repeat, bool fromTouch = fa
     return;
   }
   bool chromecastCommand = command->kind == DeviceCommand::BLE_HID;
-  bool rfCommand = command->kind == DeviceCommand::ESPNOW &&
-                   command->espNowTransport == ESPNOW_TRANSPORT_RF433;
   bool irCommand = command->kind == DeviceCommand::PARSED ||
-                   command->kind == DeviceCommand::RAW ||
-                   (command->kind == DeviceCommand::ESPNOW && !rfCommand);
+                   command->kind == DeviceCommand::RAW;
   if (chromecastCommand && !chromecastRepeatEnabled && !fromTouch) {
     beginBleHidKeyHold(command);
     lastWakeMs = millis();
@@ -4176,7 +3290,6 @@ void beginHeldIrCommand(DeviceCommand *command, bool repeat, bool fromTouch = fa
   bool shouldRepeat = repeat;
   if (!fromTouch) {
     shouldRepeat = chromecastCommand ? chromecastRepeatEnabled
-                 : rfCommand ? rfRepeatEnabled
                  : irCommand ? irRepeatEnabled
                  : false;
   }
@@ -4185,22 +3298,6 @@ void beginHeldIrCommand(DeviceCommand *command, bool repeat, bool fromTouch = fa
     heldRepeatFromTouch = fromTouch;
     heldRepeatIntervalMs = fromTouch ? IR_REPEAT_INTERVAL_MS :
       (uint16_t)max(50, 1000 / (int)physicalRepeatRateHz);
-    // A dock-routed repeat is paced to what the dock can actually put on air.
-    //
-    // An IR burst occupies the emitter for as long as the code lasts - about
-    // 190ms for the captured volume code - while the held-button rate asks for
-    // one every 111ms. Asking nearly twice as fast as the air allows does not
-    // produce more presses; it produces the same number plus a stream the dock
-    // has to discard, which is what "only some of my commands go through" was.
-    // Pacing the request to the capability makes every one land.
-    //
-    // The remote's own emitter has exactly the same limit - it simply never
-    // had to say no to itself, because it drops the repeat silently when the
-    // send is still running.
-    if (irCommand && irRoute != IR_ROUTE_REMOTE && espNowDeviceCount > 0 &&
-        heldRepeatIntervalMs < DOCK_MIN_REPEAT_INTERVAL_MS) {
-      heldRepeatIntervalMs = DOCK_MIN_REPEAT_INTERVAL_MS;
-    }
     nextIrRepeatMs = millis() +
       (fromTouch ? IR_REPEAT_DELAY_MS : physicalRepeatDelayMs);
   }
@@ -5491,7 +4588,7 @@ void saveBatteryHistory() {
 
     epoch,uptime_s,event,percent,millivolts,rate_pct_per_h,charging,detail
 
-  epoch is the trusted wall clock, 0 until NTP, the dock or the user has set
+  epoch is the trusted wall clock, 0 until NTP or the user has set
   it. The file is opened, appended and closed per line, so nothing is lost
   when the remote goes to sleep straight afterwards.
 */
@@ -6138,19 +5235,8 @@ void loadSettings() {
   atvvRememberedInteractionModel =
     preferences.getUChar("atvvModel", ATVV_INTERACTION_ON_REQUEST);
   atvv16kConsecutiveFailures = preferences.getUChar("atvv16kBad", 0);
-  irRoute = preferences.getUChar("irRoute", IR_ROUTE_REMOTE);
-  if (irRoute > IR_ROUTE_SEQUENTIAL) irRoute = IR_ROUTE_REMOTE;
-  espNowChannel = preferences.getUChar("enChan", 0);
-  dockRfEnabled = preferences.getBool("dockRf", true);
-  dockLedOnTransmit = preferences.getBool("dockLed", true);
-  dockLedBrightness = (uint8_t)constrain((int)preferences.getUChar("dockLedBri", 100), 5, 100);
-  homebridgeViaDock = preferences.getBool("hbViaDock", false);
   mqttEnabled = preferences.getBool("mqEn", false);
-  mqttViaDock = preferences.getBool("mqViaDock", true);
   haEnabled = preferences.getBool("haEn", false);
-  haViaDock = preferences.getBool("haViaDock", true);
-  espNowTxPower = preferences.getUChar("enTxPwr", 2);
-  if (espNowTxPower > 2) espNowTxPower = 2;
   clockEnabled = preferences.getBool("clock", true);
   clockUseInternetTime = preferences.getBool("ntp", true);
   clock24Hour = preferences.getBool("clock24", false);
@@ -6190,7 +5276,6 @@ void loadSettings() {
   bool legacyRepeatEnabled = preferences.getBool("btnRpt", true);
   irRepeatEnabled = preferences.getBool("irRpt", legacyRepeatEnabled);
   chromecastRepeatEnabled = preferences.getBool("castRpt", legacyRepeatEnabled);
-  rfRepeatEnabled = preferences.getBool("rfRpt", legacyRepeatEnabled);
   physicalRepeatDelayMs = constrain(
     (int)preferences.getUShort("btnDelay", 400),
     (int)BUTTON_REPEAT_DELAY_MIN_MS, (int)BUTTON_REPEAT_DELAY_MAX_MS);
@@ -6354,16 +5439,8 @@ void cacheSettings() {
   preferences.putBool("bleBonded", (bool)bleBonded);
   preferences.putUChar("atvvModel", atvvRememberedInteractionModel);
   preferences.putUChar("atvv16kBad", atvv16kConsecutiveFailures);
-  preferences.putUChar("irRoute", irRoute);
-  preferences.putBool("dockRf", dockRfEnabled);
-  preferences.putBool("dockLed", dockLedOnTransmit);
-  preferences.putUChar("dockLedBri", dockLedBrightness);
-  preferences.putBool("hbViaDock", homebridgeViaDock);
   preferences.putBool("mqEn", mqttEnabled);
-  preferences.putBool("mqViaDock", mqttViaDock);
   preferences.putBool("haEn", haEnabled);
-  preferences.putBool("haViaDock", haViaDock);
-  preferences.putUChar("enTxPwr", espNowTxPower);
   preferences.putBool("clock", clockEnabled);
   preferences.putBool("ntp", clockUseInternetTime);
   preferences.putBool("clock24", clock24Hour);
@@ -6381,7 +5458,6 @@ void cacheSettings() {
   preferences.putBool("btnRpt", irRepeatEnabled);
   preferences.putBool("irRpt", irRepeatEnabled);
   preferences.putBool("castRpt", chromecastRepeatEnabled);
-  preferences.putBool("rfRpt", rfRepeatEnabled);
   preferences.putUShort("btnDelay", physicalRepeatDelayMs);
   preferences.putUChar("btnRate", physicalRepeatRateHz);
   preferences.putUChar("btnLight", buttonBacklightBrightness);
@@ -6422,45 +5498,7 @@ bool webConfigQrPageActive() {
          settingsView == SETTINGS_WIFI_QR;
 }
 
-// ESP-NOW runs on the Wi-Fi radio, so a paired dock needs that radio up. The
-// idle shutdown took it down without asking, and serviceEspNow() then stopped
-// ESP-NOW with it - which is why a paired dock never turned the pill green and
-// never flashed its LED on a relayed command. Both symptoms, one cause: by the
-// time either was wanted the radio had already gone.
-//
-// It costs standby current, which is why it is conditional rather than
-// permanent: switch ESP-NOW off, or forget the dock, and the idle shutdown
-// behaves exactly as it did before.
-// Nothing needs the *station* held up for ESP-NOW any more - 3.62 brings the
-// radio up on demand instead, which is what this was standing in for. Kept
-// only for an in-flight firmware transfer, which genuinely cannot survive the
-// radio going away underneath it.
-// True only while a transfer is genuinely running.
-//
-// DONE and FAILED are terminal states, not running ones, and every site that
-// tested "!= DOCK_OTA_IDLE" was treating them as a transfer still in progress.
-// dockOtaFail() leaves DOCK_OTA_FAILED set until the next attempt, so after any
-// failed dock update the radio could never be released, the pings never
-// stopped, and the ring stayed blue and the dock's LED lit indefinitely - long
-// after WebConfig had been closed. The hold had expired; nothing was allowed to
-// act on it. holdMsLeft going steadily negative with active=yes in the link log
-// is exactly that.
-bool dockOtaBusy() {
-  // dockOtaPreparing covers the setup window before dockOtaState is armed.
-  // Everything that asks "is a transfer in flight" - the radio release, the
-  // sleep gates, the keepalive suppression - has to answer yes from the moment
-  // preparation starts, not from the moment it finishes.
-  return dockOtaPreparing ||
-         dockOtaState == DOCK_OTA_BEGIN || dockOtaState == DOCK_OTA_DATA ||
-         dockOtaState == DOCK_OTA_END;
-}
-
-bool espNowDockRadioRequired() {
-  return dockOtaBusy() || (espNowRadioActive && espNowOperationBusy());
-}
-
 void scheduleNetworkShutdown(uint32_t delayMs = NETWORK_IDLE_SHUTDOWN_MS) {
-  if (espNowDockRadioRequired()) return;
   // The setup access point is still closed; the station returns after it.
   if (wifiKeepAliveWanted() && !setupApActive) return;
   bool wifiUiActive = pages[currentPage].kind == PAGE_REMOTE_SETTINGS &&
@@ -6559,16 +5597,6 @@ void setWallClockTrusted(bool trusted, const char *why) {
 
 void requestInternetTimeSync() {
   if (!clockUseInternetTime) return;
-  // With a dock paired the dock keeps the time. This remote's Wi-Fi is used
-  // only when it is already up, which makes the sync free, or once the dock
-  // has gone a day without answering (handleDockDataFailure sets the flag).
-  if (dockDataPreferred() && !timeSyncUseOwnWifi && WiFi.status() != WL_CONNECTED) {
-    // Kept wanted until the dock answers, so a dock that was not there at
-    // boot is asked again rather than leaving the clock unsynced until 3am.
-    dockTimeSyncWanted = true;
-    requestDockData(DOCK_DATA_WANT_TIME);
-    return;
-  }
   if (!hasAnyWifiProfile()) return;
   // Internet time manages its own brief Wi-Fi use (the Clock page's own
   // copy promises "Wi-Fi turns on only while time syncs"), so grant it here
@@ -6594,7 +5622,6 @@ void serviceInternetTime(unsigned long now) {
     if ((uint32_t)(now - ntpSyncStartedMs) > NTP_SYNC_TIMEOUT_MS) {
       Serial.println("NTP: sync timed out");
       ntpSyncPending = false;
-      timeSyncUseOwnWifi = false;
       scheduleNetworkShutdown();
       return;
     }
@@ -6614,8 +5641,6 @@ void serviceInternetTime(unsigned long now) {
       serviceWallClockSteps();
       serviceBatteryHistory(now, true);
       scheduleNetworkShutdown();
-      timeSyncUseOwnWifi = false;
-      dockTimeSyncWanted = false;
       Serial.println("NTP: time updated");
     }
     return;
@@ -6634,9 +5659,6 @@ void serviceInternetTime(unsigned long now) {
 void serviceNetworkPower(unsigned long now) {
   if (!networkShutdownAtMs || (int32_t)(now - networkShutdownAtMs) < 0) return;
   networkShutdownAtMs = 0;
-  // Checked here as well as in scheduleNetworkShutdown(), because a shutdown
-  // may already have been queued before the dock was paired.
-  if (espNowDockRadioRequired()) return;
   // The setup access point is still closed; the station returns after it.
   if (wifiKeepAliveWanted() && !setupApActive) return;
   bool wifiUiActive = pages[currentPage].kind == PAGE_REMOTE_SETTINGS &&
@@ -8247,7 +7269,7 @@ bool bleStartDeferred = false;
 bool makeInternalRamForBle() {
   size_t internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   bool backgroundWifi = WiFi.getMode() != WIFI_OFF && !webConfigQrPageActive() &&
-                        !webConfigTransferBusy() && !dockOtaBusy();
+                        !webConfigTransferBusy();
   if (internalFree >= BLE_START_MIN_INTERNAL_HEAP || !backgroundWifi) {
     bleStartDeferred = false;
     return true;
@@ -8996,19 +8018,6 @@ String buildStatusJson() {
   doc["bluetoothPaired"] = (bool)bleBonded;
   doc["bluetoothPairing"] = blePairingMode;
   doc["bluetoothName"] = BLE_HID_NAME;
-  doc["espNowEnabled"] = espNowEnabled;
-  doc["irRoute"] = irRoute;
-  doc["dockRfEnabled"] = dockRfEnabled;
-  doc["dockLedOnTransmit"] = dockLedOnTransmit;
-  doc["dockLedBrightness"] = dockLedBrightness;
-  doc["homebridgeViaDock"] = homebridgeViaDock;
-  doc["dockConnected"] = dockConnected();
-  if (espNowDeviceCount > 0) {
-    doc["dockName"] = espNowDevices[0].name;
-    doc["dockMac"] = formatMacAddress(espNowDevices[0].mac);
-    doc["dockFirmware"] = dockReportedVersion;
-  }
-  doc["espNowDeviceCount"] = espNowDeviceCount;
   doc["clockEnabled"] = clockEnabled;
   doc["clockUseInternetTime"] = clockUseInternetTime;
   doc["clock24Hour"] = clock24Hour;
@@ -9055,7 +8064,6 @@ String buildStatusJson() {
   doc["physicalRepeatEnabled"] = irRepeatEnabled;
   doc["irRepeatEnabled"] = irRepeatEnabled;
   doc["chromecastRepeatEnabled"] = chromecastRepeatEnabled;
-  doc["rfRepeatEnabled"] = rfRepeatEnabled;
   doc["physicalRepeatDelayMs"] = physicalRepeatDelayMs;
   doc["physicalRepeatRateHz"] = physicalRepeatRateHz;
   doc["buttonBacklightBrightness"] = buttonBacklightBrightness;
@@ -9312,11 +8320,8 @@ void handleWifiForgetApi() {
   Lamp", a full-width comma. Imported straight through, "Office Ceiling Fan"
   arrives on screen as "Office[]Ceiling[]Fan".
 
-  This is the same mapping the dock already applies to media titles in
-  copyMediaTextAscii() - the dock has needed it since 1.60 because Android apps
-  emit the same punctuation - but device, activity, macro and command names come
-  in over a completely different path (WebConfig into runtime.json) and never
-  went near it. Applied here, at the point names enter the runtime model, so it
+  Device, activity, macro and command names come in from WebConfig through
+  runtime.json. Applied here, at the point names enter the runtime model, so it
   covers everything already configured without anyone re-importing.
 
   An unsupported code point becomes "?" rather than being dropped: a visible
@@ -9439,7 +8444,6 @@ void applySettingsJson(JsonVariantConst settings) {
   irRepeatEnabled = settings["irRepeatEnabled"] | legacyRepeatEnabled;
   chromecastRepeatEnabled = settings["chromecastRepeatEnabled"] |
                              legacyRepeatEnabled;
-  rfRepeatEnabled = settings["rfRepeatEnabled"] | legacyRepeatEnabled;
   physicalRepeatDelayMs = constrain(
     (int)(settings["physicalRepeatDelayMs"] | physicalRepeatDelayMs),
     (int)BUTTON_REPEAT_DELAY_MIN_MS, (int)BUTTON_REPEAT_DELAY_MAX_MS);
@@ -9452,40 +8456,8 @@ void applySettingsJson(JsonVariantConst settings) {
   faceDownSleepEnabled = settings["faceDownSleepEnabled"] | faceDownSleepEnabled;
   debugSplitEnabled = settings["debugSplit"] | debugSplitEnabled;
   bluetoothSleepEnabled = settings["bluetoothSleepEnabled"] | bluetoothSleepEnabled;
-  espNowEnabled = settings["espNowEnabled"] | espNowEnabled;
-  irRoute = settings["irRoute"] | irRoute;
-  if (irRoute > IR_ROUTE_SEQUENTIAL) irRoute = IR_ROUTE_REMOTE;
-  bool previousRf = dockRfEnabled, previousLed = dockLedOnTransmit;
-  uint8_t previousLedBrightness = dockLedBrightness;
-  dockRfEnabled = settings["dockRfEnabled"] | dockRfEnabled;
-  dockLedOnTransmit = settings["dockLedOnTransmit"] | dockLedOnTransmit;
-  dockLedBrightness = (uint8_t)constrain(
-    (int)(settings["dockLedBrightness"] | (int)dockLedBrightness), 5, 100);
-  homebridgeViaDock = settings["homebridgeViaDock"] | homebridgeViaDock;
   mqttEnabled = settings["mqttEnabled"] | mqttEnabled;
-  mqttViaDock = settings["mqttViaDock"] | mqttViaDock;
   haEnabled = settings["homeAssistantEnabled"] | haEnabled;
-  haViaDock = settings["homeAssistantViaDock"] | haViaDock;
-  // Push straight to the dock when either changed, so WebConfig's switches
-  // take effect immediately rather than at the next reboot.
-  if (previousRf != dockRfEnabled || previousLed != dockLedOnTransmit ||
-      previousLedBrightness != dockLedBrightness) {
-    sendDockSettings();
-  }
-  JsonArrayConst espNowDevicesIn = settings["espNowDevices"].as<JsonArrayConst>();
-  if (!espNowDevicesIn.isNull()) {
-    espNowDeviceCount = 0;
-    for (JsonObjectConst entry : espNowDevicesIn) {
-      if (espNowDeviceCount >= MAX_ESPNOW_DEVICES) break;
-      uint8_t mac[6];
-      if (!parseMacAddress(entry["mac"] | "", mac)) continue;
-      EspNowPairedDevice &device = espNowDevices[espNowDeviceCount++];
-      memcpy(device.mac, mac, 6);
-      copyDisplayTextAscii(entry["name"] | "ESP-NOW Device", device.name, sizeof(device.name));
-    }
-    if (espNowRadioActive) espNowRegisterAllPeers();
-    espNowDevicesModalDirty = true;
-  }
   debugTouchEnabled = settings["debugTouch"] | debugTouchEnabled;
   debugCpuRamEnabled = settings["debugCpuRam"] | debugCpuRamEnabled;
   debugAccelerometerEnabled =
@@ -9533,7 +8505,6 @@ void applySettingsJson(JsonVariantConst settings) {
     applyBacklightPwmFrequency();
   }
   debugMenuVisible = settings["debugMenuVisible"] | debugMenuVisible;
-  espNowTxPower = constrain((int)(settings["espNowTxPower"] | espNowTxPower), 0, 2);
   raiseToWake = true;
   cacheSettings();
   applyBrightness();
@@ -9879,7 +8850,7 @@ String normaliseIrDevicePath(const String &name) {
 
   So the name is stored as its own small map, keyed by file path, inside
   settings - which means the 4.33 post-sync rewrite protects it from being
-  dropped on every sync the same way it protects espNowDevices, and it travels
+  dropped on every sync, and it travels
   inside runtimeConfig in every backup without any further work.
 
   Keyed by path rather than by the derived name, because the filename carries a
@@ -10189,77 +9160,14 @@ void appendIrDeviceFileSummaries(JsonArray target) {
   root.close();
 }
 
-// The pill's resting colour. Green while a dock is connected, white otherwise -
-// so the status pill doubles as the dock's link indicator without costing any
-// screen space. Both feedback styles below fall back to this rather than to
-// white, or a command press would leave the pill white on a connected dock and
-// the indication would only survive until the next button.
-// Green while the ESP-NOW radio is actually powered, white once it is not.
-//
-// Tied to the radio rather than to "a dock is paired", so the pill says
-// something true at every moment: blue while a dock transaction is active and
-// back to white as soon as its radio is released. A pairing that is merely
-// remembered, with the radio asleep, is not something to signal.
-lv_color_t pillIdleColour() {
-  return dockConnected() ? lv_color_hex(0x0A84FF) : lv_color_white();
-}
-
-// Repaints the pill when the dock link changes, without rebuilding the page.
-void refreshDockLinkIndicator() {
-  if (espNowCommandFeedbackActive) return;  // The fill outranks the outline.
-  applyDockLinkPillColour();
-}
-
-// Every page render builds a new status pill with the default white outline.
-// Repainting only on a link *change* therefore lost the indication the moment
-// the user navigated anywhere, since the change had happened long before. This
-// is called after the pill is created so a green link survives navigation.
-// Every page slot builds its own status pill, and bindPageUi() swaps the
-// globals to whichever page is showing. Painting only the bound one therefore
-// left every other page's pill white - green in Settings, white the moment you
-// went back to the remote. One shared pill now, not one per slot.
-void applyDockLinkPillColour() {
-  bool linked = dockConnected();
-  lv_color_t idle = pillIdleColour();
-  // The resting outline was inheriting the pill's normal 64 opacity - a quarter
-  // strength - which is why a green that reads clearly in red at full strength
-  // looked washed out. The red flash is only conspicuous because it uses
-  // LV_OPA_COVER, so the green link outline uses it too. Same border width as
-  // ever; only the opacity was ever the difference.
-  lv_opa_t opa = linked ? LV_OPA_COVER : (lv_opa_t)64;
-  if (statusPill && lv_obj_is_valid(statusPill)) {
-    lv_obj_set_style_border_color(statusPill, idle, 0);
-    lv_obj_set_style_border_opa(statusPill, opa, 0);
-  }
-  if (statusBattery && lv_obj_is_valid(statusBattery)) {
-    lv_obj_set_style_border_color(statusBattery, idle, 0);
-  }
-}
-
 void applyCommandFeedbackStyle(bool active) {
   lv_color_t red = lv_color_hex(0xFF453A);
-  lv_color_t idle = pillIdleColour();
+  lv_color_t idle = lv_color_white();
   if (statusPill && lv_obj_is_valid(statusPill)) {
     lv_obj_set_style_bg_color(statusPill, active ? lv_color_hex(0x5A0000) : lv_color_black(), 0);
     lv_obj_set_style_bg_opa(statusPill, active ? LV_OPA_COVER : (lv_opa_t)115, 0);
-    // The outline belongs to the dock whenever the dock is transmitting, so
-    // red takes the fill and leaves the border alone. In "Remote and dock"
-    // both emitters genuinely fire, and both were writing this same border
-    // microseconds apart - blue first, red immediately over the top - which is
-    // why the blue ring never appeared at all. Fill says "this remote is
-    // transmitting", outline says "the dock is transmitting", and BOTH mode
-    // now shows a red fill inside a blue ring: both true at once.
-    if (!espNowCommandFeedbackActive)
     lv_obj_set_style_border_color(statusPill, active ? red : idle, 0);
-    // Left over from before pillIdleColour() moved to dockConnected() in 3.77 -
-    // this still checked dockRadioLit() (radio merely powered, not confirmed),
-    // so a green-eligible-but-not-yet-acked window painted a WHITE colour at
-    // FULL opacity: bold and bright rather than the dim default, which is what
-    // read as "a thick white line" even though the border width never changed.
-    // Colour and opacity now come from the same signal, so they can never
-    // disagree again.
-    if (!espNowCommandFeedbackActive)
-    lv_obj_set_style_border_opa(statusPill, (active || dockConnected()) ? LV_OPA_COVER : (lv_opa_t)64, 0);
+    lv_obj_set_style_border_opa(statusPill, active ? LV_OPA_COVER : (lv_opa_t)64, 0);
   }
   if (clockLabel && lv_obj_is_valid(clockLabel)) {
     lv_obj_set_style_text_color(clockLabel, active ? red : lv_color_white(), 0);
@@ -10267,7 +9175,7 @@ void applyCommandFeedbackStyle(bool active) {
   if (statusWifiIcon && lv_obj_is_valid(statusWifiIcon)) {
     lv_obj_set_style_text_color(statusWifiIcon, active ? red : lv_color_white(), 0);
   }
-  if (statusBattery && lv_obj_is_valid(statusBattery) && !espNowCommandFeedbackActive) {
+  if (statusBattery && lv_obj_is_valid(statusBattery)) {
     lv_obj_set_style_border_color(statusBattery, active ? red : idle, 0);
   }
   if (batteryFill && lv_obj_is_valid(batteryFill)) {
@@ -10330,77 +9238,18 @@ void serviceCommandFeedback(unsigned long now) {
   applyCommandFeedbackStyle(false);
 }
 
-// A dock send is shown as the outline only, never a fill. Keep it solid and
-// saturated: alternating a pale highlight every 40 ms looked white and blinked
-// too quickly to read as a deliberate dock-transmit indication.
-static const uint32_t ESPNOW_PULSE_MS = 320;
-
-void applyEspNowPulse(bool bright) {
-  (void)bright;
-  lv_color_t dockBlue = lv_color_hex(0x007AFF);
-  if (statusPill && lv_obj_is_valid(statusPill)) {
-    lv_obj_set_style_border_color(statusPill, dockBlue, 0);
-    lv_obj_set_style_border_opa(statusPill, LV_OPA_COVER, 0);
-  }
-  if (statusBattery && lv_obj_is_valid(statusBattery)) {
-    lv_obj_set_style_border_color(statusBattery, dockBlue, 0);
-  }
-}
-
-// Same split as flashCommandFeedback(), and for the same reason: a dock-routed
-// command sent from WebConfig arrives here on the HTTP task.
-void flashEspNowCommandFeedback() {
-  espNowCommandFeedbackWanted = true;
-}
-
-void clearEspNowCommandFeedback() {
-  if (!espNowCommandFeedbackActive) return;
-  espNowCommandFeedbackActive = false;
-  // Hand the outline back to whoever should own it now, rather than to
-  // applyEspNowPulse(false) - which paints a transmit colour at transmit
-  // opacity and has no idea the transmit is over. If this remote's own
-  // emitter is still firing the outline is red; otherwise it is the resting
-  // link state, which knows to be dim white when there is nothing to report
-  // and blue when there is.
-  if (commandFeedbackActive) applyCommandFeedbackStyle(true);
-  else applyDockLinkPillColour();
-}
-
-// Runs from loop(): holds solid blue for the visible interval, then hands the
-// pill back to its resting outline. Held repeats extend the same interval.
-void serviceEspNowCommandFeedback(unsigned long now) {
-  if (espNowCommandFeedbackWanted) {
-    espNowCommandFeedbackWanted = false;
-    if (!espNowCommandFeedbackActive) {
-      espNowCommandFeedbackActive = true;
-      applyEspNowPulse(true);
-      lv_refr_now(nullptr);
-    }
-    // Like local IR feedback, measure from the moment LVGL can actually show
-    // it, not from before a blocking raw-IR transmission completes.
-    now = millis();
-    espNowPulseUntilMs = now + ESPNOW_PULSE_MS;
-  }
-  if (!espNowCommandFeedbackActive) return;
-  if ((int32_t)(now - espNowPulseUntilMs) >= 0) {
-    clearEspNowCommandFeedback();
-    return;
-  }
-  applyEspNowPulse(true);
-}
-
 // Button Test mode never transmits a real IR/BLE command (see buttonTestModeActive()
 // and its two call sites in serviceKeypad(), which continue before any binding lookup
 // or send). This paints the status pill green instead of applyCommandFeedbackStyle's
 // red, so a test-mode press is visually unmistakable from a genuine transmit.
 void applyButtonTestFeedbackStyle(bool active) {
   lv_color_t green = lv_color_hex(0x30D158);
-  lv_color_t idle = pillIdleColour();
+  lv_color_t idle = lv_color_white();
   if (statusPill && lv_obj_is_valid(statusPill)) {
     lv_obj_set_style_bg_color(statusPill, active ? lv_color_hex(0x0B3A1E) : lv_color_black(), 0);
     lv_obj_set_style_bg_opa(statusPill, active ? LV_OPA_COVER : (lv_opa_t)115, 0);
     lv_obj_set_style_border_color(statusPill, active ? green : idle, 0);
-    lv_obj_set_style_border_opa(statusPill, (active || dockConnected()) ? LV_OPA_COVER : (lv_opa_t)64, 0);
+    lv_obj_set_style_border_opa(statusPill, active ? LV_OPA_COVER : (lv_opa_t)64, 0);
   }
   if (clockLabel && lv_obj_is_valid(clockLabel)) {
     lv_obj_set_style_text_color(clockLabel, active ? green : lv_color_white(), 0);
@@ -10492,7 +9341,7 @@ void serviceButtonTest(unsigned long now) {
     setButtonTestVisual(false);
   }
   if (buttonTestHeldIndex == -1 ||
-      !(irRepeatEnabled || chromecastRepeatEnabled || rfRepeatEnabled) ||
+      !(irRepeatEnabled || chromecastRepeatEnabled) ||
       (int32_t)(now - nextButtonTestRepeatMs) < 0) return;
   pulseButtonTest();
   nextButtonTestRepeatMs = now +
@@ -10613,11 +9462,8 @@ bool homebridgeLogin(const String &address, const String &username,
    The important difference is where the connection lives. OMOTE calls
    WiFi.begin() at boot and never lets go, which a mains powered board can
    afford. This remote turns its radio off whenever nothing needs it, so a
-   direct publish has to associate first - seconds, on a button press. The
-   dock is already holding Wi-Fi up for the Homebridge relay, so by default
-   a press is an ESP-NOW burst and the dock, which keeps a broker session
-   and its subscriptions alive, publishes at once. Direct publishing remains
-   for a remote with no dock paired.
+   publish has to associate first - seconds, on a button press - and the
+   session is then held briefly for the presses that follow.
  * ====================================================================== */
 WiFiClient mqttNetClient;
 PubSubClient mqttClient(mqttNetClient);
@@ -10625,13 +9471,6 @@ PubSubClient mqttClient(mqttNetClient);
 bool mqttOwnsRadio = false;
 uint32_t mqttIdleReleaseAtMs = 0;
 uint32_t mqttNextConnectMs = 0;
-bool mqttSubscriptionsPushed = false;
-
-// A dock publish is answered, so the UI can report a failure rather than
-// flashing success at a command that went nowhere.
-volatile bool mqttDockPending = false;
-volatile bool mqttDockOk = false;
-char mqttDockErrorText[64] = "";
 
 /*
   Last known value of everything being watched, whatever reported it.
@@ -10662,10 +9501,6 @@ String mqttEffectiveClientId() {
 
 bool mqttConfigured() {
   return mqttEnabled && mqttHost.length();
-}
-
-bool mqttShouldUseDock() {
-  return mqttViaDock && espNowEnabled && espNowDeviceCount > 0;
 }
 
 const char *liveStateFor(const char *topic) {
@@ -10730,9 +9565,7 @@ void releaseMqttRadio() {
 }
 
 /*
-  Brings the station up and logs in to the broker. Only used when no dock is
-  carrying MQTT - see the note at the top of this section about why that is
-  the slower path.
+  Brings the station up and logs in to the broker.
 */
 bool mqttConnectDirect(String &error) {
   if (!mqttConfigured()) {
@@ -10778,109 +9611,6 @@ bool mqttConnectDirect(String &error) {
   return true;
 }
 
-/* Hands the dock the broker details, as sendHomebridgeConfigToDock() does
-   for Homebridge - on every change and whenever the link comes up, never
-   only once, so a dock that was reflashed or out of range is not left with
-   nothing and no way to say so. */
-void sendMqttConfigToDock() {
-  if (!espNowEnabled || espNowDeviceCount == 0) return;
-  if (!ensureEspNowLink()) return;
-
-  EspNowDockMqttPacket packet = {};
-  packet.magic = ESPNOW_DOCK_MQTTCFG_MAGIC;
-  packet.port = mqttPort;
-  packet.enabled = mqttConfigured() ? 1 : 0;
-  strlcpy(packet.host, mqttHost.c_str(), sizeof(packet.host));
-  strlcpy(packet.username, mqttUsername.c_str(), sizeof(packet.username));
-  strlcpy(packet.password, mqttPassword.c_str(), sizeof(packet.password));
-  String clientId = mqttEffectiveClientId();
-  strlcpy(packet.clientId, clientId.c_str(), sizeof(packet.clientId));
-  sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet));
-  Serial.printf("Dock: pushed MQTT broker %s:%u (%s)\n",
-                packet.host[0] ? packet.host : "(not configured)",
-                (unsigned)packet.port, packet.enabled ? "enabled" : "disabled");
-  mqttSubscriptionsPushed = false;
-}
-
-/* One frame per topic, numbered so the dock knows when it has the set.
-   total 0 tells it to drop everything it was watching. */
-void sendMqttSubscriptionsToDock() {
-  if (!espNowEnabled || espNowDeviceCount == 0) return;
-  if (!ensureEspNowLink()) return;
-
-  const char *topics[MAX_LIVE_STATES];
-  uint8_t count = collectMqttStateTopics(topics, MAX_LIVE_STATES);
-
-  EspNowMqttSubscribePacket packet = {};
-  packet.magic = ESPNOW_MQTT_SUBSCRIBE_MAGIC;
-  packet.total = count;
-  if (!count) {
-    packet.index = 0;
-    sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet));
-  }
-  for (uint8_t i = 0; i < count; i++) {
-    packet.index = i;
-    strlcpy(packet.topic, topics[i], sizeof(packet.topic));
-    sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet));
-    delay(12);   // Give the dock time to subscribe before the next arrives.
-  }
-  mqttSubscriptionsPushed = true;
-  Serial.printf("Dock: pushed %u MQTT subscription(s)\n", count);
-}
-
-bool publishMqttViaDock(const DeviceCommand &command) {
-  EspNowMqttPublishPacket packet = {};
-  packet.magic = ESPNOW_MQTT_PUBLISH_MAGIC;
-  packet.qos = command.mqttQos;
-  packet.retain = command.mqttRetain ? 1 : 0;
-  strlcpy(packet.topic, command.mqttTopic ? command.mqttTopic : "", sizeof(packet.topic));
-  strlcpy(packet.payload, command.mqttPayload ? command.mqttPayload : "", sizeof(packet.payload));
-
-  if (!ensureEspNowLink()) {
-    Serial.println("MQTT via dock: could not bring the link up");
-    return false;
-  }
-  mqttDockPending = true;
-  mqttDockOk = false;
-  mqttDockErrorText[0] = '\0';
-  if (!sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet))) {
-    mqttDockPending = false;
-    Serial.println("MQTT via dock: the publish did not reach the dock");
-    return false;
-  }
-  unsigned long started = millis();
-  while (mqttDockPending && (millis() - started) < 4000UL) delay(5);
-  if (mqttDockPending) {
-    mqttDockPending = false;
-    Serial.println("MQTT via dock: the dock did not answer in time");
-    return false;
-  }
-  if (!mqttDockOk) {
-    Serial.printf("MQTT via dock: %s\n",
-                  mqttDockErrorText[0] ? mqttDockErrorText : "failed");
-    /* Same second chance the Homebridge relay gives: a dock saying it has no
-       broker was reflashed, asleep or out of range when the details were
-       pushed, and pushing only on that transition left no way to recover. */
-    if (strstr(mqttDockErrorText, "no broker") || strstr(mqttDockErrorText, "not on Wi-Fi")) {
-      Serial.println("MQTT via dock: re-sending broker details and retrying");
-      sendMqttConfigToDock();
-      delay(1200);
-      mqttDockPending = true;
-      mqttDockOk = false;
-      mqttDockErrorText[0] = '\0';
-      if (sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet))) {
-        unsigned long retry = millis();
-        while (mqttDockPending && (millis() - retry) < 6000UL) delay(5);
-        if (!mqttDockPending && mqttDockOk) return true;
-      }
-      mqttDockPending = false;
-    }
-    return false;
-  }
-  Serial.printf("MQTT via dock: %s = %s\n", packet.topic, packet.payload);
-  return true;
-}
-
 bool publishMqttDirect(const DeviceCommand &command) {
   String error;
   if (!mqttConnectDirect(error)) {
@@ -10908,21 +9638,11 @@ bool transmitMqttCommand(const DeviceCommand &command) {
     // A state-only tile is an indicator, not a button; nothing to send.
     return false;
   }
-  bool sent = mqttShouldUseDock() ? publishMqttViaDock(command)
-                                  : publishMqttDirect(command);
-  if (sent && mqttShouldUseDock()) flashEspNowCommandFeedback();
-  return sent;
+  return publishMqttDirect(command);
 }
 
 void serviceMqtt(uint32_t now) {
   if (!mqttConfigured()) return;
-
-  if (mqttShouldUseDock()) {
-    // The dock owns the session; the remote only has to make sure the dock
-    // knows what to watch.
-    if (!mqttSubscriptionsPushed && dockConnected()) sendMqttSubscriptionsToDock();
-    return;
-  }
 
   if (mqttClient.connected()) {
     mqttClient.loop();
@@ -10935,9 +9655,8 @@ void serviceMqtt(uint32_t now) {
     return;
   }
 
-  /* Without a dock the subscriptions can only live while the screen is awake
-     and the radio is up. Reconnect on that basis rather than holding the
-     radio permanently, which is the whole reason the dock path exists. */
+  /* The subscriptions can only live while the screen is awake and the radio
+     is up. Reconnect on that basis rather than holding the radio up. */
   bool wantSubscriptions = false;
   const char *topics[MAX_LIVE_STATES];
   if (!displaySleeping && collectMqttStateTopics(topics, MAX_LIVE_STATES)) {
@@ -10969,13 +9688,6 @@ void serviceMqtt(uint32_t now) {
    entity in the body - because that is one round trip and needs no session.
    The WebSocket API would buy live state, which this build does not attempt.
  * ====================================================================== */
-volatile bool haDockPending = false;
-volatile bool haDockOk = false;
-volatile int16_t haDockStatus = 0;
-char haDockErrorText[64] = "";
-volatile bool haConfigPushWanted = false;
-bool haWatchListPushed = false;
-
 
 String normaliseHomeAssistantUrl(const String &raw) {
   String url = raw;
@@ -10988,10 +9700,6 @@ String normaliseHomeAssistantUrl(const String &raw) {
 
 bool homeAssistantConfigured() {
   return haEnabled && haBaseUrl.length() && haToken.length();
-}
-
-bool homeAssistantShouldUseDock() {
-  return haViaDock && espNowEnabled && espNowDeviceCount > 0;
 }
 
 /*
@@ -11080,96 +9788,6 @@ bool callHomeAssistantDirect(const DeviceCommand &command) {
   return true;
 }
 
-/* The dock needs the URL and the token; the token is too long for one frame,
-   so it goes in numbered chunks and is reassembled there. */
-void sendHomeAssistantConfigToDock() {
-  if (!espNowEnabled || espNowDeviceCount == 0) return;
-  if (!ensureEspNowLink()) return;
-
-  EspNowDockHaConfigPacket config = {};
-  config.magic = ESPNOW_DOCK_HACFG_MAGIC;
-  config.enabled = homeAssistantConfigured() ? 1 : 0;
-  strlcpy(config.baseUrl, normaliseHomeAssistantUrl(haBaseUrl).c_str(), sizeof(config.baseUrl));
-  sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&config, sizeof(config));
-
-  uint16_t length = haToken.length();
-  uint8_t total = length ? (uint8_t)((length + HA_TOKEN_CHUNK - 1) / HA_TOKEN_CHUNK) : 0;
-  if (total > HA_TOKEN_MAX_CHUNKS) total = HA_TOKEN_MAX_CHUNKS;
-  EspNowDockHaTokenPacket chunk = {};
-  chunk.magic = ESPNOW_DOCK_HATOKEN_MAGIC;
-  chunk.total = total;
-  if (!total) {
-    chunk.index = 0;
-    sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&chunk, sizeof(chunk));
-  }
-  for (uint8_t i = 0; i < total; i++) {
-    chunk.index = i;
-    memset(chunk.chunk, 0, sizeof(chunk.chunk));
-    String part = haToken.substring(i * HA_TOKEN_CHUNK,
-                                    min((int)((i + 1) * HA_TOKEN_CHUNK), (int)length));
-    strlcpy(chunk.chunk, part.c_str(), sizeof(chunk.chunk));
-    sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&chunk, sizeof(chunk));
-    delay(12);
-  }
-  Serial.printf("Dock: pushed Home Assistant %s (%u token chunk(s))\n",
-                config.baseUrl[0] ? config.baseUrl : "(not configured)", (unsigned)total);
-}
-
-bool callHomeAssistantViaDock(const DeviceCommand &command) {
-  EspNowHaCallPacket packet = {};
-  packet.magic = ESPNOW_HA_CALL_MAGIC;
-  packet.hasData = command.haHasData ? 1 : 0;
-  packet.dataValue = command.haDataValue;
-  strlcpy(packet.entityId, command.haEntityId ? command.haEntityId : "", sizeof(packet.entityId));
-  strlcpy(packet.service, command.haService ? command.haService : "", sizeof(packet.service));
-  strlcpy(packet.dataKey, command.haDataKey ? command.haDataKey : "", sizeof(packet.dataKey));
-
-  if (!ensureEspNowLink()) {
-    Serial.println("Home Assistant via dock: could not bring the link up");
-    return false;
-  }
-  haDockPending = true;
-  haDockOk = false;
-  haDockErrorText[0] = '\0';
-  if (!sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet))) {
-    haDockPending = false;
-    Serial.println("Home Assistant via dock: the call did not reach the dock");
-    return false;
-  }
-  unsigned long started = millis();
-  while (haDockPending && (millis() - started) < 6000UL) delay(5);
-  if (haDockPending) {
-    haDockPending = false;
-    Serial.println("Home Assistant via dock: the dock did not answer in time");
-    return false;
-  }
-  if (!haDockOk) {
-    Serial.printf("Home Assistant via dock: %s\n",
-                  haDockErrorText[0] ? haDockErrorText : "failed");
-    /* The same second chance the Homebridge and MQTT relays give - a dock
-       that was reflashed or out of range when the details were pushed has no
-       other way back. */
-    if (strstr(haDockErrorText, "no Home Assistant") || strstr(haDockErrorText, "not on Wi-Fi")) {
-      Serial.println("Home Assistant via dock: re-sending details and retrying");
-      sendHomeAssistantConfigToDock();
-      delay(1200);
-      haDockPending = true;
-      haDockOk = false;
-      haDockErrorText[0] = '\0';
-      if (sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet))) {
-        unsigned long retry = millis();
-        while (haDockPending && (millis() - retry) < 6000UL) delay(5);
-        if (!haDockPending && haDockOk) return true;
-      }
-      haDockPending = false;
-    }
-    return false;
-  }
-  Serial.printf("Home Assistant via dock: %s on %s ok (HTTP %d)\n",
-                packet.service, packet.entityId, (int)haDockStatus);
-  return true;
-}
-
 /* Every entity a tile on any page wants to watch. Deduplicated, because an
    On and an Off button for the same light both report it. */
 uint8_t collectHomeAssistantEntities(const char *entities[], uint8_t maximum) {
@@ -11187,31 +9805,6 @@ uint8_t collectHomeAssistantEntities(const char *entities[], uint8_t maximum) {
     }
   }
   return count;
-}
-
-void sendHomeAssistantWatchListToDock() {
-  if (!espNowEnabled || espNowDeviceCount == 0) return;
-  if (!ensureEspNowLink()) return;
-
-  const char *entities[MAX_LIVE_STATES];
-  uint8_t count = collectHomeAssistantEntities(entities, MAX_LIVE_STATES);
-
-  EspNowHaWatchPacket packet = {};
-  packet.magic = ESPNOW_HA_WATCH_MAGIC;
-  packet.total = count;
-  if (!count) {
-    packet.index = 0;
-    sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet));
-  }
-  for (uint8_t i = 0; i < count; i++) {
-    packet.index = i;
-    strlcpy(packet.entityId, entities[i], sizeof(packet.entityId));
-    sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet));
-    delay(12);   // Let the dock take each one before the next arrives.
-  }
-  haWatchListPushed = true;
-  Serial.printf("Dock: pushed %u Home Assistant entit%s to watch\n",
-                (unsigned)count, count == 1 ? "y" : "ies");
 }
 
 void releaseHomeAssistantRadio() {
@@ -11248,21 +9841,11 @@ bool pollHomeAssistantEntity(const char *entityId) {
 /*
   Keeps Home Assistant tiles current.
 
-  Two quite different paths. With a dock, it holds the WebSocket and pushes
-  changes the moment they happen, including while this remote is asleep -
-  the remote only has to tell it what to watch. Without one, the remote
-  polls, but only while the screen is awake: a tile nobody is looking at is
-  not worth the radio, and the remote cannot hold a socket open the way a
-  mains powered dock can.
+  The remote polls, but only while the screen is awake: a tile nobody is
+  looking at is not worth the radio.
 */
 void serviceHomeAssistantLive(uint32_t now) {
   if (!homeAssistantConfigured()) {
-    releaseHomeAssistantRadio();
-    return;
-  }
-
-  if (homeAssistantShouldUseDock()) {
-    if (!haWatchListPushed && dockConnected()) sendHomeAssistantWatchListToDock();
     releaseHomeAssistantRadio();
     return;
   }
@@ -11312,10 +9895,7 @@ bool transmitHomeAssistantCommand(const DeviceCommand &command) {
     return false;
   }
   if (!command.haEntityId || !command.haService) return false;
-  bool sent = homeAssistantShouldUseDock() ? callHomeAssistantViaDock(command)
-                                           : callHomeAssistantDirect(command);
-  if (sent && homeAssistantShouldUseDock()) flashEspNowCommandFeedback();
-  return sent;
+  return callHomeAssistantDirect(command);
 }
 
 bool homebridgeAuthorizedRequest(const char *method, const String &path,
@@ -11378,125 +9958,8 @@ bool readHomebridgeCharacteristic(const DeviceCommand &command, JsonVariant valu
   return false;
 }
 
-// Hands the dock the Wi-Fi and Homebridge details it needs to act on our
-// behalf. Sent as two frames because the pair does not fit in one, and pushed
-// whenever they change or the link comes up rather than once at pairing - a
-// dock that was asleep, re-paired, or reflashed would otherwise be left with
-// stale credentials and no way to say so.
-void sendHomebridgeConfigToDock() {
-  if (!espNowEnabled || espNowDeviceCount == 0) return;
-  if (!ensureEspNowLink()) return;
-
-  EspNowDockWifiPacket wifi = {};
-  wifi.magic = ESPNOW_DOCK_WIFI_MAGIC;
-  // The profile the remote itself is set to use. The dock has to join the same
-  // network the Homebridge server is on, which is by definition this one.
-  int profile = findWifiProfile(selectedWifiSsid);
-  strlcpy(wifi.ssid, selectedWifiSsid.c_str(), sizeof(wifi.ssid));
-  strlcpy(wifi.password, profile >= 0 ? wifiProfiles[profile].password.c_str() : "",
-          sizeof(wifi.password));
-  sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&wifi, sizeof(wifi));
-
-  EspNowDockHomebridgePacket hb = {};
-  hb.magic = ESPNOW_DOCK_HBCFG_MAGIC;
-  strlcpy(hb.address, homebridgeAddress.c_str(), sizeof(hb.address));
-  strlcpy(hb.username, homebridgeUsername.c_str(), sizeof(hb.username));
-  strlcpy(hb.password, homebridgePassword.c_str(), sizeof(hb.password));
-  sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&hb, sizeof(hb));
-  Serial.printf("Dock: pushed Wi-Fi '%s' and Homebridge %s\n",
-                wifi.ssid, hb.address[0] ? hb.address : "(not configured)");
-}
-
-// True when a Homebridge command should leave via the dock instead of from
-// here. Requires the switch AND a paired dock - with no dock the setting is
-// meaningless and the command must still work.
-bool homebridgeShouldUseDock() {
-  return homebridgeViaDock && espNowEnabled && espNowDeviceCount > 0;
-}
-
-// Sends one command to the dock and waits for its verdict.
-//
-// Waits, rather than firing and forgetting, because the caller returns a
-// success/failure that drives the UI - and a Homebridge command that silently
-// did nothing is worse than one that says it failed. The dock answers as soon
-// as its HTTP call completes, which on a warm connection is quick; the timeout
-// only matters when something is genuinely wrong.
-bool transmitHomebridgeViaDock(const DeviceCommand &command) {
-  EspNowHomebridgePacket packet = {};
-  packet.magic = ESPNOW_HOMEBRIDGE_MAGIC;
-  packet.operation = command.homebridgeOperation;
-  packet.valueType = command.homebridgeValueType;
-  packet.value = command.homebridgeValue;
-  packet.step = command.homebridgeStep;
-  packet.minimum = command.homebridgeMin;
-  packet.maximum = command.homebridgeMax;
-  strlcpy(packet.accessoryId, command.homebridgeAccessoryId, sizeof(packet.accessoryId));
-  strlcpy(packet.characteristic, command.homebridgeCharacteristic, sizeof(packet.characteristic));
-  strlcpy(packet.stringValue, command.homebridgeStringValue, sizeof(packet.stringValue));
-
-  if (!ensureEspNowLink()) {
-    Serial.println("Homebridge via dock: could not bring the link up");
-    return false;
-  }
-  homebridgeDockPending = true;
-  homebridgeDockOk = false;
-  homebridgeDockStatus = 0;
-  homebridgeDockErrorText[0] = '\0';
-  if (!sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet))) {
-    homebridgeDockPending = false;
-    Serial.println("Homebridge via dock: the command did not reach the dock");
-    return false;
-  }
-  // Generous, because the dock may have to log in and read a value first.
-  unsigned long waitStart = millis();
-  while (homebridgeDockPending && (millis() - waitStart) < 6000UL) delay(5);
-  if (homebridgeDockPending) {
-    homebridgeDockPending = false;
-    Serial.println("Homebridge via dock: the dock did not answer in time");
-    return false;
-  }
-  if (!homebridgeDockOk) {
-    Serial.printf("Homebridge via dock: %s\n",
-                  homebridgeDockErrorText[0] ? homebridgeDockErrorText : "failed");
-    // A dock that says it has no details, or is not on Wi-Fi, is telling us the
-    // credentials never landed - it was on older firmware, asleep, or out of
-    // range when the switch was flipped, and pushing only on that transition
-    // meant there was no second chance. Push them now and try once more, so
-    // the user is not left toggling a switch that has already "done" its job.
-    if (strstr(homebridgeDockErrorText, "no Homebridge details") ||
-        strstr(homebridgeDockErrorText, "not on Wi-Fi")) {
-      Serial.println("Homebridge via dock: re-sending credentials and retrying");
-      sendHomebridgeConfigToDock();
-      delay(1200);                       // Let it join before asking again.
-      homebridgeDockPending = true;
-      homebridgeDockOk = false;
-      homebridgeDockErrorText[0] = '\0';
-      if (sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet))) {
-        unsigned long retryStart = millis();
-        while (homebridgeDockPending && (millis() - retryStart) < 8000UL) delay(5);
-        if (!homebridgeDockPending && homebridgeDockOk) {
-          Serial.println("Homebridge via dock: succeeded after re-sending credentials");
-          return true;
-        }
-      }
-      homebridgeDockPending = false;
-      Serial.printf("Homebridge via dock: still failing - %s\n",
-                    homebridgeDockErrorText[0] ? homebridgeDockErrorText : "no answer");
-    }
-    return false;
-  }
-  Serial.printf("Homebridge via dock: %s %s ok (HTTP %d) in %lums\n",
-                packet.accessoryId, packet.characteristic, homebridgeDockStatus,
-                (unsigned long)(millis() - waitStart));
-  return true;
-}
-
 bool transmitHomebridgeCommand(const DeviceCommand &command) {
   if (!command.homebridgeAccessoryId[0] || !command.homebridgeCharacteristic[0]) return false;
-  // Through the dock when asked. Everything below is the remote's own path and
-  // stays the fallback, so turning the switch off - or unpairing the dock -
-  // returns to exactly the behaviour that was there before.
-  if (homebridgeShouldUseDock()) return transmitHomebridgeViaDock(command);
   JsonDocument body;
   body["characteristicType"] = command.homebridgeCharacteristic;
   if (command.homebridgeOperation == 1 || command.homebridgeOperation == 2) {
@@ -11647,37 +10110,13 @@ void endVoiceSearchHold(const DeviceCommand *command) {
 }
 
 bool transmitLocalIrCommand(const DeviceCommand &command) {
-  /*
-    Resolve the decode before dispatching on it.
-
-    ESP-NOW is a routing overlay: a dock-routed command was decoded into RAW
-    timings or PARSED protocol fields like any other, and then had `kind`
-    overwritten with ESPNOW. Testing `kind` against RAW and PARSED therefore
-    matches neither and refuses to send - the exact trap already documented on
-    espNowEncoding and in buildEspNowPayload(), and the reason 4.92's "send it
-    locally when the dock cannot carry it" fallback silently did nothing: it
-    called this function, got false, and never transmitted or logged.
-
-    RF433 is the one case that must still refuse. There is nothing for the
-    infrared emitter to stand in for, and firing 433MHz edge timings out of an
-    IR LED cannot work - it would only hide the real problem, which is that the
-    dock needs pairing.
-  */
-  if (command.kind == DeviceCommand::ESPNOW &&
-      command.espNowTransport == ESPNOW_TRANSPORT_RF433) {
-    return false;
-  }
-  bool wantsRaw = command.kind == DeviceCommand::RAW ||
-                  (command.kind == DeviceCommand::ESPNOW && command.espNowEncoding == 1);
-  bool wantsParsed = command.kind == DeviceCommand::PARSED ||
-                     (command.kind == DeviceCommand::ESPNOW && command.espNowEncoding == 0);
-  if (wantsRaw && command.rawTimings && command.rawCount) {
+  if (command.kind == DeviceCommand::RAW && command.rawTimings && command.rawCount) {
     flashCommandFeedback();
     IrSender.sendRaw(command.rawTimings, command.rawCount,
                      command.frequencyKhz ? command.frequencyKhz : 38);
     return true;
   }
-  if (!wantsParsed || !command.protocol[0]) return false;
+  if (command.kind != DeviceCommand::PARSED || !command.protocol[0]) return false;
   if (strcmp(command.protocol, "NEC") == 0) {
     flashCommandFeedback();
     IrSender.sendNEC((uint16_t)command.address, (uint16_t)command.command, 0);
@@ -11733,106 +10172,17 @@ bool transmitIrCommand(const DeviceCommand &command) {
       if (!beginVoiceSearchHold(&command)) return false;
       delay(80);
       endVoiceSearchHold(&command);
-      nowPlayingRefreshWanted = true;
       return true;
     }
     flashCommandFeedback();
     if (sendBleHidState(command, true)) {
       delay(20);
       sendBleHidState(command, false);
-      nowPlayingRefreshWanted = true;
       return true;
     }
     return false;
   }
-  if (command.kind == DeviceCommand::ESPNOW) {
-    // Blue, not red. This command leaves via the dock, and red is reserved for
-    // this remote's own emitter - the outline is what says "the dock is
-    // transmitting", whether that is IR or RF433. Flashed only on a send that
-    // actually went, so the indicator keeps meaning something.
-    bool sent = sendEspNowCommand(command);
-    if (sent) flashEspNowCommandFeedback();
-    return sent;
-  }
-  // Routing applies to real IR only - a Bluetooth or Homebridge command has
-  // nothing a dock could transmit, and those returned above.
-  bool useDock = irRoute != IR_ROUTE_REMOTE && espNowDeviceCount > 0;
-  /*
-    "Dock only" with no dock paired used to transmit nothing at all.
-
-    useDock was already false because there is no dock, and useLocal was false
-    because the route says dock - so both emitters stayed silent, every command
-    did nothing, and the time pill never flashed because nothing was ever sent.
-    Reached easily: restore a backup onto a remote whose dock is not paired, or
-    simply forget the dock while the route is set to it. The settings row that
-    would put the route back is itself hidden when no dock is paired, so the
-    remote could not be talked out of it from its own screen either.
-
-    A route naming hardware that is not there is a stale preference, not an
-    instruction to do nothing. Fall back to the emitter this remote actually
-    has. The saved route is deliberately left alone, so pairing a dock again
-    restores the intended behaviour without the user setting it up twice.
-  */
-  bool useLocal = irRoute != IR_ROUTE_DOCK || espNowDeviceCount == 0;
-  if (irRoute == IR_ROUTE_DOCK && espNowDeviceCount == 0) {
-    static unsigned long lastDockRouteWarningMs = 0;
-    unsigned long nowMs = millis();
-    if (!lastDockRouteWarningMs || (nowMs - lastDockRouteWarningMs) > 10000UL) {
-      lastDockRouteWarningMs = nowMs;
-      Serial.println("IR: route is \"Dock only\" but no dock is paired - "
-                     "using this remote's emitter instead");
-    }
-  }
-  bool wentLocal = false;
-  bool wentViaDock = false;
-  if (irRoute == IR_ROUTE_BOTH) {
-    // Preserve the original best-effort overlap. The dock receives the packet
-    // first and may begin while the remote immediately emits its local copy.
-    // This avoids two complete toggle frames, but some rooms/devices can see a
-    // corrupted combined envelope; sequential mode exists for that case.
-    wentViaDock = relayIrToDock(command);
-    wentLocal = transmitLocalIrCommand(command);
-  } else {
-    // Two independent 38 kHz oscillators cannot be phase-synchronised through
-    // a packet radio. Explicit sequential mode finishes the local frame before
-    // handing the identical command to the dock, guaranteeing no collision.
-    wentLocal = useLocal && transmitLocalIrCommand(command);
-    wentViaDock = useDock && relayIrToDock(command);
-  }
-  /*
-    The dock could not carry it, so send it from here rather than not at all.
-
-    An air conditioner does not have a "mode dry" code: it retransmits its
-    entire state - mode, temperature, fan, louvre, timer - in one long burst.
-    The Hisense DG11J1 is 343 raw timings, 696 bytes, and ESP-NOW's hard limit
-    is 250 bytes per packet, so every air conditioner in the database is
-    unsendable over the dock link. On "Dock only" that meant nothing was
-    transmitted and WebConfig reported "this command cannot be transmitted by
-    the installed firmware", which pointed at entirely the wrong thing: the
-    firmware can transmit it perfectly well, just not through a 250 byte radio
-    packet.
-
-    The route is a preference about which emitter to prefer, not an instruction
-    to stay silent when that one cannot do the job - the same reasoning as the
-    "Dock only with no dock paired" fallback above. The saved route is left
-    alone. Fragmenting long frames across several ESP-NOW packets is the real
-    fix and needs the dock's receiver to reassemble them; until then this makes
-    the commands work instead of failing.
-  */
-  if (!wentLocal && !wentViaDock && !useLocal) {
-    wentLocal = transmitLocalIrCommand(command);
-    if (wentLocal) {
-      static unsigned long lastOversizeWarningMs = 0;
-      unsigned long nowMs = millis();
-      if (!lastOversizeWarningMs || (nowMs - lastOversizeWarningMs) > 10000UL) {
-        lastOversizeWarningMs = nowMs;
-        Serial.println("IR: frame too large for the dock link - sent from this "
-                       "remote's emitter instead");
-      }
-    }
-  }
-  if (wentViaDock) flashEspNowCommandFeedback();
-  return wentLocal || wentViaDock;
+  return transmitLocalIrCommand(command);
 }
 
 bool configureBluetoothCommand(DeviceCommand &command, const char *label,
@@ -12167,12 +10517,6 @@ void applyWidgetSettingsJson(JsonObjectConst widgets, JsonArrayConst wallpapers)
     widgetSettings.mediaUseNamedDevice = strcmp(media["source"] | "auto", "device") == 0;
     strlcpy(widgetSettings.mediaDeviceId, media["deviceId"] | "",
             sizeof(widgetSettings.mediaDeviceId));
-    strlcpy(widgetSettings.mediaCastName, media["castName"] | "",
-            sizeof(widgetSettings.mediaCastName));
-    // Metadata and poster retrieval are dock-only. Older runtime files may
-    // contain viaDock:false, but direct Wi-Fi media fetching on the battery
-    // remote is no longer a supported mode.
-    widgetSettings.mediaViaDock = true;
     widgetSettings.mediaAutoExpand = media["autoExpand"] | true;
     widgetSettings.mediaArtwork = media["artwork"] | true;
   }
@@ -12192,21 +10536,16 @@ void applyWidgetSettingsJson(JsonObjectConst widgets, JsonArrayConst wallpapers)
     do. Only re-read from storage when nothing is held, so a sync partway
     through a session does not discard a fresher reading for an identical one.
   */
-  // The dock remains the network source, but the last valid reading belongs
-  // on the remote too: it is what the user sees while a fresh request is in
-  // flight, and it must survive deep sleep or a reboot. Empty/failed dock
-  // replies never replace it.
   if (!weatherReading.valid) loadWeatherReading();
   if (weatherWidgetPlaced && widgetSettings.weatherValidLocation &&
-      !weatherReading.valid && !dockDataPreferred()) {
+      !weatherReading.valid) {
     weatherFetchWanted = true;
   }
 
-  Serial.printf("Widgets: weather=%s battery(warn %u%%) media(%s, %s)\n",
+  Serial.printf("Widgets: weather=%s battery(warn %u%%) media(%s)\n",
                 widgetSettings.weatherValidLocation ? widgetSettings.weatherLocation : "no location",
                 widgetSettings.batteryWarnBelow,
-                widgetSettings.mediaUseNamedDevice ? "named device" : "follows the page",
-                widgetSettings.mediaViaDock ? "via dock" : "direct");
+                widgetSettings.mediaUseNamedDevice ? "named device" : "follows the page");
 }
 
 RuntimeThemeStyle *findRuntimeThemeStyle(const char *path) {
@@ -12408,39 +10747,10 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
           runtimeCommand.kind = DeviceCommand::RAW;
         }
       }
-      // ESP-NOW is a routing overlay, not a fourth ir.type: the command's
-      // underlying encoding above (raw/parsed/pronto) is left completely
-      // unchanged and is exactly what buildEspNowPayload() sends - only
-      // where the command goes changes. A command["espNow"] entry pointing
-      // at a MAC that isn't currently paired is left as local IR rather
-      // than silently becoming a dead button.
-      JsonObjectConst espNow = command["espNow"].as<JsonObjectConst>();
-      if (!espNow.isNull() &&
-          (runtimeCommand.kind == DeviceCommand::RAW ||
-           runtimeCommand.kind == DeviceCommand::PARSED)) {
-        uint8_t targetMac[6];
-        if (parseMacAddress(espNow["mac"] | "", targetMac)) {
-          const char *transportText = espNow["transport"] | "ir";
-          bool rf433 = strcmp(transportText, "rf433") == 0;
-          memcpy(runtimeCommand.espNowMac, targetMac, 6);
-          runtimeCommand.espNowTransport = rf433
-            ? ESPNOW_TRANSPORT_RF433 : ESPNOW_TRANSPORT_IR;
-          // Captured before kind is overwritten - this is the line whose
-          // absence made every ESP-NOW command unsendable.
-          runtimeCommand.espNowEncoding =
-            runtimeCommand.kind == DeviceCommand::RAW ? 1 : 0;
-          // An RF433 code is always dock-routed, whether or not that dock is
-          // paired at this instant. The old rule - "leave it as local IR if
-          // the MAC is not currently paired, so it is not a dead button" -
-          // makes sense for a dock-routed *infrared* command, which the
-          // remote's own emitter can genuinely stand in for. For RF433 there
-          // is nothing to stand in for: firing 433MHz edge timings out of an
-          // infrared LED cannot work, and doing it silently hides the real
-          // problem, which is that the dock needs pairing.
-          if (rf433 || findEspNowDeviceIndexByMac(targetMac) >= 0) {
-            runtimeCommand.kind = DeviceCommand::ESPNOW;
-          }
-        }
+      // An RF433 code was sent by a dock, which this firmware no longer
+      // supports. Its timings must not leave the infrared LED instead.
+      if (strcmp(command["espNow"]["transport"] | "", "rf433") == 0) {
+        runtimeCommand.kind = DeviceCommand::NONE;
       }
       JsonObjectConst hid = command["hid"].as<JsonObjectConst>();
       if (!hid.isNull()) {
@@ -13140,29 +11450,14 @@ void describeSettings(JsonDocument &settings) {
   settings["physicalRepeatEnabled"] = irRepeatEnabled;
   settings["irRepeatEnabled"] = irRepeatEnabled;
   settings["chromecastRepeatEnabled"] = chromecastRepeatEnabled;
-  settings["rfRepeatEnabled"] = rfRepeatEnabled;
   settings["physicalRepeatDelayMs"] = physicalRepeatDelayMs;
   settings["physicalRepeatRateHz"] = physicalRepeatRateHz;
   settings["buttonBacklightBrightness"] = buttonBacklightBrightness;
   settings["faceDownSleepEnabled"] = faceDownSleepEnabled;
   settings["debugSplit"] = debugSplitEnabled;
   settings["bluetoothSleepEnabled"] = bluetoothSleepEnabled;
-  settings["espNowEnabled"] = espNowEnabled;
-  settings["irRoute"] = irRoute;
-  settings["dockRfEnabled"] = dockRfEnabled;
-  settings["dockLedOnTransmit"] = dockLedOnTransmit;
-  settings["dockLedBrightness"] = dockLedBrightness;
-  settings["homebridgeViaDock"] = homebridgeViaDock;
   settings["mqttEnabled"] = mqttEnabled;
-  settings["mqttViaDock"] = mqttViaDock;
   settings["homeAssistantEnabled"] = haEnabled;
-  settings["homeAssistantViaDock"] = haViaDock;
-  JsonArray espNowDevicesOut = settings["espNowDevices"].to<JsonArray>();
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    JsonObject entry = espNowDevicesOut.add<JsonObject>();
-    entry["mac"] = formatMacAddress(espNowDevices[i].mac);
-    entry["name"] = espNowDevices[i].name;
-  }
   if (irNameOverrideCount) {
     JsonObject irNamesOut = settings["irDeviceNames"].to<JsonObject>();
     for (uint8_t i = 0; i < irNameOverrideCount; i++) {
@@ -13198,7 +11493,6 @@ void describeSettings(JsonDocument &settings) {
   settings["lcdDriveStrength"] = lcdDriveStrength;
   settings["backlightPwmHz"] = backlightPwmHz;
   settings["debugMenuVisible"] = debugMenuVisible;
-  settings["espNowTxPower"] = espNowTxPower;
 }
 
 void describeCredentials(JsonDocument &credentials) {
@@ -14752,7 +13046,6 @@ void handleUsbCommand(Stream &port, UsbSerialSession &session, String command) {
     else if (pageTarget == "bluetooth") view = SETTINGS_BLUETOOTH;
     else if (pageTarget == "clock") view = SETTINGS_CLOCK;
     else if (pageTarget == "buttons") view = SETTINGS_BUTTONS;
-    else if (pageTarget == "dock") view = SETTINGS_DOCK;
     else if (pageTarget == "battery") view = SETTINGS_BATTERY;
     else if (pageTarget == "backup") view = SETTINGS_BACKUP;
     else if (pageTarget.startsWith("about")) view = SETTINGS_ABOUT;
@@ -14775,7 +13068,7 @@ void handleUsbCommand(Stream &port, UsbSerialSession &session, String command) {
     usbImportReply(port, "{\"ok\":true,\"requested\":\"device picker\"}");
   } else if (command == "ORUSB MEDIADEMO ON" || command == "ORUSB MEDIADEMO OFF") {
     // Pretends something is (or is not) playing, so media widgets can be
-    // captured in both states. The dock's next real report replaces it.
+    // captured in both states.
     bool on = command.endsWith(" ON");
     nowPlaying.valid = on;
     nowPlaying.playing = on;
@@ -19189,75 +17482,9 @@ void handleBackupRestoreApi() {
 // single-shot endpoints used, so both paths behave identically once the bytes
 // have landed.
 // ---------------------------------------------------------------------------
-// Two independent tests, the same pair OpenRemote Studio applies to a file on
-// disk: the chip the image was built for, from the ESP32 header, and the
-// version marker the firmware embeds. Either alone could be coincidence; both
-// together cannot be remote firmware.
-bool uploadedDockFirmwareLooksValid(const String &path, String &version, String &error) {
-  File file = SD.open(path, FILE_READ);
-  if (!file) { error = "Could not read the uploaded dock firmware"; return false; }
-  uint8_t header[16] = {0};
-  if (file.read(header, sizeof(header)) < (int)sizeof(header)) {
-    file.close(); error = "The uploaded dock firmware is too short"; return false;
-  }
-  if (header[0] != 0xE9) {
-    file.close(); error = "That file is not an ESP32 firmware image"; return false;
-  }
-  uint16_t chipId = (uint16_t)(header[12] | (header[13] << 8));
-  if (chipId != 5) {
-    file.close();
-    error = (chipId == 9)
-      ? "That is remote firmware (ESP32-S3). The dock needs its own ESP32-C3 firmware."
-      : "That firmware is not built for the dock's ESP32-C3";
-    return false;
-  }
-
-  // Scan for the marker with an overlap, so it is still found when it straddles
-  // two reads.
-  static const char needle[] = "OPENREMOTE_DOCK_VERSION=";
-  const size_t needleLen = sizeof(needle) - 1;
-  uint8_t buffer[512 + 32];
-  size_t carry = 0;
-  bool found = false;
-  version = "";
-  file.seek(0);
-  while (!found) {
-    int got = file.read(buffer + carry, 512);
-    if (got <= 0) break;
-    size_t have = carry + (size_t)got;
-    for (size_t i = 0; i + needleLen < have; i++) {
-      if (memcmp(buffer + i, needle, needleLen) == 0) {
-        found = true;
-        size_t at = i + needleLen;
-        char text[12] = {0};
-        size_t v = 0;
-        while (at < have && v < sizeof(text) - 1 &&
-               (isdigit(buffer[at]) || buffer[at] == '.')) text[v++] = (char)buffer[at++];
-        version = text;
-        break;
-      }
-    }
-    if (found) break;
-    carry = have > needleLen ? needleLen : have;
-    memmove(buffer, buffer + have - carry, carry);
-  }
-  file.close();
-  if (!found) {
-    error = "That image carries no OpenRemote dock version marker";
-    return false;
-  }
-  return true;
-}
-
 String chunkUploadTempPathFor(const String &target) {
   if (target == "config") return String(RUNTIME_CONFIG_UPLOAD_PATH);
   if (target == "webconfig") return String("/tmp/index.upload.html");
-  // Dock images are about a megabyte, which is exactly what the chunked path
-  // exists for - the legacy multipart route holds far too much in RAM.
-  if (target == "dock") {
-    if (sdReady && !SD.exists("/dock")) SD.mkdir("/dock");
-    return String(DOCK_FIRMWARE_PATH);
-  }
   // The infrared database, which is the largest thing this remote ever
   // receives - over 200MB with its embedded index. Staged under /tmp and moved
   // into place only once the size and checksum agree, so a transfer that dies
@@ -19275,11 +17502,7 @@ String chunkUploadTempPathFor(const String &target) {
 
   A station defaults to WIFI_PS_MIN_MODEM, which duty-cycles the radio between
   beacons - fine for a remote that sends an occasional command, and ruinous for
-  sustained throughput. The upload path was switching it ON for itself: /begin
-  calls releaseEspNowLink() to hand the dock's memory back, that calls
-  stopEspNow(), and stopEspNow() ends with esp_wifi_set_ps(WIFI_PS_MIN_MODEM)
-  as "the battery-friendly default the rest of the firmware expects". So every
-  large upload ran its entire length with the radio asleep between beacons.
+  sustained throughput.
 
   Restored on close rather than left off, because the default is right for
   everything else the remote does.
@@ -19544,8 +17767,7 @@ void setChunkUploadRadioBoost(bool on) {
     esp_wifi_set_ps(WIFI_PS_NONE);
     Serial.println("Chunked upload: Wi-Fi power save off for the transfer");
   } else {
-    // Only back to the default if ESP-NOW is not itself holding it awake.
-    if (!espNowRadioActive) esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     Serial.println("Chunked upload: Wi-Fi power save restored");
   }
 }
@@ -19657,17 +17879,6 @@ void handleChunkUploadBegin() {
   closeChunkUploadSession();
   chunkUploadSessionActive = true;
   chunkUploadLastActivityMs = millis();
-  // A large upload matters more than a dock link nobody is actively using
-  // during it. 3.73 started holding the ESP-NOW/Wi-Fi-station radio up for as
-  // long as the WebConfig QR page is open, which is exactly the page a
-  // firmware or WebConfig upload runs from - so a paired dock now added
-  // standing heap pressure to precisely the transfer that has the least room
-  // to spare. Releasing it here hands that memory back before the transfer
-  // starts; the dock reconnects on demand the next time it is actually needed,
-  // which is the whole point of on-demand ESP-NOW.
-  releaseEspNowLink("chunked upload starting");
-  // After releaseEspNowLink(), never before: that call ends in stopEspNow(),
-  // which sets WIFI_PS_MIN_MODEM and would otherwise undo this immediately.
   setChunkUploadRadioBoost(true);
   SD.remove(path);
   chunkUploadTarget = target;
@@ -20191,18 +18402,6 @@ void handleChunkUploadFinish() {
                       (unsigned long)irdbDeviceCount);
       }
     }
-  } else if (ok && target == "dock") {
-    // Checked here, before it can ever be transmitted. Remote firmware is an
-    // ESP32-S3 image with a different marker, so it fails both tests and cannot
-    // reach a dock by mistake - which matters, because the dock would write it
-    // and then be dead until someone re-flashed it over USB.
-    String version;
-    ok = received >= 1024UL && uploadedDockFirmwareLooksValid(path, version, error);
-    if (ok) {
-      strlcpy(dockOtaVersion, version.c_str(), sizeof(dockOtaVersion));
-      Serial.printf("Dock firmware stored: %u bytes, version %s\n",
-                    (unsigned)received, dockOtaVersion);
-    }
   }
 
   if (!ok && target != "webconfig") SD.remove(path);
@@ -20465,538 +18664,6 @@ void handleIrLearnCancel() {
   irLearningActive = false;
   irLearningResult = "";
   irLearningError = "";
-  sendJson(200, "{\"ok\":true,\"state\":\"idle\"}");
-}
-
-// ---------------------------------------------------------------------------
-// ESP-NOW device management - WebConfig's counterpart to the on-device
-// "ESP-NOW Devices" screen. Mirrors the async start/status/cancel shape the
-// IR-learn endpoints above already use for the pairing window.
-// ---------------------------------------------------------------------------
-
-void appendEspNowDeviceListJson(JsonArray target) {
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    JsonObject entry = target.add<JsonObject>();
-    entry["mac"] = formatMacAddress(espNowDevices[i].mac);
-    entry["name"] = espNowDevices[i].name;
-    // "online" is only ever true because this dock answered, never because it
-    // is on the list. A paired dock that is unplugged or out of range reports
-    // false, which is what lets WebConfig colour it differently.
-    entry["online"] = espNowDevices[i].lastSeenMs &&
-      (millis() - espNowDevices[i].lastSeenMs) < DOCK_PRESENCE_GRACE_MS;
-    entry["firmware"] = espNowDevices[i].version;
-    entry["rfKnown"] = espNowDevices[i].rfKnown;
-    entry["rfPresent"] = espNowDevices[i].rfPresent;
-  }
-}
-
-/*
-  Ping every paired dock and give them a moment to answer.
-
-  The ESP-NOW radio is off almost all of the time, so lastSeenMs would
-  otherwise be minutes stale whenever WebConfig asked - and a dock that is
-  sitting there working would be reported as out of range. This brings the
-  link up, pings each dock, and waits long enough for the info replies to
-  land, so the answer describes now rather than the last time something
-  happened to be sent.
-*/
-void probeEspNowDocks() {
-  if (!espNowEnabled || espNowDeviceCount == 0) return;
-  if (!ensureEspNowLink()) return;
-  espNowProbePending = true;
-  uint8_t ping[5];
-  uint32_t pingMagic = ESPNOW_DOCK_PING_MAGIC;
-  memcpy(ping, &pingMagic, sizeof(pingMagic));
-  uint8_t primary = 0;
-  wifi_second_chan_t second;
-  ping[4] = (esp_wifi_get_channel(&primary, &second) == ESP_OK && primary) ? primary : 0;
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    sendEspNowWithRetry(espNowDevices[i].mac, ping, sizeof(ping));
-  }
-  // The reply is queued on the dock's loop and sent from there, so this is a
-  // round trip through two schedulers rather than a MAC-layer ack.
-  unsigned long until = millis() + 600;
-  while ((long)(millis() - until) < 0) {
-    delay(10);
-    serviceUiDuringLongHttpTransfer();
-  }
-  espNowProbePending = false;
-}
-
-// Accepts a dock .bin upload and stores it on the SD card. Validated on the way
-// in rather than on the way out: this is the point where remote firmware could
-// be mistaken for dock firmware, and the dock has no way to tell once it is
-// mid-transfer.
-bool dockFirmwareUploadOk = false;
-String dockFirmwareUploadError;
-File dockFirmwareUploadFile;
-uint32_t dockFirmwareUploadBytes = 0;
-uint8_t dockFirmwareHeader[64];
-uint16_t dockFirmwareHeaderLen = 0;
-bool dockFirmwareSawMarker = false;
-String dockFirmwareUploadVersion;
-
-void handleDockFirmwareUploadData() {
-  HTTPUpload &upload = webServer.upload();
-  if (upload.status == UPLOAD_FILE_START) {
-    // Holds the remote out of light sleep for the duration, the same way
-    // handleRuntimeConfigUploadData() does. Without it the ordinary display
-    // timeout ran stopNetworkStack() part way through a 1.4MB image - the web
-    // server stopped and Wi-Fi went off underneath the browser, so a large
-    // dock upload simply died with no error anyone could act on.
-    webConfigTransferCancelRequested = false;
-    webConfigTransferActive = true;
-    dockFirmwareUploadOk = false;
-    dockFirmwareUploadError = "";
-    dockFirmwareUploadBytes = 0;
-    dockFirmwareHeaderLen = 0;
-    dockFirmwareSawMarker = false;
-    dockFirmwareUploadVersion = "";
-    if (!sdReady) { dockFirmwareUploadError = "The SD card is not available."; return; }
-    if (!SD.exists("/dock")) SD.mkdir("/dock");
-    SD.remove(DOCK_FIRMWARE_PATH);
-    dockFirmwareUploadFile = SD.open(DOCK_FIRMWARE_PATH, FILE_WRITE);
-    if (!dockFirmwareUploadFile) dockFirmwareUploadError = "Could not open the SD card for writing.";
-    return;
-  }
-  if (upload.status == UPLOAD_FILE_WRITE) {
-    if (!dockFirmwareUploadFile || dockFirmwareUploadError.length()) return;
-    if (dockFirmwareHeaderLen < sizeof(dockFirmwareHeader)) {
-      uint16_t want = sizeof(dockFirmwareHeader) - dockFirmwareHeaderLen;
-      if (want > upload.currentSize) want = upload.currentSize;
-      memcpy(dockFirmwareHeader + dockFirmwareHeaderLen, upload.buf, want);
-      dockFirmwareHeaderLen += want;
-    }
-    // The marker can straddle two chunks, so scan each chunk with a little
-    // overlap rather than assuming it lands whole.
-    if (!dockFirmwareSawMarker) {
-      static const char needle[] = "OPENREMOTE_DOCK_VERSION=";
-      const size_t needleLen = sizeof(needle) - 1;
-      for (size_t i = 0; i + needleLen < upload.currentSize; i++) {
-        if (memcmp(upload.buf + i, needle, needleLen) == 0) {
-          dockFirmwareSawMarker = true;
-          char version[12] = {0};
-          size_t v = 0;
-          size_t at = i + needleLen;
-          while (at < upload.currentSize && v < sizeof(version) - 1 &&
-                 (isdigit(upload.buf[at]) || upload.buf[at] == '.')) {
-            version[v++] = (char)upload.buf[at++];
-          }
-          dockFirmwareUploadVersion = version;
-          break;
-        }
-      }
-    }
-    dockFirmwareUploadFile.write(upload.buf, upload.currentSize);
-    dockFirmwareUploadBytes += upload.currentSize;
-    return;
-  }
-  if (upload.status == UPLOAD_FILE_END) {
-    // Cleared first, so the error path below cannot return with the remote
-    // still pinned awake.
-    webConfigTransferActive = false;
-    if (dockFirmwareUploadFile) dockFirmwareUploadFile.close();
-    if (dockFirmwareUploadError.length()) { SD.remove(DOCK_FIRMWARE_PATH); return; }
-
-    // Two independent checks, the same pair OpenRemote Studio applies to a file
-    // on disk: the chip the image was built for, and the marker the firmware
-    // embeds. Remote firmware is an ESP32-S3 image carrying a different marker,
-    // so it fails both and cannot reach a dock by mistake.
-    uint16_t chipId = dockFirmwareHeaderLen >= 14
-      ? (uint16_t)(dockFirmwareHeader[12] | (dockFirmwareHeader[13] << 8)) : 0xFFFF;
-    bool magicOk = dockFirmwareHeaderLen > 0 && dockFirmwareHeader[0] == 0xE9;
-    if (!magicOk) {
-      dockFirmwareUploadError = "That file is not an ESP32 firmware image.";
-    } else if (chipId != 5) {
-      dockFirmwareUploadError = chipId == 9
-        ? "That is remote firmware (ESP32-S3). The dock needs its own ESP32-C3 firmware."
-        : "That firmware is not built for the dock's ESP32-C3.";
-    } else if (!dockFirmwareSawMarker) {
-      dockFirmwareUploadError = "That image carries no OpenRemote dock version marker.";
-    } else if (dockFirmwareUploadBytes < 1024) {
-      dockFirmwareUploadError = "That file is too small to be dock firmware.";
-    } else {
-      dockFirmwareUploadOk = true;
-      strlcpy(dockOtaVersion, dockFirmwareUploadVersion.c_str(), sizeof(dockOtaVersion));
-      Serial.printf("Dock firmware stored: %lu bytes, version %s\n",
-                    (unsigned long)dockFirmwareUploadBytes, dockOtaVersion);
-    }
-    if (!dockFirmwareUploadOk) SD.remove(DOCK_FIRMWARE_PATH);
-    return;
-  }
-  if (upload.status == UPLOAD_FILE_ABORTED) {
-    webConfigTransferActive = false;
-    if (dockFirmwareUploadFile) dockFirmwareUploadFile.close();
-    SD.remove(DOCK_FIRMWARE_PATH);
-    dockFirmwareUploadOk = false;
-    dockFirmwareUploadError = "The upload stopped before the whole image arrived.";
-  }
-}
-
-void handleDockUpdateStart() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized - reload WebConfig so it "
-                  "picks up a fresh token.\"}");
-    return;
-  }
-  if (dockOtaState == DOCK_OTA_BEGIN || dockOtaState == DOCK_OTA_DATA ||
-      dockOtaState == DOCK_OTA_END) {
-    sendJson(409, "{\"ok\":false,\"error\":\"An update is already running.\"}");
-    return;
-  }
-  int index = webServer.hasArg("device") ? webServer.arg("device").toInt() : 0;
-  if (index < 0) index = 0;
-  String error;
-  if (!dockOtaPrepare((uint8_t)index, error)) {
-    JsonDocument doc;
-    doc["ok"] = false;
-    doc["error"] = error;
-    String out; serializeJson(doc, out);
-    sendJson(400, out);
-    return;
-  }
-  sendJson(200, "{\"ok\":true}");
-}
-
-void handleDockUpdateStatus() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized - reload WebConfig so it "
-                  "picks up a fresh token.\"}");
-    return;
-  }
-  JsonDocument doc;
-  doc["ok"] = true;
-  const char *state = "idle";
-  switch (dockOtaState) {
-    case DOCK_OTA_BEGIN: state = "starting"; break;
-    case DOCK_OTA_DATA:  state = "sending"; break;
-    case DOCK_OTA_END:   state = "verifying"; break;
-    case DOCK_OTA_DONE:  state = "done"; break;
-    case DOCK_OTA_FAILED:state = "failed"; break;
-    default: break;
-  }
-  doc["state"] = state;
-  doc["sent"] = dockOtaSentBytes;
-  doc["total"] = dockOtaTotalBytes;
-  doc["percent"] = dockOtaTotalBytes ? (int)((uint64_t)dockOtaSentBytes * 100ULL / dockOtaTotalBytes) : 0;
-  doc["version"] = dockOtaVersion;
-  if (dockOtaError.length()) doc["error"] = dockOtaError;
-  bool stored = sdReady && SD.exists(DOCK_FIRMWARE_PATH);
-  doc["stored"] = stored;
-  String out; serializeJson(doc, out);
-  sendJson(200, out);
-}
-
-void handleDockUpdateCancel() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized - reload WebConfig so it "
-                  "picks up a fresh token.\"}");
-    return;
-  }
-  if (dockOtaFile) dockOtaFile.close();
-  dockOtaState = DOCK_OTA_IDLE;
-  dockOtaError = "";
-  sendJson(200, "{\"ok\":true}");
-}
-
-/*
-  Asks the dock to scan for Chromecasts and returns what it found.
-
-  The dock owns discovery - it is the one with a permanent network connection -
-  so this sends a request, waits for the reply, and answers with the names.
-  Without it a person had to find out what their Chromecast calls itself on the
-  network and type it in by hand, which is not something anyone should be asked
-  to do.
-*/
-void handleCastScanApi() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  if (espNowDeviceCount == 0 || !espNowEnabled) {
-    sendJson(409, "{\"ok\":false,\"error\":\"Pair a dock first - the dock is what scans the network\"}");
-    return;
-  }
-  if (!ensureEspNowLink()) {
-    sendJson(503, "{\"ok\":false,\"error\":\"Could not reach the dock\"}");
-    return;
-  }
-  castListDirty = false;
-  castListRequestPending = true;
-  EspNowCastScanPacket packet = {};
-  packet.magic = ESPNOW_CAST_SCAN_MAGIC;
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    sendEspNowWithRetry(espNowDevices[i].mac, (const uint8_t *)&packet, sizeof(packet));
-  }
-  // The explicit pending flag keeps the radio only until the mDNS result
-  // returns. A Chromecast scan can take several seconds, so this cannot be a
-  // fire-and-forget send, but it also must not leave a timed radio hold behind.
-  unsigned long until = millis() + 6000;
-  while (!castListDirty && (long)(millis() - until) < 0) {
-    delay(20);
-    serviceUiDuringLongHttpTransfer();
-  }
-  castListRequestPending = false;
-  JsonDocument doc;
-  doc["ok"] = true;
-  doc["scanned"] = castListDirty;
-  JsonArray names = doc["names"].to<JsonArray>();
-  for (uint8_t i = 0; i < castDiscoveredCount; i++) names.add(castDiscoveredNames[i]);
-  String body;
-  serializeJson(doc, body);
-  sendJson(200, body);
-}
-
-void handleAdbControlApi() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  if (!espNowEnabled || espNowDeviceCount == 0) {
-    sendJson(409, "{\"ok\":false,\"error\":\"Pair a dock first\"}");
-    return;
-  }
-  JsonDocument input;
-  if (deserializeJson(input, webServer.arg("plain"))) {
-    sendJson(400, "{\"ok\":false,\"error\":\"Invalid ADB request\"}");
-    return;
-  }
-  String action = input["action"] | "status";
-  EspNowAdbControlPacket packet = {};
-  packet.magic = ESPNOW_ADB_CONTROL_MAGIC;
-  if (action == "status") {
-    packet.action = 0;
-  } else if (action == "pair") {
-    String address = input["address"] | "";
-    String code = input["code"] | "";
-    if (!address.length() || code.length() != 6) {
-      sendJson(400, "{\"ok\":false,\"error\":\"Enter the IP address, pairing port and six-digit code\"}");
-      return;
-    }
-    for (size_t i = 0; i < code.length(); i++) {
-      if (!isdigit((unsigned char)code[i])) {
-        sendJson(400, "{\"ok\":false,\"error\":\"The pairing code must contain six digits\"}");
-        return;
-      }
-    }
-    packet.action = 1;
-    strlcpy(packet.address, address.c_str(), sizeof(packet.address));
-    strlcpy(packet.code, code.c_str(), sizeof(packet.code));
-  } else if (action == "forget") {
-    packet.action = 2;
-  } else {
-    sendJson(400, "{\"ok\":false,\"error\":\"Unknown ADB action\"}");
-    return;
-  }
-  if (!ensureEspNowLink()) {
-    sendJson(503, "{\"ok\":false,\"error\":\"Could not reach the dock\"}");
-    return;
-  }
-  adbControlReplyReady = false;
-  adbControlPending = true;
-  adbControlMessage[0] = '\0';
-  if (!sendEspNowWithRetry(espNowDevices[0].mac,
-                           (const uint8_t *)&packet, sizeof(packet))) {
-    adbControlPending = false;
-    sendJson(504, "{\"ok\":false,\"error\":\"The dock did not receive the ADB request\"}");
-    return;
-  }
-  unsigned long until = millis() + 38000UL;
-  while (!adbControlReplyReady && (int32_t)(millis() - until) < 0) {
-    delay(20);
-    serviceUiDuringLongHttpTransfer();
-  }
-  if (!adbControlReplyReady) {
-    adbControlPending = false;
-    sendJson(504, "{\"ok\":false,\"error\":\"The dock did not finish the ADB check\"}");
-    return;
-  }
-  JsonDocument response;
-  response["ok"] = true;
-  response["status"] = adbControlStatus;
-  response["connected"] = adbControlStatus == 2;
-  response["message"] = adbControlMessage;
-  String body;
-  serializeJson(response, body);
-  sendJson(200, body);
-}
-
-void handleEspNowDevicesList() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  // WebConfig asks for a live answer when it is showing dock status; the
-  // plain list is still cheap for everything else.
-  if (webServer.hasArg("probe")) probeEspNowDocks();
-  JsonDocument doc;
-  doc["ok"] = true;
-  appendEspNowDeviceListJson(doc["devices"].to<JsonArray>());
-  String body;
-  serializeJson(doc, body);
-  sendJson(200, body);
-}
-
-void handleEspNowDeviceAdd() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  JsonDocument doc;
-  DeserializationError parseError = deserializeJson(doc, webServer.arg("plain"));
-  uint8_t mac[6];
-  if (parseError || !parseMacAddress(doc["mac"] | "", mac)) {
-    sendJson(400, "{\"ok\":false,\"error\":\"A valid MAC address is required\"}");
-    return;
-  }
-  const char *name = doc["name"] | "";
-  if (!addEspNowDevice(mac, name)) {
-    sendJson(409, "{\"ok\":false,\"error\":\"Paired device list is full\"}");
-    return;
-  }
-  JsonDocument response;
-  response["ok"] = true;
-  appendEspNowDeviceListJson(response["devices"].to<JsonArray>());
-  String body;
-  serializeJson(response, body);
-  sendJson(200, body);
-}
-
-void handleEspNowDeviceDelete() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  JsonDocument doc;
-  DeserializationError parseError = deserializeJson(doc, webServer.arg("plain"));
-  uint8_t mac[6];
-  if (parseError || !parseMacAddress(doc["mac"] | "", mac)) {
-    sendJson(400, "{\"ok\":false,\"error\":\"A valid MAC address is required\"}");
-    return;
-  }
-  removeEspNowDevice(mac);
-  JsonDocument response;
-  response["ok"] = true;
-  appendEspNowDeviceListJson(response["devices"].to<JsonArray>());
-  String body;
-  serializeJson(response, body);
-  sendJson(200, body);
-}
-
-void handleEspNowScanStartApi() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  if (!startEspNowScan()) {
-    sendJson(409, "{\"ok\":false,\"error\":\"The ESP-NOW pairing radio could not be started\"}");
-    return;
-  }
-  char body[80];
-  snprintf(body, sizeof(body), "{\"ok\":true,\"state\":\"listening\",\"timeoutMs\":%lu}",
-           (unsigned long)ESPNOW_SCAN_TIMEOUT_MS);
-  sendJson(202, body);
-}
-
-void handleEspNowScanStatusApi() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  JsonDocument doc;
-  doc["ok"] = true;
-  doc["state"] = espNowScanActive ? "listening" : "idle";
-  JsonArray candidates = doc["candidates"].to<JsonArray>();
-  for (uint8_t i = 0; i < espNowCandidateCount; i++) {
-    JsonObject entry = candidates.add<JsonObject>();
-    entry["mac"] = formatMacAddress(espNowCandidates[i].mac);
-    entry["name"] = espNowCandidates[i].name;
-  }
-  String body;
-  serializeJson(doc, body);
-  sendJson(200, body);
-}
-
-void handleEspNowScanCancelApi() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  cancelEspNowScan();
-  sendJson(200, "{\"ok\":true,\"state\":\"idle\"}");
-}
-
-// ---------------------------------------------------------------------------
-// RF433 learning, relayed through a paired dock over ESP-NOW. Deliberately
-// shaped just like /api/ir/learn/* above so the WebConfig JS is close to a
-// copy, not a new design. Dock firmware doesn't exist yet (see 3.08
-// changelog), so these endpoints work but nothing currently answers them.
-// ---------------------------------------------------------------------------
-
-void handleRfLearnStartApi() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  JsonDocument doc;
-  deserializeJson(doc, webServer.arg("plain"));
-  const char *macText = doc["mac"] | "";
-  int deviceIndex = -1;
-  if (macText[0]) {
-    uint8_t mac[6];
-    if (parseMacAddress(macText, mac)) deviceIndex = findEspNowDeviceIndexByMac(mac);
-  } else if (espNowDeviceCount == 1) {
-    deviceIndex = 0;
-  }
-  if (deviceIndex < 0) {
-    sendJson(400, "{\"ok\":false,\"error\":\"Choose which paired ESP-NOW device to learn from\"}");
-    return;
-  }
-  if (!startRfLearn((uint8_t)deviceIndex)) {
-    JsonDocument response;
-    response["ok"] = false;
-    response["error"] = rfLearnError;
-    String body;
-    serializeJson(response, body);
-    sendJson(409, body);
-    return;
-  }
-  char body[96];
-  snprintf(body, sizeof(body), "{\"ok\":true,\"state\":\"listening\",\"timeoutMs\":%lu}",
-           (unsigned long)ESPNOW_RF_LEARN_TIMEOUT_MS);
-  sendJson(202, body);
-}
-
-void handleRfLearnStatusApi() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  if (rfLearnActive) {
-    sendJson(200, "{\"ok\":true,\"state\":\"listening\"}");
-  } else if (rfLearnResultJson.length()) {
-    sendJson(200, String("{\"ok\":true,\"state\":\"captured\",\"ir\":") + rfLearnResultJson + "}");
-  } else if (rfLearnError.length()) {
-    JsonDocument response;
-    response["ok"] = true;
-    response["state"] = "error";
-    response["error"] = rfLearnError;
-    String body;
-    serializeJson(response, body);
-    sendJson(200, body);
-  } else {
-    sendJson(200, "{\"ok\":true,\"state\":\"idle\"}");
-  }
-}
-
-void handleRfLearnCancelApi() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  cancelRfLearn();
-  rfLearnResultJson = "";
-  rfLearnError = "";
   sendJson(200, "{\"ok\":true,\"state\":\"idle\"}");
 }
 
@@ -21320,9 +18987,7 @@ void handleCustomIconRename() {
   data}), so WebConfig can hand over an entry straight out of the database's
   irJson with no translation of its own.
 
-  It goes out through transmitIrCommand() like everything else, so the IR route
-  setting decides whether it leaves by this remote's emitter, the dock, or
-  both, and a frame too large for the dock link still falls back locally.
+  It goes out through transmitIrCommand() like everything else.
 
   Nothing is stored. The command lives on the stack for the length of the
   request and its raw timings are freed before returning, so trying fifty
@@ -21382,8 +19047,8 @@ void handleIrSendApi() {
   if (command.rawTimings) { free(command.rawTimings); command.rawTimings = nullptr; }
 
   if (!sent) {
-    sendJson(422, "{\"ok\":false,\"error\":\"Nothing transmitted. Check the IR route in "
-                  "Settings, and that a dock is paired if the route is Dock only.\"}");
+    sendJson(422, "{\"ok\":false,\"error\":\"Nothing transmitted. This IR protocol "
+                  "is not supported.\"}");
     return;
   }
   sendJson(200, "{\"ok\":true,\"sent\":true}");
@@ -21668,10 +19333,8 @@ void handleHomebridgeConfigApi() {
     return;
   }
   saveHomebridgeCredentials(address, username, password);
-  homebridgeViaDock = request["viaDock"] | homebridgeViaDock;
   saveSettings();
   homebridgeToken = "";
-  if (homebridgeViaDock) homebridgeConfigPushWanted = true;
 
   JsonDocument response;
   response["ok"] = true;
@@ -21735,9 +19398,7 @@ void handleHomeAssistantConfigApi() {
 
   saveHomeAssistantCredentials(url, token);
   haEnabled = request["enabled"] | haEnabled;
-  haViaDock = request["viaDock"] | haViaDock;
   saveSettings();
-  if (haViaDock) haConfigPushWanted = true;
 
   JsonDocument response;
   response["ok"] = true;
@@ -21745,10 +19406,9 @@ void handleHomeAssistantConfigApi() {
   String body;
   serializeJson(response, body);
   sendJson(200, body);
-  Serial.printf("Home Assistant: settings saved (%s, %s, %s)\n",
+  Serial.printf("Home Assistant: settings saved (%s, %s)\n",
                 haBaseUrl.length() ? haBaseUrl.c_str() : "(none)",
-                haEnabled ? "enabled" : "disabled",
-                haViaDock ? "via dock" : "direct");
+                haEnabled ? "enabled" : "disabled");
 }
 
 void handleHomeAssistantStatusApi() {
@@ -21761,9 +19421,7 @@ void handleHomeAssistantStatusApi() {
   response["enabled"] = haEnabled;
   response["url"] = haBaseUrl;
   response["tokenSaved"] = haToken.length() > 0;
-  response["viaDock"] = haViaDock;
   response["configured"] = homeAssistantConfigured();
-  response["usingDock"] = homeAssistantShouldUseDock();
   response["connected"] = false;
   if (homeAssistantConfigured() && WiFi.status() == WL_CONNECTED) {
     String raw, error;
@@ -21909,13 +19567,10 @@ void handleMqttConfigApi() {
   saveMqttCredentials(host, (uint16_t)constrain(port, 1, 65535), username,
                       password, clientId);
   mqttEnabled = request["enabled"] | mqttEnabled;
-  mqttViaDock = request["viaDock"] | mqttViaDock;
   saveSettings();
 
   if (mqttClient.connected()) mqttClient.disconnect();
   mqttNextConnectMs = 0;
-  mqttSubscriptionsPushed = false;
-  if (mqttViaDock) mqttConfigPushWanted = true;
 
   JsonDocument response;
   response["ok"] = true;
@@ -21923,10 +19578,9 @@ void handleMqttConfigApi() {
   String body;
   serializeJson(response, body);
   sendJson(200, body);
-  Serial.printf("MQTT: settings saved (%s:%u, %s, %s)\n",
+  Serial.printf("MQTT: settings saved (%s:%u, %s)\n",
                 mqttHost.length() ? mqttHost.c_str() : "(none)", (unsigned)mqttPort,
-                mqttEnabled ? "enabled" : "disabled",
-                mqttViaDock ? "via dock" : "direct");
+                mqttEnabled ? "enabled" : "disabled");
 }
 
 void handleMqttStatusApi() {
@@ -21942,9 +19596,7 @@ void handleMqttStatusApi() {
   response["username"] = mqttUsername;
   response["clientId"] = mqttClientId;
   response["passwordSaved"] = mqttPassword.length() > 0;
-  response["viaDock"] = mqttViaDock;
   response["configured"] = mqttConfigured();
-  response["usingDock"] = mqttShouldUseDock();
   response["connected"] = mqttClient.connected();
   JsonArray states = response["states"].to<JsonArray>();
   for (uint8_t i = 0; i < liveStateCount; i++) {
@@ -22004,11 +19656,9 @@ void handleMqttTestApi() {
 
   JsonDocument response;
   response["ok"] = ok;
-  response["usedDock"] = mqttShouldUseDock();
   if (!ok) {
-    response["error"] = mqttShouldUseDock() && mqttDockErrorText[0]
-      ? mqttDockErrorText
-      : "Could not publish - check the broker address, port and credentials";
+    response["error"] =
+      "Could not publish - check the broker address, port and credentials";
   }
   String body;
   serializeJson(response, body);
@@ -22029,7 +19679,6 @@ void handleHomebridgeStatus() {
   // already treats an empty password as "use the saved one", but WebConfig had
   // no way to know that was on offer, so it asked for it again every time.
   response["passwordSaved"] = homebridgePassword.length() > 0;
-  response["viaDock"] = homebridgeViaDock;
   response["connected"] = false;
   if (response["configured"].as<bool>() && ensureStationConnected()) {
     String raw;
@@ -22117,29 +19766,6 @@ void handleRemoteIdentifyApi() {
   sendJson(202, "{\"ok\":true,\"state\":\"flashing\"}");
 }
 
-void handleDockIdentifyApi() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  int index = webServer.hasArg("device") ? webServer.arg("device").toInt() : 0;
-  if (index < 0 || index >= espNowDeviceCount) {
-    sendJson(404, "{\"ok\":false,\"error\":\"That dock is not paired\"}");
-    return;
-  }
-  if (!ensureEspNowLink()) {
-    sendJson(503, "{\"ok\":false,\"error\":\"The dock link could not be started\"}");
-    return;
-  }
-  uint32_t magic = ESPNOW_DOCK_IDENTIFY_MAGIC;
-  if (!sendEspNowWithRetry(espNowDevices[index].mac,
-                           (const uint8_t *)&magic, sizeof(magic))) {
-    sendJson(504, "{\"ok\":false,\"error\":\"The dock did not answer\"}");
-    return;
-  }
-  sendJson(202, "{\"ok\":true,\"state\":\"blinking\"}");
-}
-
 void handleMediaArtworkClearApi() {
   if (!requestAuthorized()) {
     sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
@@ -22168,9 +19794,6 @@ void handleMediaArtworkClearApi() {
     directory.close();
   }
   mediaArtRelease();
-  mediaArtFile[0] = '\0';
-  mediaArtRequestWanted = mediaArtUrl[0] != '\0';
-  mediaArtUrlChanged = mediaArtUrl[0] != '\0';
   nowPlayingDirty = true;
   JsonDocument response;
   response["ok"] = true;
@@ -22287,7 +19910,6 @@ void configureWebServer() {
   webServer.on("/api/homebridge/control", HTTP_POST, handleHomebridgeControl);
   webServer.on("/api/bluetooth/pair", HTTP_POST, handleBluetoothApi);
   webServer.on("/api/identify/remote", HTTP_POST, handleRemoteIdentifyApi);
-  webServer.on("/api/identify/dock", HTTP_POST, handleDockIdentifyApi);
   webServer.on("/api/media/artwork/clear", HTTP_POST, handleMediaArtworkClearApi);
   webServer.on("/api/devices/file/name", HTTP_POST, handleIrDeviceRenameApi);
   webServer.on("/api/devices/file", HTTP_DELETE, handleFileBackedDeviceDelete);
@@ -22301,33 +19923,6 @@ void configureWebServer() {
   webServer.on("/api/ir/learn/start", HTTP_POST, handleIrLearnStart);
   webServer.on("/api/ir/learn/status", HTTP_GET, handleIrLearnStatus);
   webServer.on("/api/ir/learn/cancel", HTTP_POST, handleIrLearnCancel);
-  webServer.on("/api/dock/firmware", HTTP_POST, []() {
-    if (!requestAuthorized()) { sendJson(403, "{\"ok\":false}"); return; }
-    if (dockFirmwareUploadOk) {
-      sendJson(200, String("{\"ok\":true,\"version\":\"") + dockOtaVersion + "\"}");
-    } else {
-      JsonDocument doc;
-      doc["ok"] = false;
-      doc["error"] = dockFirmwareUploadError.length() ? dockFirmwareUploadError
-                                                      : String("Dock firmware upload failed.");
-      String out; serializeJson(doc, out);
-      sendJson(400, out);
-    }
-  }, handleDockFirmwareUploadData);
-  webServer.on("/api/dock/update", HTTP_POST, handleDockUpdateStart);
-  webServer.on("/api/dock/update/status", HTTP_GET, handleDockUpdateStatus);
-  webServer.on("/api/dock/update/cancel", HTTP_POST, handleDockUpdateCancel);
-  webServer.on("/api/cast/scan", HTTP_POST, handleCastScanApi);
-  webServer.on("/api/media/adb", HTTP_POST, handleAdbControlApi);
-  webServer.on("/api/espnow/devices", HTTP_GET, handleEspNowDevicesList);
-  webServer.on("/api/espnow/devices", HTTP_POST, handleEspNowDeviceAdd);
-  webServer.on("/api/espnow/devices", HTTP_DELETE, handleEspNowDeviceDelete);
-  webServer.on("/api/espnow/scan/start", HTTP_POST, handleEspNowScanStartApi);
-  webServer.on("/api/espnow/scan/status", HTTP_GET, handleEspNowScanStatusApi);
-  webServer.on("/api/espnow/scan/cancel", HTTP_POST, handleEspNowScanCancelApi);
-  webServer.on("/api/rf/learn/start", HTTP_POST, handleRfLearnStartApi);
-  webServer.on("/api/rf/learn/status", HTTP_GET, handleRfLearnStatusApi);
-  webServer.on("/api/rf/learn/cancel", HTTP_POST, handleRfLearnCancelApi);
   webServer.on("/api/icons", HTTP_GET, handleIconList);
   webServer.on("/api/icons/custom", HTTP_POST, []() {
     if (!requestAuthorized()) webServer.send(403, "application/json", "{\"ok\":false}");
@@ -22578,14 +20173,6 @@ bool recoverWifiRadio(wifi_mode_t targetMode, const char *reason) {
   wifiScanPending = false;
   wifiScanStartPending = false;
   MDNS.end();
-  // A Wi-Fi mode transition destroys the driver's ESP-NOW instance even
-  // though our software flag cannot observe that.  Leaving espNowRadioActive
-  // true here made the next dock probe/update skip esp_now_init() and every
-  // send failed with "esp now not init" until both devices were restarted.
-  // Tear the protocol down while the old interface is still valid so the
-  // next explicit transaction always creates a real, fresh instance.
-  stopEspNow();
-  espNowStandalone = false;
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   // Always perform a cold radio transition. Leaving STA partially alive while
@@ -22737,7 +20324,6 @@ void stopNetworkStack() {
     WiFi.mode(WIFI_OFF);
   }
   networkStackActive = false;
-  stopEspNow();
   Serial.println("Wi-Fi: off");
 }
 
@@ -22752,7 +20338,7 @@ void stopNetworkStack() {
   A short drop is left to the driver's own auto-reconnect. If that has not
   worked in 20 s the network is probably out of reach, so the radio goes off
   between attempts, from 15 s up to 2 minutes apart - a permanent scan would
-  flatten the battery and keep the channel moving under ESP-NOW.
+  flatten the battery.
 */
 static const uint32_t KEEP_WIFI_ATTEMPT_MS = 20000UL;
 static const uint32_t KEEP_WIFI_RETRY_MIN_MS = 15000UL;
@@ -22790,9 +20376,9 @@ void serviceKeepWifiConnected(unsigned long now) {
   if (WiFi.status() == WL_CONNECTED) {
     resetKeepWifiRetry();
     // Modem sleep keeps the association while the radio naps between beacons.
-    // WebConfig, transfers and ESP-NOW choose their own setting.
+    // WebConfig and transfers choose their own setting.
     static unsigned long nextPowerSaveMs = 0;
-    if ((int32_t)(now - nextPowerSaveMs) >= 0 && !espNowRadioActive &&
+    if ((int32_t)(now - nextPowerSaveMs) >= 0 &&
         !chunkUploadRadioBoosted && !webConfigQrPageActive()) {
       nextPowerSaveMs = now + 1000UL;
       wifi_ps_type_t mode = WIFI_PS_NONE;
@@ -22805,8 +20391,8 @@ void serviceKeepWifiConnected(unsigned long now) {
 
   // Something else is using the radio, or is already connecting it.
   if (wifiUiActive || setupApActive || wifiScanPending || wifiConnectPending ||
-      ntpSyncPending || weatherOwnsRadio || espNowRadioActive || bleStartDeferred ||
-      webConfigTransferBusy() || dockOtaBusy() || usbSdTransferActive()) {
+      ntpSyncPending || weatherOwnsRadio || bleStartDeferred ||
+      webConfigTransferBusy() || usbSdTransferActive()) {
     keepWifiAttempting = false;
     return;
   }
@@ -22847,1728 +20433,11 @@ void serviceKeepWifiConnected(unsigned long now) {
   keepWifiAttemptStartedMs = millis();
 }
 
-// ---------------------------------------------------------------------------
-// ESP-NOW - paired blaster docks. TX-only in normal use; the recv callback
-// only does anything during an explicit pairing window (espNowScanActive).
-// See the 3.07 changelog entry for the coexistence and payload-size reasoning.
-// ---------------------------------------------------------------------------
-
 String formatMacAddress(const uint8_t mac[6]) {
   char text[18];
   snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X",
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   return String(text);
-}
-
-bool parseMacAddress(const char *text, uint8_t mac[6]) {
-  if (!text) return false;
-  unsigned int bytes[6];
-  if (sscanf(text, "%2x:%2x:%2x:%2x:%2x:%2x", &bytes[0], &bytes[1], &bytes[2],
-             &bytes[3], &bytes[4], &bytes[5]) != 6) {
-    return false;
-  }
-  for (uint8_t i = 0; i < 6; i++) mac[i] = (uint8_t)bytes[i];
-  return true;
-}
-
-int findEspNowDeviceIndexByMac(const uint8_t mac[6]) {
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    if (memcmp(espNowDevices[i].mac, mac, 6) == 0) return (int)i;
-  }
-  return -1;
-}
-
-int findEspNowCandidateIndexByMac(const uint8_t mac[6]) {
-  for (uint8_t i = 0; i < espNowCandidateCount; i++) {
-    if (memcmp(espNowCandidates[i].mac, mac, 6) == 0) return (int)i;
-  }
-  return -1;
-}
-
-void espNowRegisterAllPeers() {
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    if (esp_now_is_peer_exist(espNowDevices[i].mac)) continue;
-    esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, espNowDevices[i].mac, 6);
-    peer.channel = 0;  // Use whatever channel the STA connection is already on.
-    peer.ifidx = WIFI_IF_STA;
-    peer.encrypt = false;
-    esp_now_add_peer(&peer);
-  }
-}
-
-// Armed while espNowScanActive (pairing) or rfLearnActive (RF433 capture) -
-// outside those two explicit, user-initiated windows incoming ESP-NOW
-// frames are ignored entirely, so this never touches command traffic.
-void sendArtworkAckFromCallback(const uint8_t mac[6], uint32_t transferId,
-                                uint32_t nextSeq, uint8_t status) {
-  EspNowArtworkAckPacket ack = {};
-  ack.magic = ESPNOW_ARTWORK_ACK_MAGIC;
-  ack.transferId = transferId;
-  ack.nextSeq = nextSeq;
-  ack.status = status;
-  // Non-blocking and safe on the Wi-Fi task. The dock waits before sending the
-  // next chunk and resends the same chunk if this packet is lost, so no retry
-  // loop or logging belongs in the callback.
-  if (esp_now_send(mac, (const uint8_t *)&ack, sizeof(ack)) != ESP_OK) {
-    // A full Wi-Fi TX queue is temporary. Preserve the cumulative ACK for the
-    // main loop; the dock's duplicate packet will also give this callback a
-    // fresh chance without losing or duplicating image bytes.
-    memcpy(mediaArtAckMac, mac, sizeof(mediaArtAckMac));
-    mediaArtAckTransferId = transferId;
-    mediaArtAckNextSeq = nextSeq;
-    mediaArtAckStatus = status;
-    mediaArtAckPending = true;
-  }
-}
-
-void onEspNowDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
-  if (!info || !info->src_addr || !data) return;
-
-  bool fromPairedDock = findEspNowDeviceIndexByMac(info->src_addr) >= 0;
-  uint32_t incomingMagic = 0;
-  if ((size_t)len >= sizeof(incomingMagic)) {
-    memcpy(&incomingMagic, data, sizeof(incomingMagic));
-  }
-
-  // Assemble the transfer in memory here; SD and LVGL remain on loop(). The
-  // dock waits for each acknowledgement, so duplicates and reordering are
-  // handled by replying with the next sequence number still required.
-  if (fromPairedDock && incomingMagic == ESPNOW_ARTWORK_BEGIN_MAGIC &&
-      (size_t)len >= sizeof(EspNowArtworkBeginPacket)) {
-    mediaArtRequestAwaitingDock = false;
-    EspNowArtworkBeginPacket begin;
-    memcpy(&begin, data, sizeof(begin));
-    begin.url[sizeof(begin.url) - 1] = '\0';
-    uint32_t expectedBytes = (uint32_t)begin.width * begin.height * 2U;
-    uint32_t capacity = (uint32_t)ESPNOW_ARTWORK_DIMENSION *
-                        ESPNOW_ARTWORK_DIMENSION * 2U;
-    bool accepted = mediaArtIncoming && begin.width && begin.height &&
-                    begin.width <= ESPNOW_ARTWORK_DIMENSION &&
-                    begin.height <= ESPNOW_ARTWORK_DIMENSION &&
-                    begin.totalBytes == expectedBytes &&
-                    expectedBytes <= capacity &&
-                    strcmp(begin.url, mediaArtUrl) == 0;
-    if (accepted) {
-      mediaArtTransferId = begin.transferId;
-      mediaArtTransferBytes = 0;
-      mediaArtTransferTotal = begin.totalBytes;
-      mediaArtTransferCrc = begin.crc32;
-      mediaArtTransferNextSeq = 0;
-      mediaArtTransferWidth = begin.width;
-      mediaArtTransferHeight = begin.height;
-      mediaArtTransferLastMs = millis();
-      strlcpy(mediaArtTransferUrl, begin.url, sizeof(mediaArtTransferUrl));
-      mediaArtTransferComplete = false;
-      mediaArtTransferActive = true;
-      mediaArtRequestWanted = false;
-    }
-    sendArtworkAckFromCallback(info->src_addr, begin.transferId, 0,
-                               accepted ? 0 : 2);
-    return;
-  }
-
-  if (fromPairedDock && incomingMagic == ESPNOW_ARTWORK_DATA_MAGIC &&
-      (size_t)len >= offsetof(EspNowArtworkDataPacket, data)) {
-    EspNowArtworkDataPacket packet = {};
-    size_t copied = min((size_t)len, sizeof(packet));
-    memcpy(&packet, data, copied);
-    bool valid = mediaArtTransferActive && mediaArtIncoming &&
-                 packet.transferId == mediaArtTransferId &&
-                 packet.len <= ESPNOW_ARTWORK_CHUNK_BYTES &&
-                 (size_t)len >= offsetof(EspNowArtworkDataPacket, data) + packet.len;
-    if (valid) mediaArtTransferLastMs = millis();
-    if (valid && packet.seq == mediaArtTransferNextSeq &&
-        mediaArtTransferBytes + packet.len <= mediaArtTransferTotal) {
-      memcpy(mediaArtIncoming + mediaArtTransferBytes, packet.data, packet.len);
-      mediaArtTransferBytes += packet.len;
-      mediaArtTransferNextSeq++;
-    }
-    sendArtworkAckFromCallback(info->src_addr, packet.transferId,
-                               mediaArtTransferNextSeq, valid ? 0 : 2);
-    return;
-  }
-
-  if (fromPairedDock && incomingMagic == ESPNOW_ARTWORK_END_MAGIC &&
-      (size_t)len >= sizeof(EspNowArtworkEndPacket)) {
-    EspNowArtworkEndPacket end;
-    memcpy(&end, data, sizeof(end));
-    bool complete = mediaArtTransferActive && mediaArtIncoming &&
-                    end.transferId == mediaArtTransferId &&
-                    mediaArtTransferBytes == mediaArtTransferTotal &&
-                    end.crc32 == mediaArtTransferCrc;
-    if (complete) {
-      uint32_t crc = 0xffffffffUL;
-      crc = esp_rom_crc32_le(crc, mediaArtIncoming, mediaArtTransferTotal);
-      crc ^= 0xffffffffUL;
-      complete = crc == mediaArtTransferCrc;
-    }
-    bool duplicateCompletion = !mediaArtTransferActive &&
-                               end.transferId == mediaArtLastCompletedId &&
-                               end.crc32 == mediaArtLastCompletedCrc;
-    if (complete) {
-      mediaArtTransferActive = false;
-      mediaArtTransferComplete = true;
-      mediaArtLastCompletedId = end.transferId;
-      mediaArtLastCompletedSeq = mediaArtTransferNextSeq;
-      mediaArtLastCompletedCrc = end.crc32;
-    } else if (!duplicateCompletion) {
-      mediaArtTransferActive = false;
-      mediaArtRequestWanted = true;
-    }
-    sendArtworkAckFromCallback(
-      info->src_addr, end.transferId,
-      duplicateCompletion ? mediaArtLastCompletedSeq : mediaArtTransferNextSeq,
-      (complete || duplicateCompletion) ? 1 : 2);
-    return;
-  }
-
-  // A firmware ack from the dock we are currently updating. Checked before the
-  // scan and learn windows because a transfer can be running while neither is
-  // open, and only ever accepted from the dock this transfer is addressed to.
-  if ((size_t)len >= sizeof(EspNowArtworkPacket) &&
-      fromPairedDock) {
-    uint32_t magic = 0;
-    memcpy(&magic, data, sizeof(magic));
-    if (magic == ESPNOW_ARTWORK_MAGIC) {
-      EspNowArtworkPacket packet;
-      memcpy(&packet, data, sizeof(packet));
-      packet.url[sizeof(packet.url) - 1] = '\0';
-      if (strcmp(mediaArtUrl, packet.url) != 0) {
-        strlcpy(mediaArtUrl, packet.url, sizeof(mediaArtUrl));
-        mediaArtUrlChanged = true;   // Resolved from loop(); SD and Wi-Fi are not this task's.
-      }
-      return;
-    }
-  }
-
-  if ((size_t)len >= sizeof(EspNowCastListPacket) &&
-      findEspNowDeviceIndexByMac(info->src_addr) >= 0) {
-    uint32_t magic = 0;
-    memcpy(&magic, data, sizeof(magic));
-    if (magic == ESPNOW_CAST_LIST_MAGIC) {
-      EspNowCastListPacket packet;
-      memcpy(&packet, data, sizeof(packet));
-      castDiscoveredCount = packet.count > 6 ? 6 : packet.count;
-      for (uint8_t i = 0; i < castDiscoveredCount; i++) {
-        packet.names[i][sizeof(packet.names[i]) - 1] = '\0';
-        strlcpy(castDiscoveredNames[i], packet.names[i], sizeof(castDiscoveredNames[i]));
-      }
-      castListDirty = true;
-      castListRequestPending = false;
-      return;
-    }
-  }
-
-  /*
-    Now playing, from the dock's Chromecast poller.
-
-    Accepted from any paired dock and applied straight to the widget's model.
-    positionAtMs is stamped here rather than sent, so the widget's clock ticks
-    on from the moment the frame landed - which is what lets the dock stay
-    quiet while a track simply plays.
-  */
-  if ((size_t)len >= sizeof(EspNowNowPlayingPacket) &&
-      findEspNowDeviceIndexByMac(info->src_addr) >= 0) {
-    uint32_t magic = 0;
-    memcpy(&magic, data, sizeof(magic));
-    if (magic == ESPNOW_NOWPLAYING_MAGIC) {
-      EspNowNowPlayingPacket packet;
-      memcpy(&packet, data, sizeof(packet));
-      packet.title[sizeof(packet.title) - 1] = '\0';
-      packet.subtitle[sizeof(packet.subtitle) - 1] = '\0';
-      packet.source[sizeof(packet.source) - 1] = '\0';
-      bool explicitSettledEmpty = packet.valid == 2;
-      nowPlaying.valid = packet.valid == 1;
-      nowPlaying.playing = packet.playing != 0;
-      nowPlaying.position = packet.position;
-      nowPlaying.duration = packet.duration;
-      nowPlaying.positionAtMs = millis();
-      strlcpy(nowPlaying.title, packet.title, sizeof(nowPlaying.title));
-      strlcpy(nowPlaying.subtitle, packet.subtitle, sizeof(nowPlaying.subtitle));
-      strlcpy(nowPlaying.source, packet.source, sizeof(nowPlaying.source));
-      nowPlayingDirty = true;   // Repainted from loop(): LVGL is not this task's.
-      nowPlayingLogWanted = true;
-      // A valid record completes metadata. Value 2 is the dock's explicit
-      // confirmation that its fresh target/app scan found nothing playing.
-      // A transient unsolicited zero cannot prematurely close a wake request.
-      if (nowPlaying.valid || explicitSettledEmpty)
-        nowPlayingReplyPending = false;
-      return;
-    }
-  }
-
-  if (fromPairedDock && incomingMagic == ESPNOW_DOCK_DATA_MAGIC &&
-      (size_t)len >= sizeof(EspNowDockDataPacket)) {
-    memcpy(&dockDataIncoming, data, sizeof(dockDataIncoming));
-    dockDataArrived = true;   // Applied from loop(): it sets the clock and repaints.
-    return;
-  }
-
-  // From any paired dock, not just the first. A second dock's reply used to be
-  // discarded here, so it could never report its firmware or prove it was in
-  // range - it simply looked like a name on a list.
-  if ((size_t)len >= sizeof(EspNowDockInfoPacket) &&
-      findEspNowDeviceIndexByMac(info->src_addr) >= 0) {
-    EspNowDockInfoPacket dockInfo;
-    memcpy(&dockInfo, data, sizeof(dockInfo));
-    if (dockInfo.magic == ESPNOW_DOCK_INFO_MAGIC) {
-      dockInfo.version[sizeof(dockInfo.version) - 1] = '\0';
-      // Only meaningful from a dock new enough to send it; an older one
-      // leaves the packet short and the field zero, so rfKnown stays false
-      // and learning is attempted rather than refused.
-      for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-        if (memcmp(espNowDevices[i].mac, info->src_addr, 6) != 0) continue;
-        // Answering at all is the proof of presence - recorded for every dock
-        // that replies, not just the first paired one.
-        espNowDevices[i].lastSeenMs = millis();
-        strlcpy(espNowDevices[i].version, dockInfo.version,
-                sizeof(espNowDevices[i].version));
-        if ((size_t)len >= sizeof(EspNowDockInfoPacket)) {
-          espNowDevices[i].rfKnown = true;
-          espNowDevices[i].rfPresent = dockInfo.rfPresent != 0;
-        }
-        break;
-      }
-      if (strcmp(dockReportedVersion, dockInfo.version) != 0) {
-        strlcpy(dockReportedVersion, dockInfo.version, sizeof(dockReportedVersion));
-        Serial.printf("Dock: reports firmware %s\n", dockReportedVersion);
-        // A dock that has just introduced itself may have rebooted or been
-        // reflashed, so its credentials cannot be assumed. Flagged here and
-        // pushed from loop(), never from this callback.
-        if (homebridgeViaDock) homebridgeConfigPushWanted = true;
-        if (mqttViaDock) mqttConfigPushWanted = true;
-        if (haViaDock) haConfigPushWanted = true;
-      }
-      return;
-    }
-  }
-
-  if (adbControlPending && (size_t)len >= sizeof(EspNowAdbResultPacket) &&
-      espNowDeviceCount > 0 &&
-      memcmp(espNowDevices[0].mac, info->src_addr, 6) == 0) {
-    EspNowAdbResultPacket result;
-    memcpy(&result, data, sizeof(result));
-    if (result.magic == ESPNOW_ADB_RESULT_MAGIC) {
-      result.message[sizeof(result.message) - 1] = '\0';
-      adbControlStatus = result.status;
-      strlcpy(adbControlMessage, result.message, sizeof(adbControlMessage));
-      adbControlReplyReady = true;
-      adbControlPending = false;
-      return;
-    }
-  }
-
-  if (homebridgeDockPending && (size_t)len >= sizeof(EspNowHomebridgeResultPacket) &&
-      espNowDeviceCount > 0 && memcmp(espNowDevices[0].mac, info->src_addr, 6) == 0) {
-    EspNowHomebridgeResultPacket result;
-    memcpy(&result, data, sizeof(result));
-    if (result.magic == ESPNOW_HOMEBRIDGE_RESULT_MAGIC) {
-      result.error[sizeof(result.error) - 1] = '\0';
-      homebridgeDockOk = result.ok != 0;
-      homebridgeDockStatus = result.httpStatus;
-      strlcpy(homebridgeDockErrorText, result.error, sizeof(homebridgeDockErrorText));
-      homebridgeDockPending = false;   // Releases the waiting sender.
-      return;
-    }
-  }
-
-  /* Unsolicited: the dock forwards whatever Home Assistant reports. */
-  if ((size_t)len >= sizeof(EspNowHaStatePacket) &&
-      espNowDeviceCount > 0 && memcmp(espNowDevices[0].mac, info->src_addr, 6) == 0) {
-    EspNowHaStatePacket state;
-    memcpy(&state, data, sizeof(state));
-    if (state.magic == ESPNOW_HA_STATE_MAGIC) {
-      state.entityId[sizeof(state.entityId) - 1] = '\0';
-      state.state[sizeof(state.state) - 1] = '\0';
-      setLiveState(state.entityId, state.state);
-      return;
-    }
-  }
-
-  if (haDockPending && (size_t)len >= sizeof(EspNowHaResultPacket) &&
-      espNowDeviceCount > 0 && memcmp(espNowDevices[0].mac, info->src_addr, 6) == 0) {
-    EspNowHaResultPacket result;
-    memcpy(&result, data, sizeof(result));
-    if (result.magic == ESPNOW_HA_RESULT_MAGIC) {
-      result.error[sizeof(result.error) - 1] = '\0';
-      haDockOk = result.ok != 0;
-      haDockStatus = result.httpStatus;
-      strlcpy(haDockErrorText, result.error, sizeof(haDockErrorText));
-      haDockPending = false;   // Releases the waiting sender.
-      return;
-    }
-  }
-
-  if (mqttDockPending && (size_t)len >= sizeof(EspNowMqttResultPacket) &&
-      espNowDeviceCount > 0 && memcmp(espNowDevices[0].mac, info->src_addr, 6) == 0) {
-    EspNowMqttResultPacket result;
-    memcpy(&result, data, sizeof(result));
-    if (result.magic == ESPNOW_MQTT_RESULT_MAGIC) {
-      result.error[sizeof(result.error) - 1] = '\0';
-      mqttDockOk = result.ok != 0;
-      strlcpy(mqttDockErrorText, result.error, sizeof(mqttDockErrorText));
-      mqttDockPending = false;   // Releases the waiting sender.
-      return;
-    }
-  }
-
-  /* A retained value arrives the moment the dock subscribes, so a tile shows
-     the real state as soon as the link is up rather than after the next
-     change. Unsolicited - the dock sends these whenever the broker does. */
-  if ((size_t)len >= sizeof(EspNowMqttStatePacket) &&
-      espNowDeviceCount > 0 && memcmp(espNowDevices[0].mac, info->src_addr, 6) == 0) {
-    EspNowMqttStatePacket state;
-    memcpy(&state, data, sizeof(state));
-    if (state.magic == ESPNOW_MQTT_STATE_MAGIC) {
-      state.topic[sizeof(state.topic) - 1] = '\0';
-      state.value[sizeof(state.value) - 1] = '\0';
-      setLiveState(state.topic, state.value);
-      return;
-    }
-  }
-
-  if (dockOtaBusy() && (size_t)len >= sizeof(EspNowOtaAckPacket) &&
-      dockOtaDeviceIndex < espNowDeviceCount &&
-      memcmp(espNowDevices[dockOtaDeviceIndex].mac, info->src_addr, 6) == 0) {
-    EspNowOtaAckPacket ack;
-    memcpy(&ack, data, sizeof(ack));
-    if (ack.magic == ESPNOW_OTA_ACK_MAGIC) {
-      dockOtaAckedSeq = ack.seq;
-      dockOtaAckStatus = ack.status;
-      dockOtaAckPending = true;
-      return;
-    }
-  }
-
-  if (espNowScanActive && (size_t)len >= sizeof(EspNowAnnouncePacket)) {
-    EspNowAnnouncePacket packet;
-    memcpy(&packet, data, sizeof(packet));
-    if (packet.magic == ESPNOW_ANNOUNCE_MAGIC) {
-      packet.name[sizeof(packet.name) - 1] = '\0';
-      // A dock this remote is already paired with is not a candidate. It still
-      // answers a pairing scan, and recording it here made it appear a second
-      // time in the device list with an "Add" button beside the entry it
-      // already had - and since adding a known MAC only updates its name,
-      // pressing Add looked like it did nothing at all.
-      if (findEspNowDeviceIndexByMac(info->src_addr) < 0 &&
-          findEspNowCandidateIndexByMac(info->src_addr) < 0 &&
-          espNowCandidateCount < MAX_ESPNOW_DEVICES) {
-        EspNowCandidate &candidate = espNowCandidates[espNowCandidateCount++];
-        memcpy(candidate.mac, info->src_addr, 6);
-        strlcpy(candidate.name, packet.name[0] ? packet.name : "ESP-NOW Device",
-                sizeof(candidate.name));
-        espNowDevicesModalDirty = true;
-        Serial.printf("ESP-NOW: pairing candidate %s (%s)\n", candidate.name,
-                      formatMacAddress(candidate.mac).c_str());
-      }
-      return;
-    }
-  }
-
-  // Only accepted from the specific dock this session asked, so a stray or
-  // spoofed packet from elsewhere can't complete a learn with garbage data.
-  if (rfLearnActive && rfLearnTargetIndex < espNowDeviceCount &&
-      memcmp(espNowDevices[rfLearnTargetIndex].mac, info->src_addr, 6) == 0 &&
-      (size_t)len >= sizeof(EspNowRfLearnResultHeader)) {
-    EspNowRfLearnResultHeader header;
-    memcpy(&header, data, sizeof(header));
-    if (header.magic != ESPNOW_RF_LEARN_RESULT_MAGIC) return;
-    rfLearnActive = false;
-    if (!header.ok || header.rawCount == 0) {
-      rfLearnError = "No usable RF433 signal was captured. Try again.";
-      return;
-    }
-    size_t expectedLen = sizeof(header) + (size_t)header.rawCount * sizeof(uint16_t);
-    if ((size_t)len < expectedLen) {
-      rfLearnError = "RF433 capture arrived incomplete.";
-      return;
-    }
-    const uint16_t *timings = (const uint16_t *)(data + sizeof(header));
-    String timingsText;
-    timingsText.reserve((size_t)header.rawCount * 6U);
-    for (uint16_t i = 0; i < header.rawCount; i++) {
-      if (i) timingsText += ' ';
-      timingsText += String(timings[i]);
-    }
-    JsonDocument capture(&psramJsonAllocator);
-    capture["type"] = "raw";
-    capture["data"] = timingsText;
-    capture["timingCount"] = header.rawCount;
-    serializeJson(capture, rfLearnResultJson);
-    rfLearnError = "";
-    Serial.printf("ESP-NOW: RF433 capture received, %u timing(s)\n",
-                  (unsigned)header.rawCount);
-  }
-}
-
-// ESP-NOW acknowledges every unicast at the MAC layer, so the send status is a
-// genuine "is the dock there" signal that needs nothing from the dock firmware
-// at all. Broadcasts always report success and are ignored here.
-// The callback takes a wifi_tx_info_t on this IDF, not a bare MAC - the older
-// two-pointer signature compiles to a type error rather than a warning.
-void onEspNowDataSent(const wifi_tx_info_t *info, esp_now_send_status_t status) {
-  if (!info || !info->des_addr) return;
-  const uint8_t *mac = info->des_addr;
-  static const uint8_t broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-  if (memcmp(mac, broadcast, 6) == 0) return;
-  bool online = (status == ESP_NOW_SEND_SUCCESS);
-  // Answers "did the one send I am currently waiting on land", independent of
-  // the broader dockLinkOnline tracking below. A held volume repeat sends
-  // every ~210ms, so more than one send can be in flight in quick succession;
-  // this flag is only meaningful while sendEspNowWithRetry() has explicitly
-  // armed it for a specific attempt, which is what keeps it from being
-  // confused by an unrelated ping or settings push completing in between.
-  if (espNowSendWaiting) {
-    espNowSendWaiting = false;
-    espNowSendSucceeded = online;
-  }
-  if (online) {
-    // The ack that makes dockConnected() true, so the ring has to be repainted
-    // for it - without this the blue only appeared when something else
-    // happened to mark the indicator dirty.
-    if (!dockLastAckMs) dockLinkIndicatorDirty = true;
-    dockLastAckMs = millis();
-  }
-  if (online != dockLinkOnline) {
-    dockLinkOnline = online;
-    dockLinkIndicatorDirty = true;
-    Serial.printf("Dock link: %s\n", online ? "online" : "not responding");
-  }
-}
-
-// Brings ESP-NOW up without associating to anything, and reports how long it
-// took. Returns false only if the radio itself refuses.
-bool ensureEspNowLink() {
-  if (espNowRadioActive) return true;
-  if (!espNowEnabled || espNowDeviceCount == 0) return false;
-
-  unsigned long began = millis();
-  /*
-    "The network stack is up" is not the same as "the channel is spoken for".
-
-    Only an associated station pins the channel; a station that is merely
-    initialised, or still hunting for its access point, sits on whatever
-    channel it last used - channel 1 by default - and nothing is holding it
-    there. Riding that blindly is how the remote ended up transmitting on 1
-    with the dock, the router and everything else on 8:
-      ESP-NOW: link up in 1 ms (on the station, channel 1)
-      ESP-NOW: send failed after 3 attempts   (x4)
-    Retuning is safe until the association exists, so an unassociated station
-    is treated the same as no station at all and put on the remembered dock
-    channel.
-  */
-  bool stationPinsChannel = networkStackActive && WiFi.status() == WL_CONNECTED;
-  if (stationPinsChannel) {
-    startEspNow();                       // Ride the station that is already up.
-  } else if (networkStackActive) {
-    /*
-      Station up but not associated. Point the radio at the remembered dock
-      channel, and touch nothing else - in particular do not take the
-      standalone path below, whose WiFi.disconnect() would abort an
-      association attempt that is very likely in progress. If that attempt
-      succeeds it moves the channel itself, which is the correct outcome and
-      needs no help from here.
-    */
-    if (espNowChannel) esp_wifi_set_channel(espNowChannel, WIFI_SECOND_CHAN_NONE);
-    startEspNow();
-  } else {
-    if (!espNowChannel) {
-      Serial.println("ESP-NOW: no channel remembered yet - pair from the Dock menu once");
-      return false;
-    }
-    // Radio only: no WiFi.begin(), so none of the association cost.
-    WiFi.persistent(false);
-    bool modeChanged = WiFi.getMode() != WIFI_STA;
-    if (modeChanged) WiFi.mode(WIFI_STA);
-    WiFi.disconnect(false, false);
-    // A mode transition from OFF is not always immediately ready to accept a
-    // channel set - delay(1) gives it one scheduler tick, cheap against the
-    // alternative of silently landing on the wrong channel. Only when the
-    // mode actually changed; already being in STA needs nothing extra.
-    if (modeChanged) delay(1);
-    esp_err_t channelResult = esp_wifi_set_channel(espNowChannel, WIFI_SECOND_CHAN_NONE);
-    if (channelResult != ESP_OK) {
-      Serial.printf("ESP-NOW: could not set channel %u (rc=%d) - not bringing "
-                    "the link up on the wrong one\n",
-                    (unsigned)espNowChannel, (int)channelResult);
-      return false;
-    }
-    espNowStandalone = true;
-    startEspNow();
-  }
-  espNowLastBringUpMs = (uint32_t)(millis() - began);
-  if (espNowRadioActive) {
-    Serial.printf("ESP-NOW: link up in %u ms (%s, channel %u)\n",
-                  (unsigned)espNowLastBringUpMs,
-                  espNowStandalone ? "radio only" : "on the station",
-                  (unsigned)espNowChannel);
-  }
-  return espNowRadioActive;
-}
-
-// Reported back rather than assumed: the driver clamps to whatever the part's
-// calibration data allows, so the value that matters is the one it took.
-void applyEspNowTxPower() {
-  uint8_t level = espNowTxPower > 2 ? 2 : espNowTxPower;
-  esp_wifi_set_max_tx_power(ESPNOW_TX_POWER_LEVELS[level]);
-  int8_t actual = 0;
-  if (esp_wifi_get_max_tx_power(&actual) == ESP_OK) {
-    Serial.printf("ESP-NOW: TX power %s (asked %d, radio %d = %.2f dBm)\n",
-                  level == 0 ? "Low" : level == 1 ? "Medium" : "High",
-                  (int)ESPNOW_TX_POWER_LEVELS[level], (int)actual, actual / 4.0);
-  }
-}
-
-void startEspNow() {
-  if (espNowRadioActive) return;
-  if (esp_now_init() != ESP_OK) {
-    Serial.println("ESP-NOW: init failed");
-    return;
-  }
-  esp_now_register_recv_cb(onEspNowDataRecv);
-  esp_now_register_send_cb(onEspNowDataSent);
-  espNowRegisterAllPeers();
-  // Same reasoning as the dock's, but deliberately scoped rather than
-  // permanent: a station defaults to WIFI_PS_MIN_MODEM and duty-cycles its
-  // radio, and ESP-NOW has no AP buffering anything that arrives during a nap.
-  // The remote IS battery powered, so this is not left on - it is turned off
-  // only while an explicit ESP-NOW operation owns the radio, and restored in
-  // stopEspNow(). This keeps pairing announcements and dock replies reliable
-  // without leaving a timed warm-link period behind.
-  esp_wifi_set_ps(WIFI_PS_NONE);
-  applyEspNowTxPower();
-  espNowRadioActive = true;
-  uint8_t primary = 0;
-  wifi_second_chan_t second;
-  bool readChannel = esp_wifi_get_channel(&primary, &second) == ESP_OK && primary;
-  if (readChannel && !espNowStandalone) {
-    /*
-      Riding an association: the router chose this channel, so it is
-      authoritative and worth remembering - but only once the station has
-      actually associated.
-
-      Bringing ESP-NOW up during a connect attempt reads back whatever channel
-      the station is scanning at that instant, and that was being adopted and
-      written to NVS as though it were the router's. A stale 1 persisted this
-      way is what later produced
-        ESP-NOW: ready on channel 1 (asked for 1, radio reports 1)
-      followed by every send failing, on a remote whose access point and dock
-      were both on 8.
-    */
-    if (WiFi.status() == WL_CONNECTED && primary != espNowChannel) {
-      espNowChannel = primary;
-      preferences.begin(PREFERENCES_NAMESPACE, false);
-      preferences.putUChar("enChan", espNowChannel);
-      preferences.end();
-    }
-  } else if (readChannel && espNowStandalone && primary != espNowChannel) {
-    // Standalone: WE just asked for espNowChannel via esp_wifi_set_channel().
-    // Landing anywhere else means that call silently did not take - most
-    // likely a mode transition that had not settled - and this is the fault,
-    // not a new truth to adopt. The bug this guards against: the old code
-    // persisted whatever the radio actually read back here unconditionally,
-    // so a single failed channel set overwrote the one good value in NVS with
-    // a wrong one, and every later attempt then explicitly requested the now-
-    // corrupted channel - a permanent, self-inflicted break that looked
-    // exactly like "the dock never comes back", because after that point it
-    // never could.
-    Serial.printf("ESP-NOW: WARNING - asked for channel %u but the radio is on "
-                  "%u. Not saving this; the dock will not be heard until it is.\n",
-                  (unsigned)espNowChannel, (unsigned)primary);
-  }
-  dockLinkIndicatorDirty = true;
-  Serial.printf("ESP-NOW: ready on channel %u (asked for %u, radio reports %u)\n",
-                (unsigned)espNowChannel, (unsigned)espNowChannel, (unsigned)primary);
-}
-
-// True only while a dock is paired, the radio is up and it answered recently.
-// The pill outline and the Dock menu both read this, so they cannot disagree.
-// Deliberately not "the radio is up right now". With on-demand ESP-NOW the
-// radio is off most of the time, so that reading would blink the pill green
-// and white every fifteen seconds and mean nothing. This is "a dock is paired
-// and the last thing we sent it was acknowledged" - which is what a person
-// means by connected, and only goes white when the dock actually stops
-// answering.
-// "The radio is up and the dock has answered it recently."
-//
-// It used to be espNowDeviceCount && dockLinkOnline, and dockLinkOnline is a
-// single boolean flipped by whichever send callback happened to fire last -
-// including a callback from an attempt sendEspNowWithRetry() had already given
-// up on at 15ms and moved past. A late FAILED callback from an abandoned
-// attempt therefore cleared the flag even though a LATER attempt had
-// succeeded, so the ring dropped out of blue moments after a press that had
-// plainly worked. That is the intermittent case: same press, same outcome, a
-// different callback order.
-//
-// Two pieces of evidence instead, neither of which one stray callback can
-// overturn: the radio is actually up, and a send has genuinely been
-// acknowledged inside the grace window. A failure does not erase a success
-// that already happened.
-//
-// espNowRadioActive is what makes the ring and the dock's LED go out together:
-// it becomes false in stopEspNow(), the same moment the link-down packet has
-// been sent, so both ends stop showing the link at the same instant rather
-// than one of them guessing.
-static const uint32_t DOCK_LINK_ACK_GRACE_MS = 5000;
-
-bool dockConnected() {
-  if (!espNowEnabled || espNowDeviceCount == 0 || !espNowRadioActive) return false;
-  if (!dockLastAckMs) return false;   // Nothing acknowledged yet this session.
-  return (millis() - dockLastAckMs) < DOCK_LINK_ACK_GRACE_MS;
-}
-
-void sendDockSettings() {
-  if (espNowDeviceCount == 0) return;
-  if (!ensureEspNowLink()) return;
-  EspNowDockSettingsPacket packet = {};
-  packet.magic = ESPNOW_DOCK_SETTINGS_MAGIC;
-  packet.rfEnabled = dockRfEnabled ? 1 : 0;
-  packet.ledOnTransmit = dockLedOnTransmit ? 1 : 0;
-  packet.ledBrightness = dockLedBrightness;
-  sendEspNowWithRetry(espNowDevices[0].mac,
-                      (const uint8_t *)&packet, sizeof(packet));
-  Serial.printf("Dock settings sent: RF=%s LED=%s brightness=%u%%\n",
-                dockRfEnabled ? "on" : "off", dockLedOnTransmit ? "on" : "off",
-                (unsigned)dockLedBrightness);
-}
-
-// A four byte nudge whose only job is to draw a MAC-layer ack, so the link
-// state stays current without the dock having to implement anything.
-void serviceDockPairAck(unsigned long now) {
-  if (!dockPairAckRetriesLeft) return;
-  if ((int32_t)(now - dockPairAckNextMs) < 0) return;
-  if (!ensureEspNowLink()) { dockPairAckRetriesLeft = 0; return; }
-
-  // A MAC-layer ack means the dock was on our channel and received it, so
-  // there is nothing left to retry.
-  //
-  // Only meaningful once something has actually been sent in THIS exchange.
-  // dockLinkOnline is a latch left true by any earlier successful send, so
-  // testing it before the first attempt made this stop immediately, report
-  // "acknowledged after 1 attempt" and send nothing at all - the remote
-  // declaring success while the dock heard silence and timed out.
-  if (dockPairAckSent && dockLinkOnline) {
-    Serial.printf("ESP-NOW: pair ack acknowledged after %u attempt(s) on channel %u\n",
-                  (unsigned)(30 - dockPairAckRetriesLeft), (unsigned)espNowChannel);
-    dockPairAckRetriesLeft = 0;
-    return;
-  }
-
-  EspNowPairAckPacket ack = {};
-  ack.magic = ESPNOW_PAIR_ACK_MAGIC;
-  strlcpy(ack.name, remoteName.c_str(), sizeof(ack.name));
-  esp_now_send(dockPairAckMac, (const uint8_t *)&ack, sizeof(ack));
-  dockPairAckSent = true;
-  dockPairAckRetriesLeft--;
-  dockPairAckNextMs = now + 250UL;
-  if (!dockPairAckRetriesLeft) {
-    Serial.println("ESP-NOW: pair ack went unanswered - the dock will confirm on "
-                   "the first command instead");
-  }
-}
-
-// Mirrors the dock's own serviceStateLog() - stated repeatedly rather than
-// once, and covering the specific fields that decide whether a standalone
-// bring-up can work at all, since guessing at this link from one side's log
-// has cost several rounds already.
-void serviceEspNowLinkLog(unsigned long now) {
-  static unsigned long nextMs = 0;
-  static bool lastActive = false;
-  static bool primed = false;
-  bool due = (int32_t)(now - nextMs) >= 0;
-  if (!primed || espNowRadioActive != lastActive || due) {
-    primed = true;
-    lastActive = espNowRadioActive;
-    nextMs = now + 10000UL;
-    Serial.printf("ESP-NOW link: active=%s standalone=%s channel=%u dockOnline=%s "
-                  "busy=%s enabled=%s paired=%u\n",
-                  espNowRadioActive ? "yes" : "no",
-                  espNowStandalone ? "yes" : "no",
-                  (unsigned)espNowChannel,
-                  dockLinkOnline ? "yes" : "no",
-                  espNowOperationBusy() ? "yes" : "no",
-                  espNowEnabled ? "yes" : "no",
-                  (unsigned)espNowDeviceCount);
-  }
-}
-
-void serviceDockLink(unsigned long now) {
-  if (espNowDeviceCount == 0) {
-    if (dockLinkOnline) {
-      dockLinkOnline = false;
-      dockLinkIndicatorDirty = true;
-    }
-    return;
-  }
-  // Nothing to check while the radio is down; stopEspNow() has already cleared
-  // dockLinkOnline by then, because a dock that can no longer hear us has put
-  // its LED out and the pill has to say the same thing.
-  if (!espNowRadioActive) return;
-  if (dockOtaBusy()) return;  // A running transfer is its own proof.
-  // Metadata replies and acknowledged poster chunks already prove the link.
-  // A keepalive's send retry can invoke channel recovery after one collision;
-  // doing that in the middle of a poster moves the remote away from the dock
-  // and is exactly what made transfers stop at seemingly random chunks.
-  if (nowPlayingReplyPending || mediaArtRequestAwaitingDock ||
-      mediaArtTransferActive || mediaArtTransferComplete ||
-      mediaArtAckPending ||
-      (mediaArtRequestWanted && mediaWidgetOnScreen())) return;
-  if ((int32_t)(now - dockNextPingMs) < 0) return;
-  // Every 3 seconds, and retried like any other send. The dock puts its LED
-  // out after 9 seconds of hearing nothing, so at the old fire-and-forget
-  // 5 second interval just two lost pings were enough to drop the link - which
-  // is why the dock's LED went dark while the QR page was still being shown
-  // and the radio was still perfectly alive. Three seconds with retries means
-  // the LED now follows the link rather than the local interference.
-  // Faster while the link is unproven. dockLastAckMs is zero until something
-  // has actually been acknowledged in this radio session, which is exactly the
-  // state where the dock may be sweeping the band looking for us - and it can
-  // only find us on a channel it happens to be sitting on when we transmit.
-  // At three seconds a sweeping dock can take minutes to coincide with a ping;
-  // at half a second it is near certain within one pass. Costs nothing extra:
-  // the radio is already up, and this stops the moment the link is proved.
-  dockNextPingMs = now + (dockLastAckMs ? 3000UL : 500UL);
-  // The ping now states which channel the remote is actually on.
-  //
-  // The remote does not choose its channel: with Wi-Fi off it uses the stored
-  // one, and the moment the station associates it moves to whatever the router
-  // dictates. The dock cannot see that happen, so it sat on the old channel and
-  // the link died - which is exactly why a freshly paired dock worked until
-  // WebConfig was opened and then stopped.
-  //
-  // Saying it in the ping fixes it without any sweeping. Adjacent 2.4GHz
-  // channels overlap heavily, which is what made this hard to see - the dock
-  // hears the odd frame from a channel or two away - but that same leakage is
-  // enough to deliver this correction, and the dock can then move to exactly
-  // the right channel instead of guessing from where it happened to hear us.
-  // Five bytes: an older dock reads the magic and ignores the rest.
-  uint8_t ping[5];
-  uint32_t pingMagic = ESPNOW_DOCK_PING_MAGIC;
-  memcpy(ping, &pingMagic, sizeof(pingMagic));
-  /*
-    Only state a channel the remote has actually settled on.
-
-    The dock believes this byte and moves to it, so advertising an unsettled
-    channel drags the dock along for the ride. While the station is
-    associating its channel hops - one capture went 1, then 6, then 8 - and
-    the dock followed each one, saving as it went, with sends failing in
-    between. It ended up chasing a channel the remote had already left.
-
-    Settled means one of two things: standalone, where this code set the
-    channel itself, or an associated station, where the router did. Anything
-    else sends 0, which the dock reads as "no statement" and leaves its
-    current channel alone - the same thing an older dock does with the byte.
-  */
-  uint8_t primary = 0;
-  wifi_second_chan_t second;
-  bool haveChannel = esp_wifi_get_channel(&primary, &second) == ESP_OK && primary;
-  bool settled = espNowStandalone || WiFi.status() == WL_CONNECTED;
-  ping[4] = (haveChannel && settled) ? primary : 0;
-  // Every paired dock. Pinging only the first meant a second dock never
-  // answered, so it never reported a version and never looked reachable.
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    sendEspNowWithRetry(espNowDevices[i].mac, ping, sizeof(ping));
-  }
-  // Only meaningful while the radio is actually up and pinging.
-  if (dockLinkOnline && (now - dockLastAckMs) > 20000UL) {
-    dockLinkOnline = false;
-    dockLinkIndicatorDirty = true;
-    Serial.println("Dock link: timed out");
-  }
-}
-
-void stopEspNow() {
-  if (!espNowRadioActive) return;
-  // Drop any pulse in flight so the outline falls back to white below.
-  clearEspNowCommandFeedback();
-  espNowScanActive = false;
-  rfLearnActive = false;
-  esp_now_unregister_recv_cb();
-  esp_now_deinit();
-  // Back to the battery-friendly default the rest of the firmware expects.
-  esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
-  espNowRadioActive = false;
-  // The radio is down, so the dock is no longer hearing our pings and its LED
-  // goes out - immediately, on the ORLD sent just before this, or on its own
-  // 9s idle timeout. dockLinkOnline is a latch, and nothing was clearing it
-  // here: serviceDockLink's 20s timeout is the only other place that clears
-  // it, and that function returns early while the radio is down, so it could
-  // never run. Left set, dockConnected() stayed true forever and the pill
-  // stayed green long after the dock LED had gone dark - the exact mismatch
-  // the pill exists to mirror. A link that can no longer be proved is a link
-  // that is no longer claimed.
-  dockLinkOnline = false;
-  dockLastAckMs = 0;
-  dockLinkIndicatorDirty = true;
-  Serial.println("ESP-NOW: stopped");
-}
-
-// Called every loop() tick: brings the radio up/down to track espNowEnabled
-// and the same networkStackActive/setupApActive gate Wi-Fi itself already
-// uses, and times out an open pairing window.
-// Puts the radio away, telling the dock first so its LED goes out at the same
-// moment rather than some seconds later on a timeout.
-//
-// Every reason to keep the link is an actual in-flight transaction. There is
-// no warm-link timer: when this returns false the radio can go down now.
-bool espNowOperationBusy() {
-  return espNowSendWaiting || espNowScanActive || rfLearnActive ||
-         dockOtaBusy() || dockPairAckRetriesLeft ||
-         (heldRepeatCommand && irRoute != IR_ROUTE_REMOTE) ||
-         homebridgeDockPending || mqttDockPending || haDockPending ||
-         dockDataRequestPending ||
-         espNowProbePending || castListRequestPending || adbControlPending ||
-         nowPlayingReplyPending || mediaArtUrlChanged ||
-         mediaArtRequestAwaitingDock || mediaArtTransferActive ||
-         mediaArtTransferComplete || mediaArtAckPending ||
-         (mediaArtRequestWanted && mediaWidgetOnScreen());
-}
-
-void releaseEspNowLink(const char *reason) {
-  // espNowRadioActive is what actually costs memory and battery - the ESP-NOW
-  // protocol stack's own peer table and buffers - whether this session brought
-  // its own radio up (espNowStandalone) or rode a Wi-Fi station that was
-  // already required for something else. WebConfig always falls in the second
-  // case: the station has to be up for the browser to be talking to the remote
-  // at all, so ensureEspNowLink()'s "ride the station" branch is what runs and
-  // espNowStandalone is never set. Gating this function on espNowStandalone
-  // therefore made it a complete no-op for every WebConfig session - which is
-  // why the dock's LED and the remote's pill outline were staying on
-  // indefinitely once a WebConfig visit had brought ESP-NOW up, and why a
-  // firmware upload during that same visit never got the memory back either.
-  if (!espNowRadioActive) return;
-  if (espNowOperationBusy()) return;
-  if (espNowDeviceCount > 0) {
-    // Retried, not fired blindly. This one packet is what puts the dock's LED
-    // out at the same instant the pill goes white; if it is lost the dock
-    // instead waits out its own nine second idle timeout, so the ring went
-    // dark while the dock stayed lit - the two indicators disagreeing about
-    // the same link, which is the one thing they exist not to do.
-    uint32_t bye = ESPNOW_DOCK_LINK_DOWN_MAGIC;
-    sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&bye, sizeof(bye));
-  }
-  stopEspNow();
-  espNowStandalone = false;
-  // A setup access point also has networkStackActive=false. Do not mistake
-  // that for an otherwise-idle radio and tear WebConfig down when a pairing
-  // scan ends.
-  if (!networkStackActive && !setupApActive && WiFi.getMode() != WIFI_OFF) {
-    WiFi.mode(WIFI_OFF);
-  }
-  Serial.printf("ESP-NOW: link released (%s)\n", reason);
-}
-
-void serviceEspNow(unsigned long now) {
-  // Power save re-asserted while the radio is up, not just once at start-up.
-  // esp_wifi_set_ps(WIFI_PS_NONE) is applied in startEspNow(), but the station
-  // re-associating puts the Arduino default WIFI_PS_MIN_MODEM back - and a
-  // station in modem sleep parks its radio between beacons. Transmitting still
-  // works, which is why commands go out and get MAC-acked, but anything the
-  // dock sends BACK during a nap is simply gone: the OTA acceptance ack, the
-  // data acks, the RF capture result. That is the "something is sleeping" and
-  // it is invisible from the sending side.
-  if (espNowRadioActive && (now - lastEspNowPsAssertMs) > 1000UL) {
-    lastEspNowPsAssertMs = now;
-    esp_wifi_set_ps(WIFI_PS_NONE);
-  }
-  if (nowPlayingReplyPending &&
-      (int32_t)(now - nowPlayingReplyDeadlineMs) >= 0) {
-    nowPlayingReplyPending = false;
-    Serial.println("Media: dock metadata reply timed out");
-  }
-  if (mediaArtRequestAwaitingDock &&
-      (int32_t)(now - mediaArtRequestDeadlineMs) >= 0) {
-    mediaArtRequestAwaitingDock = false;
-    mediaArtNextRequestMs = now + 5000UL;
-    Serial.println("Artwork: dock did not begin the transfer");
-  }
-
-  bool stationUnavailable = !espNowStandalone &&
-    (!networkStackActive || setupApActive || WiFi.getMode() == WIFI_OFF);
-  if (espNowRadioActive && (!espNowEnabled || stationUnavailable)) {
-    stopEspNow();
-  }
-
-  if (espNowRadioActive && !espNowOperationBusy()) {
-    releaseEspNowLink("operation complete");
-  }
-  if (espNowScanActive && now - espNowScanStartedMs >= ESPNOW_SCAN_TIMEOUT_MS) {
-    espNowScanActive = false;
-    espNowDevicesModalDirty = true;
-    Serial.println("ESP-NOW: pairing window closed (timeout)");
-  }
-  if (rfLearnActive && now - rfLearnStartedMs >= ESPNOW_RF_LEARN_TIMEOUT_MS) {
-    rfLearnActive = false;
-    rfLearnError = "No usable RF433 signal was captured. Try again.";
-    Serial.println("ESP-NOW: RF433 learn window closed (timeout)");
-  }
-}
-
-// deviceIndex identifies which paired dock to ask - WebConfig resolves a MAC
-// to an index the same way addEspNowDevice()/removeEspNowDevice() do.
-bool startRfLearn(uint8_t deviceIndex) {
-  if (deviceIndex >= espNowDeviceCount) {
-    rfLearnError = "That device isn't paired";
-    return false;
-  }
-  /*
-    A dock that has told us it has no CC1101 cannot learn anything, and saying
-    so now is far better than opening a window and blaming the user's remote
-    control when it times out.
-  */
-  if (espNowDevices[deviceIndex].rfKnown && !espNowDevices[deviceIndex].rfPresent) {
-    rfLearnError = "This dock has no RF433 module fitted - check the CC1101 wiring, "
-                   "and that its VCC is on 3V3 rather than 5V";
-    return false;
-  }
-  /*
-    Bring the radio up rather than refusing when it is down.
-
-    This tested espNowRadioActive and gave up, but under on-demand ESP-NOW the
-    radio is off almost all of the time - it drops a couple of seconds after
-    the last use - so learning failed on nearly every attempt with a message
-    about Wi-Fi that had nothing to do with it. sendEspNowCommand() had the
-    same fault and the same fix; this one was never brought along.
-  */
-  if (!ensureEspNowLink()) {
-    rfLearnError = "Could not bring the ESP-NOW link up. Check ESP-NOW is enabled "
-                   "in Settings and that the dock is powered.";
-    return false;
-  }
-  EspNowRfLearnStartPacket packet = {};
-  packet.magic = ESPNOW_RF_LEARN_START_MAGIC;
-  packet.timeoutMs = ESPNOW_RF_LEARN_TIMEOUT_MS;
-  if (!sendEspNowWithRetry(espNowDevices[deviceIndex].mac,
-                           (const uint8_t *)&packet, sizeof(packet))) {
-    rfLearnError = "Could not reach the paired dock";
-    return false;
-  }
-  rfLearnActive = true;
-  rfLearnStartedMs = millis();
-  rfLearnTargetIndex = deviceIndex;
-  rfLearnResultJson = "";
-  rfLearnError = "";
-  return true;
-}
-
-void cancelRfLearn() {
-  rfLearnActive = false;
-}
-
-bool startEspNowScan() {
-  if (!espNowEnabled) {
-    Serial.println("ESP-NOW: cannot scan, feature disabled in Settings");
-    return false;
-  }
-  // Bring the radio up if it isn't already. The dock walks channels 1-13
-  // during its pairing window, so the remote only needs to be listening on
-  // any channel - no Wi-Fi association is required. This is what lets a
-  // fresh or disconnected remote pair a dock from the LCD.
-  if (!espNowRadioActive) {
-    if (setupApActive) {
-      /*
-        Keep the captive WebConfig AP alive and add the station interface that
-        this firmware's ESP-NOW peers use. The AP pins one channel and the dock
-        deliberately sweeps every channel, so there is no need to disconnect,
-        retune or wait for a normal Wi-Fi association.
-      */
-      wifi_mode_t mode = WiFi.getMode();
-      if (mode == WIFI_AP && !WiFi.mode(WIFI_AP_STA)) {
-        Serial.println("ESP-NOW: could not add STA alongside the setup AP");
-        return false;
-      }
-      if (mode == WIFI_AP) delay(1);
-      uint8_t currentChannel = 0;
-      wifi_second_chan_t second;
-      if (esp_wifi_get_channel(&currentChannel, &second) != ESP_OK ||
-          currentChannel < ESPNOW_CHANNEL_MIN ||
-          currentChannel > ESPNOW_CHANNEL_MAX) {
-        Serial.println("ESP-NOW: setup AP channel is unavailable");
-        return false;
-      }
-      // This is the channel on which the dock hears the pairing reply and the
-      // one a later on-demand standalone link must restore.
-      if (espNowChannel != currentChannel) {
-        espNowChannel = currentChannel;
-        preferences.begin(PREFERENCES_NAMESPACE, false);
-        preferences.putUChar("enChan", espNowChannel);
-        preferences.end();
-      }
-      espNowStandalone = true;
-      startEspNow();
-    } else if (networkStackActive) {
-      // Ride the station that is already up.
-      startEspNow();
-    } else {
-      // Standalone: no WiFi.begin(), so none of the association cost. The
-      // dock walks channels 1-13, so any channel works - use the remembered
-      // one if we have it, otherwise channel 1.
-      uint8_t scanChannel = espNowChannel ? espNowChannel : ESPNOW_CHANNEL_MIN;
-      WiFi.persistent(false);
-      bool modeChanged = WiFi.getMode() != WIFI_STA;
-      if (modeChanged) WiFi.mode(WIFI_STA);
-      WiFi.disconnect(false, false);
-      // A mode transition from OFF is not always immediately ready to accept a
-      // channel set - delay(1) gives it one scheduler tick, cheap against the
-      // alternative of silently landing on the wrong channel. Only when the
-      // mode actually changed; already being in STA needs nothing extra.
-      if (modeChanged) delay(1);
-      esp_err_t channelResult = esp_wifi_set_channel(scanChannel, WIFI_SECOND_CHAN_NONE);
-      if (channelResult != ESP_OK) {
-        Serial.printf("ESP-NOW: could not set channel %u (rc=%d) - not bringing "
-                      "the link up on the wrong one\n",
-                      (unsigned)scanChannel, (int)channelResult);
-        return false;
-      }
-      // Remember the channel so a later standalone bring-up (e.g. sending a
-      // command after pairing) knows where the dock is.
-      if (!espNowChannel) {
-        espNowChannel = scanChannel;
-        preferences.begin(PREFERENCES_NAMESPACE, false);
-        preferences.putUChar("enChan", espNowChannel);
-        preferences.end();
-      }
-      espNowStandalone = true;
-      startEspNow();
-    }
-  }
-  if (!espNowRadioActive) return false;
-  espNowCandidateCount = 0;
-  espNowScanActive = true;
-  espNowScanStartedMs = millis();
-  espNowDevicesModalDirty = true;
-  Serial.println("ESP-NOW: pairing window open");
-  return true;
-}
-
-void cancelEspNowScan() {
-  espNowScanActive = false;
-  espNowDevicesModalDirty = true;
-}
-
-bool addEspNowDevice(const uint8_t mac[6], const char *name) {
-  const char *safeName = (name && name[0]) ? name : "ESP-NOW Device";
-  int existing = findEspNowDeviceIndexByMac(mac);
-  if (existing >= 0) {
-    copyDisplayTextAscii(safeName, espNowDevices[existing].name, sizeof(espNowDevices[existing].name));
-  } else {
-    if (espNowDeviceCount >= MAX_ESPNOW_DEVICES) {
-      Serial.println("ESP-NOW: paired device list is full");
-      return false;
-    }
-    EspNowPairedDevice &device = espNowDevices[espNowDeviceCount++];
-    memcpy(device.mac, mac, 6);
-    copyDisplayTextAscii(safeName, device.name, sizeof(device.name));
-  }
-  if (espNowRadioActive) espNowRegisterAllPeers();
-
-  // Tell the dock it is paired - repeatedly, because a single attempt almost
-  // always missed.
-  //
-  // A dock in pairing mode walks channels 1-13 dwelling 450ms on each, so a
-  // full sweep is 5.85 seconds and it is listening on the remote's channel
-  // only about 8% of the time. One ack therefore landed roughly one try in
-  // twelve; the rest of the time the dock kept blinking until its window
-  // expired and finished with the fast "failed" burst, having been paired the
-  // whole time as far as the remote was concerned.
-  //
-  // Retrying past a full sweep guarantees the dock is on our channel for at
-  // least one attempt. It stops early the moment a send is acknowledged at the
-  // MAC layer, which is proof the dock heard it.
-  if (espNowDeviceCount > 0) {
-    memcpy(dockPairAckMac, mac, 6);
-    dockPairAckRetriesLeft = 30;   // 30 x 250ms = 7.5s, against a 5.85s sweep.
-    dockPairAckNextMs = millis();
-    // Nothing has been sent for this pairing yet, so the stale latch must not
-    // be allowed to stand in for an acknowledgement of it.
-    dockPairAckSent = false;
-    dockLinkOnline = false;
-  }
-
-  espNowDevicesModalDirty = true;
-  scheduleSettingsSave();
-  return true;
-}
-
-bool removeEspNowDevice(const uint8_t mac[6]) {
-  int index = findEspNowDeviceIndexByMac(mac);
-  if (index < 0) return false;
-  if (espNowRadioActive) esp_now_del_peer(espNowDevices[index].mac);
-  for (uint8_t i = (uint8_t)index; i < espNowDeviceCount - 1; i++) {
-    espNowDevices[i] = espNowDevices[i + 1];
-  }
-  espNowDeviceCount--;
-  espNowDevicesModalDirty = true;
-  scheduleSettingsSave();
-  return true;
-}
-
-// Classic ESP-NOW caps a single packet at 250 bytes. Rather than silently
-// truncating a raw-timing capture that doesn't fit (the exact failure class
-// fixed in 3.06's Global Cache bug), this refuses to send and logs the
-// timing count and byte size so the failure is visible instead of a command
-// that quietly does nothing at the far end.
-// Field order is load-bearing, not cosmetic. Everything a RAW command needs
-// sits in the first ten bytes; the twenty-five bytes after it (address,
-// command, sonyBits, protocol) mean nothing to a RAW frame and are simply not
-// transmitted for one. That matters because ESP-NOW gives us 250 bytes total
-// and a learned RF433 code is a list of timings that wants every one of them:
-// sending the full 35-byte header left room for (250-35)/2 = 107 timings,
-// while the dock's learn reply - which has its own, smaller 7-byte header -
-// would happily capture and return up to 121. Anything the user learned in
-// that 108..121 band was stored, synced and displayed perfectly and then
-// refused at send time by buildEspNowPayload() as "too large", which is
-// exactly what a 433MHz remote's capture usually lands on. Trimming the tail
-// raises the send ceiling to (250-10)/2 = 120 and RF_SEND_MAX on the dock is
-// pinned to the same number, so a code that can be learned can always be sent.
-struct __attribute__((packed)) EspNowCommandHeader {
-  uint32_t magic;
-  uint8_t transport;
-  uint8_t encoding;  // 0 = PARSED (protocol/address/command), 1 = RAW (timings)
-  uint16_t frequencyKhz;
-  uint16_t rawCount;
-  // --- PARSED-only tail: omitted entirely from a RAW frame ---
-  uint32_t address;
-  uint32_t command;
-  uint8_t sonyBits;
-  char protocol[16];
-};
-static const uint32_t ESPNOW_COMMAND_MAGIC = 0x4F52434DUL;  // "ORCM"
-
-// How many header bytes actually go on air for a RAW frame. Derived from the
-// struct rather than written as 10 so it cannot drift if a field is ever added
-// to the front.
-static const size_t ESPNOW_COMMAND_RAW_HEADER_BYTES =
-  offsetof(EspNowCommandHeader, address);
-static_assert(ESPNOW_COMMAND_RAW_HEADER_BYTES == 10,
-              "RAW command header must stay 10 bytes - the dock reads exactly this many");
-
-bool buildEspNowPayload(const DeviceCommand &command, uint8_t *buf, size_t bufCap,
-                        size_t &outLen) {
-  EspNowCommandHeader header = {};
-  header.magic = ESPNOW_COMMAND_MAGIC;
-  header.transport = command.espNowTransport;
-  // Tested against espNowEncoding rather than kind. By the time a command
-  // reaches here kind is always ESPNOW - the routing overlay replaced whatever
-  // the decode produced - so comparing kind to RAW or PARSED matched neither
-  // and dropped straight through to the "no IR data" refusal below.
-  bool rawPayload = command.espNowEncoding == 1 || command.kind == DeviceCommand::RAW;
-  if (rawPayload && command.rawTimings && command.rawCount) {
-    header.encoding = 1;
-    header.frequencyKhz = command.frequencyKhz ? command.frequencyKhz : 38;
-    header.rawCount = command.rawCount;
-  } else if (!rawPayload && command.protocol[0]) {
-    header.encoding = 0;
-    header.address = command.address;
-    header.command = command.command;
-    header.sonyBits = command.sonyBits;
-    strlcpy(header.protocol, command.protocol, sizeof(header.protocol));
-  } else {
-    Serial.println("ESP-NOW: command has no IR data to send");
-    return false;
-  }
-  // A RAW frame stops the header after rawCount - see the note on the struct.
-  size_t headerBytes = header.encoding == 1 ? ESPNOW_COMMAND_RAW_HEADER_BYTES
-                                            : sizeof(EspNowCommandHeader);
-  size_t payloadLen = headerBytes +
-                      (header.encoding == 1 ? (size_t)header.rawCount * sizeof(uint16_t) : 0);
-  if (payloadLen > bufCap) {
-    Serial.printf("ESP-NOW: command too large to send (%u raw timing(s), "
-                  "%u bytes exceeds the %u byte ESP-NOW payload limit)\n",
-                  (unsigned)header.rawCount, (unsigned)payloadLen, (unsigned)bufCap);
-    return false;
-  }
-  memcpy(buf, &header, headerBytes);
-  if (header.encoding == 1) {
-    memcpy(buf + headerBytes, command.rawTimings,
-           (size_t)header.rawCount * sizeof(uint16_t));
-  }
-  outLen = payloadLen;
-  return true;
-}
-
-// ---------------------------------------------------------------------------
-// Dock firmware transfer
-// ---------------------------------------------------------------------------
-//
-// Pushes the dock image stored on the SD card to a paired dock over ESP-NOW.
-// Stop-and-wait: one chunk in flight, an ack before the next. That is slower
-// than streaming but it cannot outrun a dock writing flash, and a dropped
-// frame costs a single retry instead of the whole megabyte.
-//
-// The dock only accepts firmware from the remote it is paired with, so this
-// path exists solely for docks already on the list - which is also why there
-// is no "broadcast an update" option here.
-
-void dockOtaFail(const String &why) {
-  dockOtaError = why;
-  if (dockOtaFile) dockOtaFile.close();
-  dockOtaState = DOCK_OTA_FAILED;
-  Serial.printf("Dock update: failed - %s\n", why.c_str());
-}
-
-// Reads the whole image once to checksum it before a byte goes on air, so a
-// truncated or corrupt file is caught here rather than by the dock a minute
-// later.
-// The body. Called only through dockOtaPrepare() below, which owns the
-// dockOtaPreparing flag so that none of the error returns in here can leave it
-// set.
-static bool dockOtaPrepareInner(uint8_t deviceIndex, String &error) {
-  if (!sdReady) { error = "The SD card is not available."; return false; }
-  if (!SD.exists(DOCK_FIRMWARE_PATH)) {
-    error = "No dock firmware has been uploaded yet.";
-    return false;
-  }
-  if (deviceIndex >= espNowDeviceCount) { error = "That dock is not paired."; return false; }
-  // Brings the link up rather than demanding it already be up. That
-  // requirement is what the QR page hold existed to satisfy, and holding the
-  // radio on for a whole WebConfig session to keep one button working was the
-  // wrong way round - it left the ring blue and the dock's LED lit until the
-  // remote was reset. Everything else that sends already calls this.
-  // A previous failed transfer ends with the dock sending an abort ack, and
-  // that ack can still be in flight - or already queued here - when the next
-  // attempt starts. Without a transfer id there is no way to tell it from a
-  // fresh reply, so it is discarded at the start of every attempt. This is what
-  // made the failure self-perpetuating: each run's abort corrupted the next.
-  dockOtaAckPending = false;
-  dockOtaAckStatus = OTA_ACK_OK;
-  dockOtaAckedSeq = 0;
-  if (!espNowEnabled) { error = "ESP-NOW is switched off. Turn the Dock feature on."; return false; }
-  if (!ensureEspNowLink()) { error = "The dock link could not be brought up."; return false; }
-
-  File file = SD.open(DOCK_FIRMWARE_PATH, FILE_READ);
-  if (!file) { error = "The stored dock firmware could not be opened."; return false; }
-  uint32_t total = file.size();
-  if (total < 1024) { file.close(); error = "The stored dock firmware is too small to be valid."; return false; }
-
-  uint32_t crc = 0;
-  uint8_t buffer[512];
-  while (true) {
-    int got = file.read(buffer, sizeof(buffer));
-    if (got <= 0) break;
-    crc = esp_rom_crc32_le(crc, buffer, (uint32_t)got);
-  }
-  file.close();
-
-  dockOtaFile = SD.open(DOCK_FIRMWARE_PATH, FILE_READ);
-  if (!dockOtaFile) { error = "The stored dock firmware could not be reopened."; return false; }
-  dockOtaDeviceIndex = deviceIndex;
-  dockOtaTotalBytes = total;
-  dockOtaSentBytes = 0;
-  dockOtaSeq = 0;
-  dockOtaCrc = crc;
-  dockOtaRetries = 0;
-  dockOtaAckPending = false;
-  dockOtaError = "";
-  dockOtaState = DOCK_OTA_BEGIN;
-  dockOtaLastSendMs = 0;
-  Serial.printf("Dock update: %lu bytes, CRC 0x%08lX -> %s\n",
-                (unsigned long)total, (unsigned long)crc,
-                espNowDevices[deviceIndex].name);
-  return true;
-}
-
-bool dockOtaPrepare(uint8_t deviceIndex, String &error) {
-  // Raised before anything else and dropped only once dockOtaState is armed,
-  // so the link brought up inside cannot be released out from under it.
-  dockOtaPreparing = true;
-  bool ok = dockOtaPrepareInner(deviceIndex, error);
-  dockOtaPreparing = false;
-  return ok;
-}
-
-void dockOtaSendBegin() {
-  EspNowOtaBeginPacket begin = {};
-  begin.magic = ESPNOW_OTA_BEGIN_MAGIC;
-  begin.totalBytes = dockOtaTotalBytes;
-  begin.crc32 = dockOtaCrc;
-  strlcpy(begin.version, dockOtaVersion, sizeof(begin.version));
-  if (!sendEspNowWithRetry(espNowDevices[dockOtaDeviceIndex].mac, (const uint8_t *)&begin, sizeof(begin))) {
-    Serial.println("Dock update: the begin frame did not go out");
-  }
-  dockOtaLastSendMs = millis();
-}
-
-void dockOtaSendChunk() {
-  uint8_t frame[sizeof(EspNowOtaDataHeader) + ESPNOW_OTA_CHUNK_BYTES];
-  EspNowOtaDataHeader header = {};
-  header.magic = ESPNOW_OTA_DATA_MAGIC;
-  header.seq = dockOtaSeq;
-  // Seeking every time keeps a retry honest: the chunk resent is always the
-  // one the dock asked for, not wherever the file pointer happened to be.
-  if (!dockOtaFile.seek((uint32_t)dockOtaSeq * ESPNOW_OTA_CHUNK_BYTES)) {
-    Serial.printf("Dock update: SEEK FAILED at chunk %lu\n", (unsigned long)dockOtaSeq);
-    dockOtaFail("Could not seek the dock firmware file.");
-    return;
-  }
-  int got = dockOtaFile.read(frame + sizeof(header), ESPNOW_OTA_CHUNK_BYTES);
-  if (got <= 0) {
-    Serial.printf("Dock update: READ RETURNED %d at chunk %lu\n", got,
-                  (unsigned long)dockOtaSeq);
-    dockOtaFail("Ran out of dock firmware to send.");
-    return;
-  }
-  header.len = (uint16_t)got;
-  memcpy(frame, &header, sizeof(header));
-  // The return was ignored here, which made a send that never left the remote
-  // look exactly like one the dock failed to answer: the retry loop repeated
-  // it eight times, none of them went out, and the dock was blamed for not
-  // responding to something it was never sent. A data frame is 250 bytes
-  // against the begin frame's 20, and 250 is the ESP-NOW maximum - so it is
-  // the one that fails first when the send queue is full or heap is short,
-  // which during a WebConfig session it may well be.
-  espNowLastSendError = ESP_OK;
-  bool sent = sendEspNowWithRetry(espNowDevices[dockOtaDeviceIndex].mac,
-                                  frame, sizeof(header) + (size_t)got);
-  if (!sent) {
-    Serial.printf("Dock update: chunk %lu (%u bytes) did not go out%s - "
-                  "heapFree=%u\n",
-                  (unsigned long)dockOtaSeq, (unsigned)(sizeof(header) + (size_t)got),
-                  espNowLastSendError != ESP_OK ? " (driver refused it)" : " (no acknowledgement)",
-                  (unsigned)ESP.getFreeHeap());
-  } else if (dockOtaSeq == 0) {
-    Serial.printf("Dock update: first chunk away, %u bytes, heapFree=%u\n",
-                  (unsigned)(sizeof(header) + (size_t)got), (unsigned)ESP.getFreeHeap());
-  }
-  dockOtaLastSendMs = millis();
-}
-
-void dockOtaSendEnd() {
-  EspNowOtaEndPacket end = {};
-  end.magic = ESPNOW_OTA_END_MAGIC;
-  end.crc32 = dockOtaCrc;
-  if (!sendEspNowWithRetry(espNowDevices[dockOtaDeviceIndex].mac, (const uint8_t *)&end, sizeof(end))) {
-    Serial.println("Dock update: the end frame did not go out");
-  }
-  dockOtaLastSendMs = millis();
-}
-
-void serviceDockOta(unsigned long now) {
-  if (dockOtaState == DOCK_OTA_IDLE || dockOtaState == DOCK_OTA_DONE ||
-      dockOtaState == DOCK_OTA_FAILED) return;
-
-  // Sending into a deinitialised stack cannot ever succeed, and the transfer
-  // used to spend its entire 36 second retry budget doing exactly that - six
-  // begin frames, three driver-level attempts each, every one refused with
-  // "esp now not init!" - before blaming the dock for being out of range. The
-  // link is cheap to re-check (this returns immediately when the radio is
-  // already up) and a transfer is precisely the kind of explicit transaction
-  // ensureEspNowLink() exists to serve. If it genuinely cannot come up, say so
-  // instead of retrying into nothing.
-  if (!espNowRadioActive && !ensureEspNowLink()) {
-    dockOtaFail("The ESP-NOW link went down and could not be brought back up.");
-    return;
-  }
-
-  if (dockOtaAckPending) {
-    dockOtaAckPending = false;
-    uint8_t status = dockOtaAckStatus;
-    uint32_t acked = dockOtaAckedSeq;
-    dockOtaRetries = 0;
-    // Logged until the first byte is genuinely through. The dock has proved it
-    // hears the begin and sends its acceptance, and that nothing whatsoever
-    // reaches it afterwards - so what the remote does on receiving that ack is
-    // the last unobserved step in the whole exchange.
-    if (dockOtaSentBytes == 0) {
-      Serial.printf("Dock update: ack seq=%lu status=%u while in state %d\n",
-                    (unsigned long)acked, (unsigned)status, (int)dockOtaState);
-    }
-
-    if (status == OTA_ACK_STALLED) {
-      dockOtaFail("The dock gave up waiting for the transfer and stopped. Try again.");
-      return;
-    }
-    // Anything not recognised is a failure, never a silent success. Treating an
-    // unknown code as "carry on" is exactly how a status 5 abort was mistaken
-    // for an acceptance: the remote moved to sending data at a dock that was
-    // still erasing, threw its whole retry budget at it, and reported the dock
-    // as unresponsive - which then made the dock emit another status 5, priming
-    // the next attempt to fail the same way. A protocol the two ends disagree
-    // about must stop, not guess.
-    if (status > OTA_ACK_STALLED) {
-      Serial.printf("Dock update: unknown ack status %u from the dock\n", (unsigned)status);
-      dockOtaFail("The dock replied with something this firmware does not understand.");
-      return;
-    }
-    if (status == OTA_ACK_BEGIN_REFUSED) { dockOtaFail("The dock refused the image - it may be too large for its partition."); return; }
-    if (status == OTA_ACK_WRITE_FAILED)  { dockOtaFail("The dock could not write the image to flash."); return; }
-    if (status == OTA_ACK_VERIFY_FAILED) { dockOtaFail("The dock rejected the image as corrupt."); return; }
-    if (status == OTA_ACK_COMPLETE) {
-      if (dockOtaFile) dockOtaFile.close();
-      dockOtaState = DOCK_OTA_DONE;
-      Serial.println("Dock update: complete, the dock is restarting");
-      return;
-    }
-    // The ack carries the sequence the dock wants next, so a retry or a dock
-    // that fell behind resumes exactly where it actually is.
-    if (dockOtaState == DOCK_OTA_BEGIN) {
-      dockOtaState = DOCK_OTA_DATA;
-      dockOtaSeq = 0;
-    } else if (dockOtaState == DOCK_OTA_DATA) {
-      dockOtaSeq = acked;
-      dockOtaSentBytes = dockOtaSeq * ESPNOW_OTA_CHUNK_BYTES;
-      if (dockOtaSentBytes >= dockOtaTotalBytes) {
-        dockOtaSentBytes = dockOtaTotalBytes;
-        dockOtaState = DOCK_OTA_END;
-        dockOtaSendEnd();
-        return;
-      }
-    }
-    if (dockOtaState == DOCK_OTA_DATA) dockOtaSendChunk();
-    return;
-  }
-
-  bool slowPhase = (dockOtaState == DOCK_OTA_BEGIN || dockOtaState == DOCK_OTA_END);
-  uint32_t ackTimeout = slowPhase ? DOCK_OTA_SLOW_TIMEOUT_MS : DOCK_OTA_ACK_TIMEOUT_MS;
-  uint8_t maxRetries = slowPhase ? DOCK_OTA_SLOW_MAX_RETRIES : DOCK_OTA_MAX_RETRIES;
-  // The retry timer visibly did not fire for fifteen seconds in a capture where
-  // exactly one chunk went out and nothing was resent. dockOtaLastSendMs has
-  // only three writers, all of which log, so either this comparison is not
-  // being reached or "now" is stale - and "now" is millis() taken once at the
-  // top of loop(), so a single long iteration would do it. Reported once a
-  // second while waiting, with loop() timed independently, which distinguishes
-  // the two without guessing.
-  if (dockOtaLastSendMs && (now - dockOtaLastSendMs) < ackTimeout) {
-    static unsigned long lastWaitLogMs = 0;
-    unsigned long real = millis();
-    if (real - lastWaitLogMs > 1000UL) {
-      lastWaitLogMs = real;
-      Serial.printf("Dock update: waiting in state %d - %lums since the last send "
-                    "(now is %lums behind millis), retries %u\n",
-                    (int)dockOtaState, (unsigned long)(real - dockOtaLastSendMs),
-                    (unsigned long)(real - now), (unsigned)dockOtaRetries);
-    }
-    return;
-  }
-
-  if (dockOtaLastSendMs) {
-    if (++dockOtaRetries > maxRetries) {
-      dockOtaFail(dockOtaState == DOCK_OTA_BEGIN
-                    ? "The dock never accepted the transfer. It erases its spare "
-                      "firmware slot first, which takes a few seconds - if this "
-                      "keeps happening it is out of range rather than busy."
-                    : "The dock stopped responding. Check it is powered and in range.");
-      return;
-    }
-  }
-  if (dockOtaState == DOCK_OTA_BEGIN) dockOtaSendBegin();
-  else if (dockOtaState == DOCK_OTA_DATA) dockOtaSendChunk();
-  else if (dockOtaState == DOCK_OTA_END) dockOtaSendEnd();
-}
-
-// Sends an ordinary IR command to the paired dock, which is what the routing
-// setting is for. Distinct from sendEspNowCommand(), which serves commands the
-// user deliberately configured as ESPNOW and which carry their own target.
-// Interference on a busy 2.4GHz desk is bursty - a WiFi network's beacon, a
-// microwave, a neighbouring AP's traffic - and the window is typically gone a
-// few milliseconds later. A retry on the SAME channel therefore recovers most
-// drops on its own; real synchronised frequency hopping (as Bluetooth does)
-// would need both devices maintaining a shared hop schedule with the clock
-// sync to match it, which is not something ESP-NOW provides and would mean
-// keeping the radio running continuously on both ends - exactly what the
-// on-demand design was built to avoid.
-//
-// esp_now_send() returning ESP_OK only means the driver accepted the frame for
-// transmission, not that it arrived; the real answer comes later, from
-// onEspNowDataSent(). This waits for that answer, briefly, and retries on a
-// timeout or an explicit failure - which is the gap that let a single dropped
-// packet silently become a lost command with no retry at all.
-static const uint8_t ESPNOW_SEND_MAX_ATTEMPTS = 3;
-static const uint32_t ESPNOW_SEND_ATTEMPT_TIMEOUT_MS = 15;
-
-/*
-  An acknowledged send is proof the dock is there, and now counts as one.
-
-  lastSeenMs - the only thing "in range" is decided from - was set solely when a
-  dock returned an info packet in reply to a ping. So a dock that plainly WAS
-  in range still read as "not in range": pressing its pill flashed its LED,
-  which only works because the frame was acknowledged at the MAC layer, and the
-  status did not budge. Sending it a command had the same effect, or rather the
-  same lack of one.
-
-  An ESP-NOW unicast is acknowledged by the receiving MAC, so a true return from
-  here means that specific dock answered on the air. That is the same quality of
-  evidence as an info reply and there is no reason to weigh it less.
-*/
-void noteEspNowDockSeen(const uint8_t mac[6]) {
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    if (memcmp(espNowDevices[i].mac, mac, 6) != 0) continue;
-    espNowDevices[i].lastSeenMs = millis();
-    return;
-  }
-}
-
-bool sendEspNowWithRetry(const uint8_t mac[6], const uint8_t *payload, size_t len) {
-  for (uint8_t attempt = 0; attempt < ESPNOW_SEND_MAX_ATTEMPTS; attempt++) {
-    espNowSendWaiting = true;
-    espNowSendSucceeded = false;
-    esp_err_t queued = esp_now_send(mac, payload, len);
-    if (queued != ESP_OK) {
-      // The driver itself refused the frame, so there is no callback coming
-      // and nothing to wait for. Retrying in the same microsecond just gets
-      // refused again though: the usual reason is ESP_ERR_ESPNOW_NO_MEM, the
-      // internal send queue being full, which needs air time to drain. A
-      // couple of milliseconds is the difference between a retry that can
-      // work and three that cannot.
-      espNowSendWaiting = false;
-      espNowLastSendError = queued;
-      delay(2);
-      continue;
-    }
-    unsigned long waitStart = millis();
-    while (espNowSendWaiting && (millis() - waitStart) < ESPNOW_SEND_ATTEMPT_TIMEOUT_MS) {
-      delay(1);
-    }
-    if (!espNowSendWaiting && espNowSendSucceeded) {
-      if (attempt) {
-        Serial.printf("ESP-NOW: send recovered on attempt %u\n", (unsigned)(attempt + 1));
-      }
-      noteEspNowDockSeen(mac);
-      return true;
-    }
-    espNowSendWaiting = false;  // Timed out - stop waiting, next attempt rearms it.
-  }
-  Serial.printf("ESP-NOW: send failed after %u attempts\n", (unsigned)ESPNOW_SEND_MAX_ATTEMPTS);
-  // Succeeding on another channel is still the dock answering.
-  bool recovered = espNowRecoverChannel(mac, payload, len);
-  if (recovered) noteEspNowDockSeen(mac);
-  return recovered;
-}
-
-/*
-  Last resort after a send has failed on the channel we believed the dock was
-  on: try the others, and keep the one that answers.
-
-  espNowChannel is adopted from whatever channel this remote's own station
-  happens to be using, which is correct only while the remote and the dock are
-  associated to the same access point. On a mesh they need not be - the dock
-  reported channel 8 while this remote had been roamed onto channel 1 by the
-  same SSID - and from then on every frame went out on a channel with nothing
-  listening. Nothing said so: the failure looked exactly like a dock that was
-  out of range or powered off.
-
-  Only meaningful standalone, where this code owns the radio and may retune it.
-  While riding the station the channel belongs to the Wi-Fi association and
-  cannot be changed without dropping the connection, so the sweep is skipped
-  and the caller's failure stands.
-*/
-bool espNowRecoverChannel(const uint8_t mac[6], const uint8_t *payload, size_t len) {
-  /*
-    Standalone only, and that restriction is load bearing.
-
-    4.35 widened this to any unassociated station, on the reasoning that
-    nothing was pinning the channel. Measured, it does not work: an
-    unassociated station is usually scanning, so it hops away from each
-    channel this sets before the send can land. The sweep dutifully tried all
-    thirteen and reported "no dock answered on any channel" about a dock that
-    was sitting on 8 and answered normally moments later - while costing the
-    best part of a second on every failed send.
-
-    Standalone is the one state where this code owns the radio and a channel
-    it sets actually holds. A stale remembered channel in any other state is
-    repaired by the association itself: startEspNow() adopts the router's
-    channel the moment the station connects.
-  */
-  if (!espNowStandalone || !espNowRadioActive) return false;
-  uint8_t original = espNowChannel;
-  for (uint8_t channel = ESPNOW_CHANNEL_MIN; channel <= ESPNOW_CHANNEL_MAX; channel++) {
-    if (channel == original) continue;
-    if (esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE) != ESP_OK) continue;
-    delay(2);   // One tick for the radio to settle on the new channel.
-    espNowSendWaiting = true;
-    espNowSendSucceeded = false;
-    if (esp_now_send(mac, payload, len) != ESP_OK) {
-      espNowSendWaiting = false;
-      continue;
-    }
-    unsigned long waitStart = millis();
-    while (espNowSendWaiting && (millis() - waitStart) < ESPNOW_SEND_ATTEMPT_TIMEOUT_MS) {
-      delay(1);
-    }
-    bool acked = !espNowSendWaiting && espNowSendSucceeded;
-    espNowSendWaiting = false;
-    if (acked) {
-      espNowChannel = channel;
-      preferences.begin("openremote", false);
-      preferences.putUChar("enChan", espNowChannel);
-      preferences.end();
-      Serial.printf("ESP-NOW: dock answered on channel %u, not %u - remembered "
-                    "(the remote and the dock are on different access points)\n",
-                    (unsigned)channel, (unsigned)original);
-      return true;
-    }
-  }
-  // Nothing answered anywhere: put the radio back where it was rather than
-  // leaving it parked on channel 13 for the next attempt.
-  esp_wifi_set_channel(original, WIFI_SECOND_CHAN_NONE);
-  Serial.printf("ESP-NOW: no dock answered on any channel (swept %u-%u), "
-                "staying on %u\n", (unsigned)ESPNOW_CHANNEL_MIN,
-                (unsigned)ESPNOW_CHANNEL_MAX, (unsigned)original);
-  return false;
-}
-
-bool relayIrToDock(const DeviceCommand &command) {
-  if (espNowDeviceCount == 0) return false;
-  // Brings the radio up if it is asleep. The first command after an idle spell
-  // pays for that; the rest of a burst does not, because the link is held.
-  if (!ensureEspNowLink()) return false;
-  uint8_t payload[ESPNOW_MAX_PAYLOAD_BYTES];
-  size_t payloadLen = 0;
-  DeviceCommand routed = command;
-  routed.espNowTransport = ESPNOW_TRANSPORT_IR;
-  if (!buildEspNowPayload(routed, payload, sizeof(payload), payloadLen)) return false;
-  /*
-    Every paired dock, not just the first.
-    
-    A second dock exists to cover a room the first cannot reach, so an IR
-    command has to leave from both - addressing espNowDevices[0] alone meant
-    the second dock never transmitted anything while still pairing, pinging
-    and updating normally, which reads as a faulty dock.
-
-    Counted as sent if any dock took it: one out of range should not fail a
-    press the other dock has already acted on.
-  */
-  bool anySent = false;
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    if (sendEspNowWithRetry(espNowDevices[i].mac, payload, payloadLen)) anySent = true;
-    else Serial.printf("ESP-NOW: IR relay failed to %s\n",
-                       formatMacAddress(espNowDevices[i].mac).c_str());
-  }
-  return anySent;
-}
-
-bool sendEspNowCommand(const DeviceCommand &command) {
-  // Resolved here, not at parse time, so re-pairing a dock does not require a
-  // re-sync to make its buttons work again.
-  int deviceIndex = findEspNowDeviceIndexByMac(command.espNowMac);
-  if (deviceIndex < 0) {
-    Serial.printf("ESP-NOW: command targets %s, which is not currently paired "
-                  "(%u dock(s) paired)\n",
-                  formatMacAddress(command.espNowMac).c_str(),
-                  (unsigned)espNowDeviceCount);
-    return false;
-  }
-  // Brings the radio up rather than refusing when it is down. Under on-demand
-  // ESP-NOW the radio is off almost all of the time - two seconds after the
-  // last use - so a bare "radio not active" check meant an RF433 command was
-  // skipped nearly every time it was pressed, silently and with only a serial
-  // line to say so. The IR relay path has always called this; this one was
-  // written before the radio was on demand and never caught up.
-  if (!ensureEspNowLink()) {
-    Serial.println("ESP-NOW: command dropped, could not bring the link up");
-    return false;
-  }
-  uint8_t payload[ESPNOW_MAX_PAYLOAD_BYTES];
-  size_t payloadLen = 0;
-  if (!buildEspNowPayload(command, payload, sizeof(payload), payloadLen)) return false;
-  const uint8_t *mac = espNowDevices[deviceIndex].mac;
-  // Retried like every other send: interference costs a repeat, not the press.
-  if (!sendEspNowWithRetry(mac, payload, payloadLen)) {
-    Serial.printf("ESP-NOW: send failed to %s\n", formatMacAddress(mac).c_str());
-    return false;
-  }
-  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -25814,414 +21683,6 @@ void serviceBlePairingOverlay(unsigned long now) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// ESP-NOW search overlay
-// ---------------------------------------------------------------------------
-//
-// Replaces the old inline device list, which had two problems. It gave no sign
-// that anything was happening while the 20 second window ran, and when the
-// search could not start at all - ESP-NOW switched off, or the Wi-Fi station
-// down, both of which startEspNowScan() refuses on - it said so only on serial.
-// From the screen a refused search and a search that found nothing looked
-// identical: a list that stayed empty.
-//
-// Built in the same style as the Bluetooth pairing overlay, and like it, every
-// widget is owned by the LVGL task. The scan itself fills espNowCandidates from
-// the Wi-Fi task; this only ever reads the count.
-
-lv_obj_t *espNowSearchOverlay = nullptr;
-lv_obj_t *espNowSearchPulse = nullptr;
-lv_obj_t *espNowSearchGlyph = nullptr;
-lv_obj_t *espNowSearchTitle = nullptr;
-lv_obj_t *espNowSearchHint = nullptr;
-lv_obj_t *espNowSearchList = nullptr;
-bool espNowSearchOverlayVisible = false;
-uint8_t espNowSearchShownCount = 0xFF;
-// Without this the service tick below, seeing no scan running, immediately
-// replaced a "cannot search" explanation with "no docks found" - so the real
-// reason appeared for a single frame and was then overwritten by a misleading
-// one. Reported from hardware as a yellow warning that flashed for about 20ms.
-bool espNowSearchBlocked = false;
-
-// The ring breathes around a fixed centre rather than a fixed top edge. Growing
-// it from the top pushed it down into the title, which is what made the text
-// sit over the icon.
-static const int ESPNOW_RING_CENTRE_Y = 84;
-
-void hideEspNowSearchOverlay() {
-  espNowSearchBlocked = false;
-  if (!espNowSearchOverlay) return;
-  lv_obj_add_flag(espNowSearchOverlay, LV_OBJ_FLAG_HIDDEN);
-  espNowSearchOverlayVisible = false;
-}
-
-void espNowSearchPairClicked(lv_event_t *e) {
-  int index = (int)(intptr_t)lv_event_get_user_data(e);
-  if (index < 0 || index >= espNowCandidateCount) return;
-  EspNowCandidate candidate = espNowCandidates[index];
-  cancelEspNowScan();
-  if (addEspNowDevice(candidate.mac, candidate.name)) {
-    Serial.printf("ESP-NOW: paired with %s\n", candidate.name);
-    sendDockSettings();
-  }
-  hideEspNowSearchOverlay();
-  pendingUiRefresh = settingsView == SETTINGS_DOCK;
-}
-
-void espNowSearchOverlayClicked(lv_event_t *e) {
-  (void)e;
-  cancelEspNowScan();
-  hideEspNowSearchOverlay();
-  pendingUiRefresh = settingsView == SETTINGS_DOCK;
-}
-
-// Paired-dock list, with delete. Kept separate from Search on purpose: one
-// button that both listed what you had and went hunting for something new made
-// neither job clear, and there was no way to remove a dock from the remote at
-// all - only from WebConfig.
-lv_obj_t *espNowPairedOverlay = nullptr;
-lv_obj_t *espNowPairedList = nullptr;
-bool espNowPairedOverlayVisible = false;
-
-void hideEspNowPairedOverlay() {
-  if (!espNowPairedOverlay) return;
-  lv_obj_add_flag(espNowPairedOverlay, LV_OBJ_FLAG_HIDDEN);
-  espNowPairedOverlayVisible = false;
-}
-
-void rebuildEspNowPairedList();
-
-void espNowRenameClicked(lv_event_t *e) {
-  int index = (int)(intptr_t)lv_event_get_user_data(e);
-  if (index < 0 || index >= espNowDeviceCount) return;
-  dockRenameIndex = (uint8_t)index;
-  hideEspNowPairedOverlay();
-  openSettingsView(SETTINGS_DOCK_RENAME);
-}
-
-void espNowForgetClicked(lv_event_t *e) {
-  int index = (int)(intptr_t)lv_event_get_user_data(e);
-  if (index < 0 || index >= espNowDeviceCount) return;
-  uint8_t mac[6];
-  memcpy(mac, espNowDevices[index].mac, 6);
-  Serial.printf("ESP-NOW: forgetting %s\n", formatMacAddress(mac).c_str());
-  removeEspNowDevice(mac);
-  rebuildEspNowPairedList();
-  pendingUiRefresh = settingsView == SETTINGS_DOCK;
-}
-
-/* Ping: asks one dock to blink so it can be told apart from another. */
-void espNowPingClicked(lv_event_t *e) {
-  uint8_t index = (uint8_t)(intptr_t)lv_event_get_user_data(e);
-  if (index >= espNowDeviceCount) return;
-  lastWakeMs = millis();
-  if (!ensureEspNowLink()) {
-    Serial.println("ESP-NOW: ping dropped, could not bring the link up");
-    return;
-  }
-  uint32_t magic = ESPNOW_DOCK_IDENTIFY_MAGIC;
-  if (sendEspNowWithRetry(espNowDevices[index].mac, (const uint8_t *)&magic, sizeof(magic))) {
-    Serial.printf("ESP-NOW: ping sent to %s\n",
-                  formatMacAddress(espNowDevices[index].mac).c_str());
-  } else {
-    Serial.printf("ESP-NOW: ping did not reach %s\n",
-                  formatMacAddress(espNowDevices[index].mac).c_str());
-  }
-}
-
-void espNowPairedOverlayClicked(lv_event_t *e) {
-  (void)e;
-  hideEspNowPairedOverlay();
-  pendingUiRefresh = settingsView == SETTINGS_DOCK;
-}
-
-void rebuildEspNowPairedList() {
-  if (!espNowPairedList) return;
-  lv_obj_clean(espNowPairedList);
-  if (espNowDeviceCount == 0) {
-    lv_obj_t *empty = makeLabel(espNowPairedList, "No docks paired yet.\nUse Search to find one.",
-                                0, 0, &lv_font_montserrat_12, lvRgb(150, 160, 175));
-    lv_label_set_long_mode(empty, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(empty, LCD_W - 40);
-    lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
-    return;
-  }
-  // A card per dock: name, then MAC, then the two actions on their own row
-  // underneath. The previous 44px row put both buttons to the right of the
-  // text, which left the name truncated to "OpenRemot", the MAC clipped
-  // mid-byte and the buttons sitting over both. Nothing about 240px of width
-  // was ever going to fit a name, a MAC and two buttons side by side.
-  //
-  // 12 + 90 + 12 + 90 + 12 comes to exactly the 216px list width, so the two
-  // buttons are equal and neither is squeezed.
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    lv_obj_t *card = lv_obj_create(espNowPairedList);
-    lv_obj_remove_style_all(card);
-    lv_obj_set_width(card, LV_PCT(100));
-    lv_obj_set_height(card, 96);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    // Not clickable, so a tap on the card background reaches the overlay
-    // behind it and closes the sheet. The three buttons stay clickable.
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(card, lvRgb(24, 42, 68), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, 10, 0);
-    lv_obj_set_style_border_width(card, 1, 0);
-    lv_obj_set_style_border_color(card, lvRgb(46, 78, 120), 0);
-
-    lv_obj_t *name = makeLabel(card, espNowDevices[i].name, 12, 9,
-                               &lv_font_montserrat_14, textPrimary());
-    lv_obj_set_width(name, 192);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-
-    lv_obj_t *mac = makeLabel(card, formatMacAddress(espNowDevices[i].mac).c_str(),
-                              12, 31, &lv_font_montserrat_10, lvRgb(140, 155, 175));
-    lv_obj_set_width(mac, 192);
-    lv_label_set_long_mode(mac, LV_LABEL_LONG_DOT);
-
-    lv_obj_t *ping = lv_btn_create(card);
-    lv_obj_set_pos(ping, 12, 54);
-    lv_obj_set_size(ping, 58, 32);
-    lv_obj_set_style_bg_color(ping, lvRgb(28, 96, 76), 0);
-    lv_obj_set_style_radius(ping, 8, 0);
-    lv_obj_set_style_shadow_width(ping, 0, 0);
-    lv_obj_add_event_cb(ping, espNowPingClicked, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)i);
-    lv_obj_t *pingLabel = lv_label_create(ping);
-    lv_label_set_text(pingLabel, "Ping");
-    lv_obj_set_style_text_font(pingLabel, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(pingLabel, textPrimary(), 0);
-    lv_obj_center(pingLabel);
-
-    lv_obj_t *rename = lv_btn_create(card);
-    lv_obj_set_pos(rename, 79, 54);
-    lv_obj_set_size(rename, 58, 32);
-    lv_obj_set_style_bg_color(rename, lvRgb(34, 84, 140), 0);
-    lv_obj_set_style_radius(rename, 8, 0);
-    lv_obj_set_style_shadow_width(rename, 0, 0);
-    lv_obj_add_event_cb(rename, espNowRenameClicked, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)i);
-    lv_obj_t *renameLabel = lv_label_create(rename);
-    lv_label_set_text(renameLabel, "Rename");
-    lv_obj_set_style_text_font(renameLabel, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(renameLabel, textPrimary(), 0);
-    lv_obj_center(renameLabel);
-
-    lv_obj_t *forget = lv_btn_create(card);
-    lv_obj_set_pos(forget, 146, 54);
-    lv_obj_set_size(forget, 58, 32);
-    lv_obj_set_style_bg_color(forget, lvRgb(120, 32, 32), 0);
-    lv_obj_set_style_radius(forget, 8, 0);
-    lv_obj_set_style_shadow_width(forget, 0, 0);
-    lv_obj_add_event_cb(forget, espNowForgetClicked, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)i);
-    lv_obj_t *forgetLabel = lv_label_create(forget);
-    lv_label_set_text(forgetLabel, "Forget");
-    lv_obj_set_style_text_font(forgetLabel, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(forgetLabel, textPrimary(), 0);
-    lv_obj_center(forgetLabel);
-  }
-}
-
-void showEspNowPairedOverlay(lv_event_t *e) {
-  (void)e;
-  if (espNowPairedOverlayVisible) { hideEspNowPairedOverlay(); return; }
-  if (!espNowPairedOverlay) {
-    espNowPairedOverlay = lv_obj_create(lv_layer_top());
-    lv_obj_set_pos(espNowPairedOverlay, 0, 0);
-    lv_obj_set_size(espNowPairedOverlay, LCD_W, LCD_H);
-    lv_obj_clear_flag(espNowPairedOverlay, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(espNowPairedOverlay, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(espNowPairedOverlay, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(espNowPairedOverlay, (lv_opa_t)242, 0);
-    lv_obj_set_style_border_width(espNowPairedOverlay, 0, 0);
-    lv_obj_set_style_radius(espNowPairedOverlay, 0, 0);
-    lv_obj_set_style_pad_all(espNowPairedOverlay, 0, 0);
-    lv_obj_add_event_cb(espNowPairedOverlay, espNowPairedOverlayClicked, LV_EVENT_CLICKED, nullptr);
-
-    lv_obj_t *title = makeLabel(espNowPairedOverlay, "PAIRED DOCKS", 0, 0,
-                                &lv_font_montserrat_20, textPrimary());
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 26);
-    lv_obj_t *hint = makeLabel(espNowPairedOverlay, "Tap anywhere else to close", 0, 0,
-                               &lv_font_montserrat_10, lvRgb(135, 195, 255));
-    lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 54);
-
-    espNowPairedList = lv_obj_create(espNowPairedOverlay);
-    lv_obj_set_size(espNowPairedList, LCD_W - 24, LCD_H - 96);
-    lv_obj_align(espNowPairedList, LV_ALIGN_TOP_MID, 0, 78);
-    lv_obj_set_style_bg_opa(espNowPairedList, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(espNowPairedList, 0, 0);
-    lv_obj_set_style_pad_all(espNowPairedList, 0, 0);
-    lv_obj_set_style_pad_row(espNowPairedList, 8, 0);
-    lv_obj_set_flex_flow(espNowPairedList, LV_FLEX_FLOW_COLUMN);
-    /*
-      The list covers almost the whole overlay and, like every LVGL object,
-      was clickable by default - so it swallowed the press and only the thin
-      strip of overlay around it closed the sheet. That strip happens to
-      contain the hint text, which is why tapping the words worked and
-      tapping anything else did not. Scrolling is unaffected: that comes
-      from the scrollable flag, not this one.
-    */
-    lv_obj_clear_flag(espNowPairedList, LV_OBJ_FLAG_CLICKABLE);
-  }
-  rebuildEspNowPairedList();
-  lv_obj_clear_flag(espNowPairedOverlay, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(espNowPairedOverlay);
-  espNowPairedOverlayVisible = true;
-}
-
-void createEspNowSearchOverlay() {
-  if (espNowSearchOverlay) return;
-  espNowSearchOverlay = lv_obj_create(lv_layer_top());
-  lv_obj_set_pos(espNowSearchOverlay, 0, 0);
-  lv_obj_set_size(espNowSearchOverlay, LCD_W, LCD_H);
-  lv_obj_clear_flag(espNowSearchOverlay, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(espNowSearchOverlay, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_bg_color(espNowSearchOverlay, lv_color_black(), 0);
-  // Nearly opaque. At 80% the settings rows underneath showed through and the
-  // white text landed on top of them, which was unreadable in a dark room.
-  lv_obj_set_style_bg_opa(espNowSearchOverlay, (lv_opa_t)242, 0);
-  lv_obj_set_style_border_width(espNowSearchOverlay, 0, 0);
-  lv_obj_set_style_radius(espNowSearchOverlay, 0, 0);
-  lv_obj_set_style_pad_all(espNowSearchOverlay, 0, 0);
-  lv_obj_add_event_cb(espNowSearchOverlay, espNowSearchOverlayClicked, LV_EVENT_CLICKED, nullptr);
-
-  espNowSearchPulse = lv_obj_create(espNowSearchOverlay);
-  lv_obj_set_size(espNowSearchPulse, 88, 88);
-  lv_obj_align(espNowSearchPulse, LV_ALIGN_TOP_MID, 0, ESPNOW_RING_CENTRE_Y - 44);
-  lv_obj_clear_flag(espNowSearchPulse, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(espNowSearchPulse, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_bg_opa(espNowSearchPulse, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_color(espNowSearchPulse, lvRgb(45, 143, 255), 0);
-  lv_obj_set_style_border_width(espNowSearchPulse, 4, 0);
-  lv_obj_set_style_radius(espNowSearchPulse, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_pad_all(espNowSearchPulse, 0, 0);
-
-  espNowSearchGlyph = makeLabel(espNowSearchOverlay, LV_SYMBOL_WIFI, 0, 0,
-                                &lv_font_montserrat_48, lvRgb(45, 143, 255));
-  lv_obj_align(espNowSearchGlyph, LV_ALIGN_TOP_MID, 0, ESPNOW_RING_CENTRE_Y - 30);
-
-  espNowSearchTitle = makeLabel(espNowSearchOverlay, "SEARCHING", 0, 0,
-                                &lv_font_montserrat_20, textPrimary());
-  // Below the ring at its largest (centre 84 + half of 158 = 163), so a
-  // breathing ring can never reach the title.
-  lv_obj_align(espNowSearchTitle, LV_ALIGN_TOP_MID, 0, 172);
-
-  espNowSearchHint = makeLabel(espNowSearchOverlay, "", 0, 0,
-                               &lv_font_montserrat_10, lvRgb(135, 195, 255));
-  lv_label_set_long_mode(espNowSearchHint, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(espNowSearchHint, LCD_W - 36);
-  lv_obj_set_style_text_align(espNowSearchHint, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(espNowSearchHint, LV_ALIGN_TOP_MID, 0, 198);
-
-  espNowSearchList = lv_obj_create(espNowSearchOverlay);
-  lv_obj_set_size(espNowSearchList, LCD_W - 28, 68);
-  lv_obj_align(espNowSearchList, LV_ALIGN_BOTTOM_MID, 0, -12);
-  lv_obj_set_style_bg_opa(espNowSearchList, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(espNowSearchList, 0, 0);
-  lv_obj_set_style_pad_all(espNowSearchList, 0, 0);
-  lv_obj_set_flex_flow(espNowSearchList, LV_FLEX_FLOW_COLUMN);
-
-  lv_obj_add_flag(espNowSearchOverlay, LV_OBJ_FLAG_HIDDEN);
-}
-
-// Rebuilt only when the number of candidates changes, so the buttons do not
-// flicker out from under a finger every service tick.
-void rebuildEspNowSearchList() {
-  if (!espNowSearchList) return;
-  lv_obj_clean(espNowSearchList);
-  for (uint8_t i = 0; i < espNowCandidateCount; i++) {
-    lv_obj_t *row = lv_btn_create(espNowSearchList);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, 34);
-    lv_obj_set_style_bg_color(row, lvRgb(28, 62, 110), 0);
-    lv_obj_set_style_radius(row, 8, 0);
-    lv_obj_add_event_cb(row, espNowSearchPairClicked, LV_EVENT_CLICKED,
-                        (void *)(intptr_t)i);
-    lv_obj_t *label = lv_label_create(row);
-    lv_label_set_text(label, espNowCandidates[i].name);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(label, textPrimary(), 0);
-    lv_obj_center(label);
-  }
-}
-
-void showEspNowSearchOverlay() {
-  createEspNowSearchOverlay();
-  if (!espNowSearchOverlay) return;
-  espNowSearchShownCount = 0xFF;
-  lv_obj_clear_flag(espNowSearchOverlay, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(espNowSearchOverlay);
-  espNowSearchOverlayVisible = true;
-}
-
-// Explains a refusal instead of leaving an empty list, which is the whole
-// reason this exists.
-void showEspNowSearchBlocked(const char *why) {
-  showEspNowSearchOverlay();
-  if (!espNowSearchOverlay) return;
-  espNowSearchBlocked = true;
-  lv_label_set_text(espNowSearchGlyph, LV_SYMBOL_WARNING);
-  lv_obj_set_style_text_color(espNowSearchGlyph, lvRgb(255, 176, 32), 0);
-  lv_obj_set_style_border_color(espNowSearchPulse, lvRgb(255, 176, 32), 0);
-  lv_label_set_text(espNowSearchTitle, "CANNOT SEARCH");
-  lv_label_set_text(espNowSearchHint, why);
-  if (espNowSearchList) lv_obj_clean(espNowSearchList);
-}
-
-// Sets the overlay to its searching appearance.
-void showEspNowSearchScanning() {
-  espNowSearchBlocked = false;
-  espNowSearchShownCount = 0xFF;
-  lv_label_set_text(espNowSearchGlyph, LV_SYMBOL_WIFI);
-  lv_obj_set_style_text_color(espNowSearchGlyph, lvRgb(45, 143, 255), 0);
-  lv_obj_set_style_border_color(espNowSearchPulse, lvRgb(45, 143, 255), 0);
-  lv_label_set_text(espNowSearchTitle, "SEARCHING");
-  lv_label_set_text(espNowSearchHint,
-                    "Hold the dock's button for 5 seconds until its LED blinks.\nTap to cancel");
-}
-
-void serviceEspNowSearchOverlay(unsigned long now) {
-  if (!espNowSearchOverlayVisible || !espNowSearchOverlay) return;
-
-  // A blocked overlay is a finished statement, not a stage of a search. Without
-  // this the branch below would overwrite it with "no docks found" on the very
-  // next tick, hiding the actual reason behind a wrong one.
-  if (espNowSearchBlocked) return;
-
-  if (espNowScanActive) {
-    uint16_t phase = (now / 6U) % 140U;
-    int32_t size = phase <= 70U ? 88 + phase : 158 - (phase - 70U);
-    lv_obj_set_size(espNowSearchPulse, size, size);
-    lv_obj_align(espNowSearchPulse, LV_ALIGN_TOP_MID, 0, ESPNOW_RING_CENTRE_Y - size / 2);
-    lv_obj_set_style_border_opa(
-      espNowSearchPulse, static_cast<lv_opa_t>(LV_OPA_80 - ((size - 88) * 56 / 70)), 0);
-  }
-
-  if (espNowSearchShownCount != espNowCandidateCount) {
-    espNowSearchShownCount = espNowCandidateCount;
-    rebuildEspNowSearchList();
-    if (espNowCandidateCount) {
-      lv_label_set_text(espNowSearchTitle, espNowCandidateCount == 1 ? "1 DOCK FOUND" : "DOCKS FOUND");
-      lv_label_set_text(espNowSearchHint, "Tap a dock to pair with it");
-    }
-  }
-
-  if (!espNowScanActive) {
-    if (espNowCandidateCount == 0) {
-      lv_label_set_text(espNowSearchGlyph, LV_SYMBOL_CLOSE);
-      lv_obj_set_style_text_color(espNowSearchGlyph, lvRgb(255, 69, 58), 0);
-      lv_obj_set_style_border_color(espNowSearchPulse, lvRgb(255, 69, 58), 0);
-      lv_label_set_text(espNowSearchTitle, "NO DOCKS FOUND");
-      lv_label_set_text(espNowSearchHint,
-                        "Hold the dock's button for 5 seconds until its LED blinks, then search again.\nTap to close");
-    }
-    lv_obj_set_size(espNowSearchPulse, 128, 128);
-    lv_obj_align(espNowSearchPulse, LV_ALIGN_TOP_MID, 0, ESPNOW_RING_CENTRE_Y - 64);
-    lv_obj_set_style_border_opa(espNowSearchPulse, LV_OPA_60, 0);
-  }
-}
-
 void clearModalObjects() {
   if (deviceModal) {
     lv_obj_del(deviceModal);
@@ -27125,7 +22586,7 @@ void animateTopBarTitleChange(const char *title) {
 
 // Builds the status pill once; every later call is a no-op; only
 // refreshStatusPill() ever touches its labels after that, so it never
-// flickers or resets its dock-link colour between pages.
+// flickers between pages.
 void ensureStatusPill() {
   if (statusPill) return;
   statusPill = lv_btn_create(topBar);
@@ -27177,7 +22638,6 @@ void ensureStatusPill() {
   // "Show clock" needs exactly the same layout this creation does.
   repositionStatusPill();
   refreshStatusPill();
-  applyDockLinkPillColour();
 }
 
 // The pill's own layout, split out of ensureStatusPill() so a live toggle of
@@ -27337,8 +22797,7 @@ void switchEvent(lv_event_t *e) {
     if (clockUseInternetTime) requestInternetTimeSync();
     pendingUiRefresh = settingsView == SETTINGS_CLOCK;
   } else if (target == &irRepeatEnabled ||
-             target == &chromecastRepeatEnabled ||
-             target == &rfRepeatEnabled) {
+             target == &chromecastRepeatEnabled) {
     endHeldIrCommand();
     pendingUiRefresh = settingsView == SETTINGS_BUTTONS;
   } else if (target == &faceDownSleepEnabled) {
@@ -27860,7 +23319,7 @@ void renderSettingsHomeStormy() {
   int y = 78;
   makeStormySection(content, "Connections", y);
   y += 20;
-  lv_obj_t *connections = makeStormyCard(content, y, 4 * rowH + 3);
+  lv_obj_t *connections = makeStormyCard(content, y, 3 * rowH + 2);
   int ry = 0;
   String wifiState = !wifiOn ? "Off" : (WiFi.status() == WL_CONNECTED ? WiFi.SSID() : "Tap to scan networks");
   makeStormyRow(connections, "Wi-Fi", wifiState.c_str(), nullptr, ry, rowH, &wifiOn,
@@ -27877,11 +23336,7 @@ void renderSettingsHomeStormy() {
   makeStormyDivider(connections, ry + rowH); ry += rowH + 1;
   makeStormyRow(connections, "Wi-Fi Config", nullptr, "QR code", ry, rowH, nullptr,
     [](lv_event_t *e) { openSettingsView(SETTINGS_WIFI_QR); });
-  makeStormyDivider(connections, ry + rowH); ry += rowH + 1;
-  const char *dockState = espNowDeviceCount ? (dockConnected() ? "Linked" : "Paired") : "Not paired";
-  makeStormyRow(connections, "Dock", nullptr, dockState, ry, rowH, nullptr,
-    [](lv_event_t *e) { openSettingsView(SETTINGS_DOCK); });
-  y += 4 * rowH + 3 + 12;
+  y += 3 * rowH + 2 + 12;
 
   makeStormySection(content, "Preferences", y);
   y += 20;
@@ -27986,12 +23441,10 @@ void makeOmoteBatteryCard(int y) {
 
 void renderSettingsHomeOmote() {
   const int rowH = 48;
-  // 10 rows, not 9: Wi-Fi, Bluetooth, Clock, Wi-Fi Config, Display, Buttons,
-  // Dock, Debug, Backup / Restore, About. Adding Dock in 3.28 without raising
-  // this left the card exactly one row short, so About rendered outside it and
-  // vanished from the menu. Keep this in step with the makeOmoteRow() calls
+  // Wi-Fi, Bluetooth, Clock, Wi-Fi Config, Display, Buttons, Debug,
+  // Backup / Restore, About. Keep this in step with the makeOmoteRow() calls
   // below - the card is a fixed height, so it cannot notice on its own.
-  const int rowCount = 10;
+  const int rowCount = 9;
   // Battery summary first, above Wi-Fi, as in the OpenRemote style.
   makeOmoteBatteryCard(8);
   lv_obj_t *card = makeOmoteCard(content, 74, rowCount * rowH + (rowCount - 1));
@@ -28023,9 +23476,6 @@ void renderSettingsHomeOmote() {
   makeOmoteRow(card, "Buttons", "Backlight and hold behaviour", y, rowH, nullptr,
     [](lv_event_t *e) { openSettingsView(SETTINGS_BUTTONS); });
   makeOmoteDivider(card, y + rowH); y += rowH + 1;
-  makeOmoteRow(card, "Dock", "Blaster dock pairing over ESP-NOW", y, rowH, nullptr,
-    [](lv_event_t *e) { openSettingsView(SETTINGS_DOCK); });
-  makeOmoteDivider(card, y + rowH); y += rowH + 1;
   // Hidden unless Settings > About > Debug Menu is on.
   if (debugMenuVisible) {
     makeOmoteRow(card, "Debug", "Touch, display, sensors and microphone", y, rowH, nullptr,
@@ -28040,16 +23490,6 @@ void renderSettingsHomeOmote() {
 }
 
 void openSettingsView(SettingsView view) {
-  // The ESP-NOW device picker is a child of screenRoot rather than content, so
-  // that it can float above the page. That also means renderSettingsPage()'s
-  // rebuild of content cannot remove it, and it survived navigation as a panel
-  // stuck over whatever page came next. Any view change closes it, and cancels
-  // the scan behind it so the radio is not left searching invisibly.
-  if (espNowDevicesModal && view != settingsView) {
-    cancelEspNowScan();
-    lv_obj_del(espNowDevicesModal);
-    espNowDevicesModal = nullptr;
-  }
   if (view == SETTINGS_WIFI_QR && usbSdTransferActive()) {
     Serial.println("WebConfig QR: ignored, a USB transfer is in progress");
     return;
@@ -28096,10 +23536,6 @@ void openSettingsView(SettingsView view) {
     wifiConnectPending = false;
     stationFallbackToSetupAp = false;
     webConfigPausedBle = true;
-    // Bring the dock link up for the session rather than waiting for the first
-    // thing that needs it, so WebConfig's dock controls work the moment the
-    // page is opened.
-    if (espNowEnabled && espNowDeviceCount > 0) ensureEspNowLink();
     if (bleReady) {
       shutdownBluetoothStack("WebConfig session");
       delay(120);
@@ -28593,30 +24029,11 @@ void wifiKeyboardEvent(lv_event_t *e) {
   if (!key) return;
 
   if (strcmp(key, "<OK>") == 0) {
-    if (settingsView == SETTINGS_DOCK_RENAME) {
-      String name = lv_textarea_get_text(wifiPasswordArea);
-      name.trim();
-      if (name.length() && dockRenameIndex < espNowDeviceCount) {
-        strlcpy(espNowDevices[dockRenameIndex].name, name.c_str(),
-                sizeof(espNowDevices[dockRenameIndex].name));
-        scheduleSettingsSave();
-        Serial.printf("ESP-NOW: dock renamed to %s\n",
-                      espNowDevices[dockRenameIndex].name);
-      }
-      wifiPasswordArea = nullptr;
-      openSettingsView(SETTINGS_DOCK);
-      return;
-    }
     String password = lv_textarea_get_text(wifiPasswordArea);
     wifiPasswordDraft = "";
     wifiPasswordVisible = false;
     connectSelectedWifi(password, true);
   } else if (strcmp(key, "<CANCEL>") == 0) {
-    if (settingsView == SETTINGS_DOCK_RENAME) {
-      wifiPasswordArea = nullptr;
-      openSettingsView(SETTINGS_DOCK);
-      return;
-    }
     wifiPasswordDraft = "";
     wifiPasswordVisible = false;
     openSettingsView(SETTINGS_WIFI);
@@ -28701,37 +24118,6 @@ void wifiPasswordVisibilityEvent(lv_event_t *e) {
   lv_textarea_set_password_mode(wifiPasswordArea, !wasHidden);
   lv_obj_t *icon = (lv_obj_t *)lv_event_get_user_data(e);
   if (icon) lv_label_set_text(icon, wasHidden ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
-}
-
-// Same layout as the Wi-Fi password page, minus the things a name does not
-// need: no password masking and no eye toggle, and the text box takes the full
-// width they freed up.
-void renderDockRenamePageOmote(const char *current) {
-  lv_obj_t *macLabel = makeLabel(content,
-    dockRenameIndex < espNowDeviceCount
-      ? formatMacAddress(espNowDevices[dockRenameIndex].mac).c_str() : "",
-    58, 13, &lv_font_montserrat_12, textPrimary());
-  lv_obj_set_width(macLabel, 174);
-  lv_label_set_long_mode(macLabel, LV_LABEL_LONG_DOT);
-
-  wifiPasswordArea = lv_textarea_create(content);
-  lv_obj_set_pos(wifiPasswordArea, 8, 44);
-  lv_obj_set_size(wifiPasswordArea, 224, 30);
-  lv_textarea_set_one_line(wifiPasswordArea, true);
-  lv_textarea_set_max_length(wifiPasswordArea, 23);
-  lv_textarea_set_placeholder_text(wifiPasswordArea, "Dock name");
-  lv_textarea_set_text(wifiPasswordArea, current ? current : "");
-  lv_obj_set_style_bg_color(wifiPasswordArea, lvRgb(0x30, 0x30, 0x30), 0);
-  lv_obj_set_style_bg_opa(wifiPasswordArea, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(wifiPasswordArea, 1, 0);
-  lv_obj_set_style_border_color(wifiPasswordArea, lvRgb(0x50, 0x50, 0x50), 0);
-  lv_obj_set_style_radius(wifiPasswordArea, 8, 0);
-  lv_obj_set_style_text_color(wifiPasswordArea, textPrimary(), 0);
-
-  makeOmoteKeyboardKey(content, wifiKeyboardEvent, "Cancel", "<CANCEL>", 8, 80, 108, 30);
-  makeOmoteKeyboardKey(content, wifiKeyboardEvent, "Save", "<OK>", 124, 80, 108, 30, lvRgb(0x21, 0x96, 0xF3));
-
-  renderCompactWifiKeyboardOmote();
 }
 
 void renderWifiPasswordPageOmote() {
@@ -29579,7 +24965,7 @@ void renderButtonsPageOmote() {
   y += 52 + 12;
 
   const int repeatRowH = 48;
-  lv_obj_t *repeatCard = makeOmoteCard(content, y, 3 * repeatRowH + 2);
+  lv_obj_t *repeatCard = makeOmoteCard(content, y, 2 * repeatRowH + 1);
   makeOmoteRow(repeatCard, "IR",
                irRepeatEnabled ? "Repeat while held" : "Send once per press",
                0, repeatRowH, &irRepeatEnabled);
@@ -29587,13 +24973,9 @@ void renderButtonsPageOmote() {
   makeOmoteRow(repeatCard, "Chromecast",
                chromecastRepeatEnabled ? "Repeat taps while held" : "Hold key until released",
                repeatRowH + 1, repeatRowH, &chromecastRepeatEnabled);
-  makeOmoteDivider(repeatCard, 2 * repeatRowH + 1);
-  makeOmoteRow(repeatCard, "RF",
-               rfRepeatEnabled ? "Repeat while held" : "Send once per press",
-               2 * repeatRowH + 2, repeatRowH, &rfRepeatEnabled);
-  y += 3 * repeatRowH + 2 + 12;
+  y += 2 * repeatRowH + 1 + 12;
 
-  if (irRepeatEnabled || chromecastRepeatEnabled || rfRepeatEnabled) {
+  if (irRepeatEnabled || chromecastRepeatEnabled) {
     lv_obj_t *timingCard = makeOmoteCard(content, y, 2 * 50 + 2);
     makeButtonTimingSlider("Delay before repeat", 8, BUTTON_REPEAT_DELAY_MIN_MS,
       BUTTON_REPEAT_DELAY_MAX_MS, physicalRepeatDelayMs, 0, timingCard, 14, 196, true);
@@ -30092,177 +25474,6 @@ void renderDebugPageOmote() {
   lv_obj_add_event_cb(hardButton, debugRebootButtonEvent, LV_EVENT_CLICKED, (void *)(uintptr_t)true);
   addPhysicalNavFocusable(softButton);
   addPhysicalNavFocusable(hardButton);
-}
-
-// Settings > Dock. ESP-NOW lived under Debug while it was an experiment; it is
-// a real feature now, and burying dock pairing among touch/display diagnostics
-// made it hard to find and implied it was a developer toggle.
-// "Transmit IR from" - deliberately about where the signal comes out rather
-// than about ESP-NOW, because that is the question the user is actually
-// answering when a cabinet door blocks the remote's own emitter.
-static const char *IR_ROUTE_OPTIONS =
-  "This remote\nRemote and dock\nDock only\nRemote then dock";
-
-void irRouteDropdownEvent(lv_event_t *e) {
-  uint16_t selected = lv_dropdown_get_selected(lv_event_get_target(e));
-  irRoute = (uint8_t)(selected > IR_ROUTE_SEQUENTIAL ? IR_ROUTE_REMOTE : selected);
-  saveSettings();
-  const char *routeName = irRoute == IR_ROUTE_REMOTE ? "remote" :
-                          irRoute == IR_ROUTE_BOTH ? "remote and dock" :
-                          irRoute == IR_ROUTE_DOCK ? "dock only" :
-                          "remote then dock (sequential)";
-  Serial.printf("IR route: %s\n", routeName);
-}
-
-// The switch helpers write their bool directly and offer no change callback, so
-// the change is noticed centrally instead. That has the side benefit of
-// covering every source at once - the LCD switches, WebConfig and a restored
-// backup all end up here rather than each needing to remember to push.
-void serviceDockSettingsSync() {
-  static bool lastRf = true;
-  static bool lastLed = true;
-  static uint8_t lastLedBrightness = 100;
-  static bool primed = false;
-  if (!primed) {
-    primed = true;
-    lastRf = dockRfEnabled; lastLed = dockLedOnTransmit;
-    lastLedBrightness = dockLedBrightness;
-    return;
-  }
-  static bool lastHbViaDock = false;
-  bool dockSideChanged = dockRfEnabled != lastRf || dockLedOnTransmit != lastLed ||
-                         dockLedBrightness != lastLedBrightness;
-  bool relayChanged = homebridgeViaDock != lastHbViaDock;
-  if (!dockSideChanged && !relayChanged) return;
-  lastRf = dockRfEnabled;
-  lastLed = dockLedOnTransmit;
-  lastLedBrightness = dockLedBrightness;
-  lastHbViaDock = homebridgeViaDock;
-  // Turning the relay on is the moment the dock needs the credentials, and the
-  // moment the user will try it. Pushing here means it works on the first
-  // press rather than after some later event happens to sync it.
-  if (relayChanged && homebridgeViaDock) sendHomebridgeConfigToDock();
-
-  saveSettings();
-  // Only the dock's own settings need sending; wake-warm is the remote's
-  // business and would bring the radio up purely to announce itself.
-  if (dockSideChanged) sendDockSettings();
-}
-
-void renderDockPageOmote() {
-  const int rowH = 48;
-  int y = 44;
-  char espNowStatusText[24];
-  snprintf(espNowStatusText, sizeof(espNowStatusText), "%u paired", (unsigned)espNowDeviceCount);
-
-  lv_obj_t *card = makeOmoteCard(content, y, 3 * rowH + 2);
-  makeOmoteRow(card, "ESP-NOW", "Send commands to a paired blaster dock",
-              0, rowH, &espNowEnabled);
-  makeOmoteDivider(card, rowH);
-  // Two separate jobs, two separate rows. One button that both listed what you
-  // had and went hunting for something new made neither clear, and there was
-  // no way to remove a dock from the remote at all.
-  makeOmoteRow(card, "Paired docks", espNowStatusText, rowH + 1, rowH,
-              nullptr, showEspNowPairedOverlay);
-  makeOmoteDivider(card, 2 * rowH + 1);
-  makeOmoteRow(card, "Search for a dock", "Find a dock in pairing mode",
-              2 * rowH + 2, rowH, nullptr, toggleEspNowDevicesModal);
-  y += 3 * rowH + 2 + 14;
-
-  /*
-    The dock-specific switches stay hidden with nothing paired - dead controls
-    explain nothing and invite fiddling. "Transmit IR from" is different: while
-    it names anything other than this remote it is actively deciding where
-    commands go, and hiding it is what made a stale "Dock only" unfixable from
-    the remote's own screen. Shown whenever it still has something to undo.
-  */
-  bool dockControlsVisible = espNowDeviceCount > 0;
-  bool routeControlVisible = dockControlsVisible || irRoute != IR_ROUTE_REMOTE;
-  if (routeControlVisible) {
-    int routeCardRows = dockControlsVisible ? 5 : 1;
-    lv_obj_t *dockCard = makeOmoteCard(content, y, routeCardRows * rowH + (routeCardRows - 1));
-    lv_obj_t *routeDropdown = makeOmoteDropdownRow(dockCard, "Transmit IR from", 0, rowH, 132);
-    lv_dropdown_set_options(routeDropdown, IR_ROUTE_OPTIONS);
-    lv_dropdown_set_selected(routeDropdown, irRoute);
-    lv_obj_add_event_cb(routeDropdown, irRouteDropdownEvent, LV_EVENT_VALUE_CHANGED, nullptr);
-    if (!dockControlsVisible) {
-      y += rowH + 14;
-    } else {
-    makeOmoteDivider(dockCard, rowH);
-    makeOmoteRow(dockCard, "Dock RF433", "Let the dock send RF433 commands",
-                 rowH + 1, rowH, &dockRfEnabled);
-    makeOmoteDivider(dockCard, 2 * rowH + 1);
-    makeOmoteRow(dockCard, "Dock LED", "Blink the dock's LED as it transmits",
-                 2 * rowH + 2, rowH, &dockLedOnTransmit);
-    makeOmoteDivider(dockCard, 3 * rowH + 2);
-    makeOmoteRow(dockCard, "Homebridge via dock",
-                 "The dock sends them - far quicker than this remote can",
-                 3 * rowH + 3, rowH, &homebridgeViaDock);
-    makeOmoteDivider(dockCard, 4 * rowH + 3);
-    lv_obj_t *txDropdown = makeOmoteDropdownRow(dockCard, "Tx Power",
-                                               4 * rowH + 4, rowH, 132);
-    lv_dropdown_set_options(txDropdown, ESPNOW_TX_POWER_OPTIONS);
-    lv_dropdown_set_selected(txDropdown, espNowTxPower);
-    lv_obj_add_event_cb(txDropdown, espNowTxPowerDropdownEvent, LV_EVENT_VALUE_CHANGED, nullptr);
-    y += 5 * rowH + 4 + 14;
-    }
-  }
-
-  lv_obj_t *hint = makeLabel(content,
-    espNowDeviceCount > 0
-      ? "The dock relays IR and RF433 for devices the remote cannot reach directly. "
-        "Sequential sends twice, so do not use it for toggle commands such as Power."
-      : irRoute != IR_ROUTE_REMOTE
-        ? "Transmit IR from still names a dock, but none is paired - commands are "
-          "coming from this remote's own emitter. Set it to This remote to make "
-          "that the saved choice, or pair a dock again."
-        : "A dock relays IR and RF433 commands for devices the remote cannot reach "
-          "directly. Turn ESP-NOW on, then use Paired devices to search for a dock "
-          "in pairing mode.",
-    10, y, &lv_font_montserrat_12, lvRgb(150, 160, 175));
-  lv_obj_set_width(hint, 216);
-  lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
-}
-
-// Renaming a dock reuses the Wi-Fi keyboard rather than growing a second one.
-// The only differences are what the text goes into and what the OK key does,
-// both of which follow settingsView - so the keys, the caps and symbol layers
-// and their layout stay in exactly one place.
-uint8_t dockRenameIndex = 0;
-
-void renderDockRenamePage() {
-  setCinematicBackground(false);
-  configureContent(42, 278, false);
-  renderTopBar("Rename dock", false);
-  renderSettingsBackButton();
-
-  const char *current = dockRenameIndex < espNowDeviceCount
-    ? espNowDevices[dockRenameIndex].name : "";
-
-  // OMOTE layouts, drawn Stormy in style 2
-  renderDockRenamePageOmote(current);
-}
-
-void espNowTxPowerDropdownEvent(lv_event_t *e) {
-  uint16_t choice = lv_dropdown_get_selected(lv_event_get_target(e));
-  if (choice > 2) choice = 2;
-  if (choice == espNowTxPower) return;
-  espNowTxPower = (uint8_t)choice;
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putUChar("enTxPwr", espNowTxPower);
-  preferences.end();
-  // Takes effect at once when the radio is up, and is applied by startEspNow()
-  // for every bring-up after that.
-  if (espNowRadioActive) applyEspNowTxPower();
-  scheduleSettingsSave();
-}
-
-void renderDockPage() {
-  lv_obj_set_scrollbar_mode(content, LV_SCROLLBAR_MODE_AUTO);
-  renderTopBar("Dock", false);
-  renderSettingsBackButton();
-  // OMOTE layouts, drawn Stormy in style 2
-  renderDockPageOmote();
 }
 
 void renderDebugPage() {
@@ -30941,7 +26152,7 @@ void renderSettingsPage() {
   // to a different screen (Home -> Debug, Back, etc.) - which should land
   // on the first row at the top, as before - and a same-screen rebuild
   // triggered by something on THIS screen changing (a switch toggling, a
-  // slider moving, the ESP-NOW device list refreshing), which should not
+  // slider moving), which should not
   // be visible to the user as navigation at all. Only the latter restores
   // the previously focused row and scroll position, decided by comparing
   // settingsView against what was last rendered.
@@ -30970,7 +26181,6 @@ void renderSettingsPage() {
   switch (settingsView) {
     case SETTINGS_WIFI: renderWifiPage(); break;
     case SETTINGS_WIFI_PASSWORD: renderWifiPasswordPage(); break;
-    case SETTINGS_DOCK_RENAME: renderDockRenamePage(); break;
     case SETTINGS_WIFI_QR: renderWifiQrPage(); break;
     case SETTINGS_BLUETOOTH: renderBluetoothPage(); break;
     case SETTINGS_CLOCK: renderClockPage(); break;
@@ -30978,7 +26188,6 @@ void renderSettingsPage() {
     case SETTINGS_DISPLAY: renderDisplayPage(); break;
     case SETTINGS_BUTTONS: renderButtonsPage(); break;
     case SETTINGS_DEBUG: renderDebugPage(); break;
-    case SETTINGS_DOCK: renderDockPage(); break;
     case SETTINGS_BATTERY: renderBatteryPage(); break;
     case SETTINGS_BACKUP: renderBackupRestorePage(); break;
     case SETTINGS_ABOUT: renderAboutPage(); break;
@@ -32383,7 +27592,7 @@ void buildWidgetMediaFace(WidgetInstance &instance, lv_obj_t *parent,
   const void *artSource = mediaArtSource();
   instance.mediaArt = lv_img_create(art);
   uint16_t sourceHeight = mediaArtDescriptor.header.h
-    ? mediaArtDescriptor.header.h : ESPNOW_ARTWORK_DIMENSION;
+    ? mediaArtDescriptor.header.h : MEDIA_ART_DIMENSION;
   lv_img_set_zoom(instance.mediaArt,
                   (uint16_t)((uint32_t)artHeight * 256UL / sourceHeight));
   lv_obj_center(instance.mediaArt);
@@ -32393,8 +27602,8 @@ void buildWidgetMediaFace(WidgetInstance &instance, lv_obj_t *parent,
   // hidden and the title/subtitle are enlarged into the freed space.
   instance.mediaPlaceholder = nullptr;
   // YouTube and SmartTube expose rich text through Cast but commonly omit an
-  // image. Draw their familiar mark locally so the fallback costs no Wi-Fi,
-  // ESP-NOW transfer or SD space and stays sharp at either widget size.
+  // image. Draw their familiar mark locally so the fallback costs no Wi-Fi
+  // or SD space and stays sharp at either widget size.
   instance.mediaYoutubeLogo = lv_obj_create(art);
   lv_obj_remove_style_all(instance.mediaYoutubeLogo);
   lv_obj_set_size(instance.mediaYoutubeLogo,
@@ -32853,16 +28062,6 @@ void buildWidgetBatteryFace(WidgetInstance &instance, lv_obj_t *parent,
   instance.secondary = makeWidgetLabel(parent, meta, textX,
     expanded ? 186 : cellY + cellHeight + 32, &lv_font_montserrat_12, widgetMutedColour(),
     textWidth, align);
-
-  if (!expanded) return;
-
-  char link[56];
-  if (!espNowEnabled) snprintf(link, sizeof(link), "ESP-NOW off");
-  else if (dockConnected()) snprintf(link, sizeof(link), "Dock linked");
-  else if (espNowDeviceCount) snprintf(link, sizeof(link), "Dock paired, not in range");
-  else snprintf(link, sizeof(link), "No dock paired");
-  makeWidgetLabel(parent, link, pad, 214, &lv_font_montserrat_12,
-                  widgetMutedColour(), width - pad * 2, LV_TEXT_ALIGN_CENTER);
 }
 
 /* ------------------------------------------------------ custom widgets *
@@ -34338,36 +29537,6 @@ void serviceWeatherWidget(uint32_t now) {
     return;
   }
 
-  /*
-    With a dock paired, ask the dock - and only when the weather is actually
-    needed: when a weather widget comes on screen, and again shortly after a
-    new schedule slot begins while one stays on screen, by which time the dock
-    has fetched it. The newest valid reading is retained locally so it remains
-    visible while the next transaction is pending and across a reboot.
-  */
-  if (dockDataPreferred() && !weatherUseOwnWifi) {
-    releaseWeatherRadio();
-    static bool wasOnScreen = false;
-    static time_t requestedSlot = 0;
-    if (!weatherWidgetOnScreen()) {
-      wasOnScreen = false;
-      return;
-    }
-    time_t nowEpoch = time(nullptr);
-    time_t currentSlot = nowEpoch > 1700000000
-      ? weatherSlotStart(nowEpoch, widgetSettings.weatherIntervalHours) : 0;
-    bool appeared = !wasOnScreen;
-    bool newSlot = currentSlot && currentSlot != requestedSlot && nowEpoch - currentSlot >= 120;
-    bool retryDue = weatherFetchWanted &&
-      (!dockDataRetryAfterMs || (int32_t)(now - dockDataRetryAfterMs) >= 0);
-    wasOnScreen = true;
-    if (!(appeared || newSlot || retryDue) || dockDataRequestPending) return;
-    weatherFetchWanted = false;
-    requestedSlot = currentSlot;
-    requestDockData(DOCK_DATA_WANT_WEATHER);
-    return;
-  }
-
   time_t epoch = time(nullptr);
   bool clockUsable = epoch > 1700000000;
   time_t slot = clockUsable
@@ -34538,7 +29707,6 @@ void serviceWeatherWidget(uint32_t now) {
   if (clockUsable) weatherLastSlotEpoch = slot;
   saveWeatherReading();
   releaseWeatherRadio();
-  weatherUseOwnWifi = false;   // A day-without-dock fallback is one fetch, then the dock again.
   Serial.printf("Weather: %s %.1fC (%.1f/%.1f) for %s, next slot in %u hour(s)\n",
                 weatherReading.condition, weatherReading.temperatureC,
                 weatherReading.highC, weatherReading.lowC,
@@ -34549,248 +29717,14 @@ void serviceWeatherWidget(uint32_t now) {
   refreshExpandedWidgetInstances();
 }
 
-/*
-  Which Chromecast the media widget is about, and telling the dock about it.
-
-  Two sources, matching the widget's own setting. Pinned to a device, it is
-  that device's name. Set to follow the page - the default - it is whichever
-  device page is open, which is the one the user is looking at and driving.
-  With no device page open there is nothing to report, and the dock is told
-  so rather than being left watching the last one.
-
-  Only sent when it changes. The dock keeps the name until told otherwise, so
-  repeating it on a timer would spend radio on saying nothing new.
-*/
-/*
-  Asks the dock what is playing, at the few moments it can have changed.
-
-  An earlier attempt held the ESP-NOW radio up for as long as a media widget
-  was on screen. That worked and was the wrong trade: this is a battery remote,
-  and the radio was awake continuously to carry a position counter the remote
-  can perfectly well keep itself.
-
-  So the dock is asked, not listened for, and only when the answer can differ
-  from what is already shown:
-
-    - the widget has just come into view, or the display has just woken
-    - a command has just been sent, since pause, play and skip are exactly the
-      things that change it
-    - once every thirty seconds otherwise, to catch someone using a different
-      remote in the same room
-
-  Between those the position advances from positionAtMs and no radio is used at
-  all. Each request costs one short link bring-up - about twelve milliseconds -
-  and the reply arrives inside the on-demand hold that request already armed.
-*/
-/* ---------------------------------------------------------------------- *
-   Media artwork
-
-   Fetched once per poster and kept on the SD card, keyed by a hash of its
-   address. Watch a series night after night and the image is downloaded the
-   first time and read locally every time after - which is the point: a poster
-   does not change, so re-fetching it daily is pure waste of radio and battery.
-
-   Stored decoded, at one fixed size, as raw RGB565 behind a four byte header.
-   Keeping the original JPEG would mean decoding it again on every wake; this
-   way display is a file read straight into a buffer LVGL can draw.
- * ---------------------------------------------------------------------- */
-
-// FNV-1a over the address. A hash rather than the title because two shows can
-// share a name and the same show can change its poster - the address is what
-// actually identifies the image.
-void mediaArtFileForUrl(const char *url, char *out, size_t outSize) {
-  uint32_t hash = 2166136261UL;
-  for (const char *c = url; *c; c++) {
-    hash ^= (uint8_t)*c;
-    hash *= 16777619UL;
-  }
-  snprintf(out, outSize, "%s/%08lx.565", MEDIA_ART_DIR, (unsigned long)hash);
-}
-
 void mediaArtRelease() {
   if (mediaArtPixels) { free(mediaArtPixels); mediaArtPixels = nullptr; }
   mediaArtDescriptor = lv_img_dsc_t{};
   nowPlaying.artworkPath[0] = '\0';
 }
 
-// Reads a cached poster into memory and points the widget at it.
-bool mediaArtLoadFromCard(const char *path) {
-  if (!sdReady || !SD.exists(path)) return false;
-  File file = SD.open(path, FILE_READ);
-  if (!file) return false;
-  uint16_t width = 0, height = 0;
-  if (file.read((uint8_t *)&width, 2) != 2 || file.read((uint8_t *)&height, 2) != 2 ||
-      !width || !height || width > 256 || height > 256) {
-    file.close();
-    return false;
-  }
-  size_t bytes = (size_t)width * height * 2;
-  uint8_t *pixels = (uint8_t *)(psramFound() ? ps_malloc(bytes) : malloc(bytes));
-  if (!pixels) { file.close(); return false; }
-  size_t got = file.read(pixels, bytes);
-  file.close();
-  if (got != bytes) { free(pixels); return false; }
-
-  mediaArtRelease();
-  mediaArtPixels = pixels;
-  mediaArtDescriptor.header.always_zero = 0;
-  mediaArtDescriptor.header.w = width;
-  mediaArtDescriptor.header.h = height;
-  mediaArtDescriptor.header.cf = LV_IMG_CF_TRUE_COLOR;
-  mediaArtDescriptor.data_size = bytes;
-  mediaArtDescriptor.data = mediaArtPixels;
-  // The widget takes a source pointer, so this marker only has to be non-empty
-  // for the "is there artwork" test; mediaArtSource() supplies the real one.
-  strlcpy(nowPlaying.artworkPath, path, sizeof(nowPlaying.artworkPath));
-  return true;
-}
-
 const void *mediaArtSource() {
   return mediaArtPixels ? (const void *)&mediaArtDescriptor : nullptr;
-}
-
-/*
-  Loads a poster that the dock has already delivered to the SD cache. A cache
-  miss deliberately does no network work: the dock owns Wi-Fi and will send
-  the image over ESP-NOW.
-*/
-void serviceMediaArtwork(uint32_t now) {
-  if (mediaArtAckPending && espNowRadioActive) {
-    EspNowArtworkAckPacket ack = {};
-    ack.magic = ESPNOW_ARTWORK_ACK_MAGIC;
-    ack.transferId = mediaArtAckTransferId;
-    ack.nextSeq = mediaArtAckNextSeq;
-    ack.status = mediaArtAckStatus;
-    mediaArtAckPending = false;
-    sendEspNowWithRetry(mediaArtAckMac, (const uint8_t *)&ack, sizeof(ack));
-  }
-
-  if (mediaArtTransferActive &&
-      (uint32_t)(now - mediaArtTransferLastMs) > 10000UL) {
-    mediaArtTransferActive = false;
-    mediaArtRequestWanted = true;
-    mediaArtRequestAwaitingDock = false;
-    mediaArtNextRequestMs = now + 500UL;
-    Serial.println("Artwork: dock transfer timed out; requesting it again");
-  }
-
-  // Commit through a temporary file. A power cut can leave an ignored .part
-  // file, but cannot replace a good cached poster with a partial transfer.
-  if (mediaArtTransferComplete) {
-    mediaArtTransferComplete = false;
-    bool saved = false;
-    char finalPath[48] = "";
-    char partPath[56] = "";
-    mediaArtFileForUrl(mediaArtTransferUrl, finalPath, sizeof(finalPath));
-    snprintf(partPath, sizeof(partPath), "%s.part", finalPath);
-    if (sdReady && mediaArtIncoming) {
-      if (!SD.exists("/media")) SD.mkdir("/media");
-      if (!SD.exists(MEDIA_ART_DIR)) SD.mkdir(MEDIA_ART_DIR);
-      SD.remove(partPath);
-      File file = SD.open(partPath, FILE_WRITE);
-      if (file) {
-        uint16_t width = mediaArtTransferWidth;
-        uint16_t height = mediaArtTransferHeight;
-        size_t total = mediaArtTransferTotal;
-        saved = file.write((const uint8_t *)&width, 2) == 2 &&
-                file.write((const uint8_t *)&height, 2) == 2 &&
-                file.write(mediaArtIncoming, total) == total;
-        file.flush();
-        file.close();
-        if (saved) {
-          SD.remove(finalPath);
-          saved = SD.rename(partPath, finalPath);
-        }
-        if (!saved) SD.remove(partPath);
-      }
-    }
-    free(mediaArtIncoming);
-    mediaArtIncoming = nullptr;
-    mediaArtRequestAwaitingDock = false;
-    if (saved) {
-      Serial.printf("Artwork: cached %s from the dock\n", finalPath);
-      if (strcmp(mediaArtTransferUrl, mediaArtUrl) == 0 &&
-          mediaArtLoadFromCard(finalPath)) {
-        strlcpy(mediaArtFile, finalPath, sizeof(mediaArtFile));
-        nowPlayingDirty = true;
-      }
-    } else {
-      Serial.println("Artwork: could not save the dock transfer to SD");
-      mediaArtRequestWanted = true;
-    }
-  }
-
-  if (mediaArtUrlChanged) {
-    mediaArtUrlChanged = false;
-    mediaArtRequestWanted = false;
-    mediaArtRequestAwaitingDock = false;
-    mediaArtTransferActive = false;
-    mediaArtTransferComplete = false;
-    if (mediaArtIncoming) { free(mediaArtIncoming); mediaArtIncoming = nullptr; }
-    if (!mediaArtUrl[0]) {
-      mediaArtRelease();
-      mediaArtFile[0] = '\0';
-      nowPlayingDirty = true;
-      return;
-    }
-    mediaArtFileForUrl(mediaArtUrl, mediaArtFile, sizeof(mediaArtFile));
-    if (mediaArtLoadFromCard(mediaArtFile)) {
-      Serial.printf("Artwork: %s already on the card\n", mediaArtFile);
-      nowPlayingDirty = true;
-    } else {
-      mediaArtRelease();
-      mediaArtRequestWanted = true;
-      Serial.printf("Artwork: %s is not cached; requesting it from the dock\n", mediaArtFile);
-    }
-  }
-
-  if (!widgetSettings.mediaArtwork || !mediaArtRequestWanted ||
-      mediaArtRequestAwaitingDock || mediaArtTransferActive || !mediaArtUrl[0] ||
-      !mediaWidgetOnScreen() ||
-      (mediaArtNextRequestMs &&
-       (int32_t)(now - mediaArtNextRequestMs) < 0)) return;
-
-  const size_t capacity = (size_t)ESPNOW_ARTWORK_DIMENSION *
-                          ESPNOW_ARTWORK_DIMENSION * 2U;
-  if (!mediaArtIncoming) {
-    mediaArtIncoming = (uint8_t *)(psramFound() ? ps_malloc(capacity) : malloc(capacity));
-  }
-  if (!mediaArtIncoming) {
-    mediaArtNextRequestMs = now + 30000UL;
-    Serial.println("Artwork: not enough memory for a dock transfer");
-    return;
-  }
-  if (!ensureEspNowLink()) {
-    mediaArtNextRequestMs = now + 10000UL;
-    return;
-  }
-  EspNowArtworkRequestPacket request = {};
-  request.magic = ESPNOW_ARTWORK_REQUEST_MAGIC;
-  strlcpy(request.url, mediaArtUrl, sizeof(request.url));
-  bool sent = false;
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    sent |= sendEspNowWithRetry(espNowDevices[i].mac,
-                                (const uint8_t *)&request, sizeof(request));
-  }
-  mediaArtRequestAwaitingDock = sent;
-  // The dock may need to fetch and decode a new poster before its first BEGIN
-  // packet. Keep this same one-shot transaction alive; there is no periodic
-  // metadata poll and the radio still closes immediately after completion.
-  mediaArtRequestDeadlineMs = now + 45000UL;
-  mediaArtNextRequestMs = now + (sent ? 20000UL : 5000UL);
-}
-
-bool mediaWidgetOnScreen() {
-  if (displaySleeping) return false;
-  if (widgetExpandedOverlay) {
-    for (uint8_t i = 0; i < widgetExpandedInstanceCount; i++) {
-      if (widgetExpandedInstances[i].kind == WIDGET_MEDIA) return true;
-    }
-  }
-  for (uint8_t i = 0; i < widgetInstanceCount; i++) {
-    if (widgetInstances[i].kind == WIDGET_MEDIA) return true;
-  }
-  return false;
 }
 
 void autoExpandPlayingMedia() {
@@ -34820,297 +29754,9 @@ void autoExpandPlayingMedia() {
   }
 }
 
-// Set by the command path so a pause or a skip refreshes the widget rather
-// than leaving it showing the state from before the press.
-bool nowPlayingRefreshWanted = false;
-
-void requestNowPlaying() {
-  if (espNowDeviceCount == 0 || !espNowEnabled) return;
-  if (!ensureEspNowLink()) return;
-  EspNowNowPlayingRequestPacket packet = {};
-  packet.magic = ESPNOW_NOWPLAYING_REQ_MAGIC;
-  bool sent = false;
-  nowPlayingReplyPending = true;
-  // A rebooted dock can know the saved target before mDNS has rediscovered it.
-  // Give that single request enough time to perform discovery and app-specific
-  // catalogue lookup without making the user press another button.
-  nowPlayingReplyDeadlineMs = millis() + 45000UL;
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    sent |= sendEspNowWithRetry(espNowDevices[i].mac,
-                                (const uint8_t *)&packet, sizeof(packet));
-  }
-  if (!sent) nowPlayingReplyPending = false;
-}
-
-/*
-  Weather and time through the dock.
-
-  With a dock paired this remote does not bring its own Wi-Fi up for these. It
-  asks the dock over ESP-NOW, which comes up in milliseconds without joining a
-  network, and only when something is needed: a weather widget on screen or a
-  clock sync falling due. The dock answers from what it keeps - it holds the
-  weather, fetched on this remote's schedule - and the reply also says whether
-  the dock has Wi-Fi details, which are sent to it if not.
-
-  A dock that does not answer is asked again later. Only once it has gone a
-  whole day without answering does a due job use this remote's own Wi-Fi, and
-  then just that once before the dock is tried again.
-*/
-static const uint32_t DOCK_DATA_REPLY_TIMEOUT_MS = 8000UL;
-static const uint32_t DOCK_DATA_RETRY_MS = 60000UL;
-static const time_t DOCK_DATA_FALLBACK_SECONDS = 24L * 60L * 60L;
-time_t dockDataFailingSinceEpoch = 0;
-bool dockDataFailingSinceLoaded = false;
-
-bool dockDataPreferred() {
-  return espNowEnabled && espNowDeviceCount > 0;
-}
-
-bool weatherWidgetOnScreen() {
-  if (displaySleeping) return false;
-  for (uint8_t i = 0; i < widgetInstanceCount; i++) {
-    if (widgetInstances[i].kind == WIDGET_WEATHER) return true;
-  }
-  if (widgetExpandedOverlay) {
-    for (uint8_t i = 0; i < widgetExpandedInstanceCount; i++) {
-      if (widgetExpandedInstances[i].kind == WIDGET_WEATHER) return true;
-    }
-  }
-  return false;
-}
-
-// Kept in NVS so a day without the dock is counted across sleeps and reboots.
-void setDockDataFailingSince(time_t value) {
-  dockDataFailingSinceEpoch = value;
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.putULong64("dkDataFail", (uint64_t)value);
-  preferences.end();
-}
-
-void loadDockDataFailingSince() {
-  if (dockDataFailingSinceLoaded) return;
-  dockDataFailingSinceLoaded = true;
-  preferences.begin(PREFERENCES_NAMESPACE, true);
-  dockDataFailingSinceEpoch = (time_t)preferences.getULong64("dkDataFail", 0);
-  preferences.end();
-}
-
-void sendDockWifiDetails() {
-  int profile = findWifiProfile(selectedWifiSsid);
-  if (!selectedWifiSsid.length() || !ensureEspNowLink()) return;
-  EspNowDockWifiPacket wifi = {};
-  wifi.magic = ESPNOW_DOCK_WIFI_MAGIC;
-  strlcpy(wifi.ssid, selectedWifiSsid.c_str(), sizeof(wifi.ssid));
-  strlcpy(wifi.password, profile >= 0 ? wifiProfiles[profile].password.c_str() : "",
-          sizeof(wifi.password));
-  sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&wifi, sizeof(wifi));
-  Serial.printf("Dock data: the dock had no Wi-Fi details - sent '%s'\n", wifi.ssid);
-}
-
-void handleDockDataFailure(uint8_t wants) {
-  dockDataRequestPending = false;
-  // A minute, then five, then half an hour: prompt when the dock was only
-  // briefly away, and not raising the radio every minute for one that is gone.
-  if (dockDataFailures < 255) dockDataFailures++;
-  uint32_t retryMs = dockDataFailures <= 3 ? DOCK_DATA_RETRY_MS
-                   : (dockDataFailures <= 6 ? 5UL * 60000UL : 30UL * 60000UL);
-  dockDataRetryAfterMs = millis() + retryMs;
-  loadDockDataFailingSince();
-  time_t now = time(nullptr);
-  if (!dockDataFailingSinceEpoch && now > 1700000000) setDockDataFailingSince(now);
-  bool fallback = dockDataFailingSinceEpoch && now > 1700000000 &&
-                  now - dockDataFailingSinceEpoch >= DOCK_DATA_FALLBACK_SECONDS;
-  Serial.printf("Dock data: no answer from the dock%s\n",
-                fallback ? " for a day - using this remote's Wi-Fi once" : "");
-  if (!fallback) return;
-  if (wants & DOCK_DATA_WANT_TIME) {
-    timeSyncUseOwnWifi = true;
-    requestInternetTimeSync();
-  }
-  if (wants & DOCK_DATA_WANT_WEATHER) {
-    weatherUseOwnWifi = true;
-    weatherFetchWanted = true;
-    weatherNextAttemptMs = 0;
-  }
-}
-
-void requestDockData(uint8_t wants) {
-  if (!dockDataPreferred()) return;
-  if (dockDataRequestPending) {
-    // One request at a time; what is asked for meanwhile rides on the reply.
-    dockDataRequestWants |= wants;
-    return;
-  }
-  if (dockDataRetryAfterMs && (int32_t)(millis() - dockDataRetryAfterMs) < 0) return;
-  dockDataRetryAfterMs = 0;
-  if (!ensureEspNowLink()) {
-    handleDockDataFailure(wants);
-    return;
-  }
-  EspNowDockDataRequestPacket packet = {};
-  packet.magic = ESPNOW_DOCK_DATA_REQ_MAGIC;
-  packet.wants = wants;
-  packet.intervalHours = widgetSettings.weatherIntervalHours;
-  packet.locationValid = widgetSettings.weatherValidLocation ? 1 : 0;
-  packet.latitude = widgetSettings.weatherLatitude;
-  packet.longitude = widgetSettings.weatherLongitude;
-  strlcpy(packet.timezone, clockTimezoneRule().c_str(), sizeof(packet.timezone));
-  if (!sendEspNowWithRetry(espNowDevices[0].mac, (const uint8_t *)&packet, sizeof(packet))) {
-    handleDockDataFailure(wants);
-    return;
-  }
-  dockDataRequestPending = true;
-  dockDataRequestWants = wants;
-  dockDataRequestDeadlineMs = millis() + DOCK_DATA_REPLY_TIMEOUT_MS;
-  Serial.printf("Dock data: asked the dock for%s%s\n",
-                (wants & DOCK_DATA_WANT_TIME) ? " the time" : "",
-                (wants & DOCK_DATA_WANT_WEATHER) ? " the weather" : "");
-}
-
-void serviceDockData(uint32_t now) {
-  if (dockDataArrived) {
-    dockDataArrived = false;
-    EspNowDockDataPacket packet;
-    memcpy(&packet, &dockDataIncoming, sizeof(packet));
-    uint8_t wants = dockDataRequestWants;
-    dockDataRequestPending = false;
-    dockDataRetryAfterMs = 0;
-    dockDataFailures = 0;
-    loadDockDataFailingSince();
-    if (dockDataFailingSinceEpoch) setDockDataFailingSince(0);
-
-    if ((packet.flags & DOCK_DATA_TIME_VALID) && clockUseInternetTime) {
-      time_t before = time(nullptr);
-      timeval tv = {(time_t)packet.epoch, 0};
-      settimeofday(&tv, nullptr);
-      setWallClockTrusted(true, "dock");
-      serviceWallClockSteps();
-      time_t epoch = (time_t)packet.epoch;
-      tm local = {};
-      localtime_r(&epoch, &local);
-      lastNtpSyncYDay = local.tm_yday;
-      dockTimeSyncWanted = false;
-      if (wants & DOCK_DATA_WANT_TIME) serviceBatteryHistory(now, true);
-      Serial.printf("Dock data: clock set from the dock (%+lds)\n", (long)(epoch - before));
-    }
-
-    if (packet.flags & DOCK_DATA_WEATHER_VALID) {
-      weatherReading.temperatureC = packet.temperatureC;
-      weatherReading.code = packet.code;
-      strlcpy(weatherReading.condition, weatherConditionText(packet.code),
-              sizeof(weatherReading.condition));
-      weatherReading.rangeValid = (packet.flags & DOCK_DATA_RANGE_VALID) != 0;
-      weatherReading.highC = packet.highC;
-      weatherReading.lowC = packet.lowC;
-      weatherReading.valid = true;
-      weatherReading.fetchedAtMs = now;
-      weatherReading.fetchedThisSession = true;
-      time_t fetchedEpoch = (time_t)packet.weatherFetchedEpoch;
-      if (fetchedEpoch <= 1700000000) fetchedEpoch = time(nullptr);
-      if (fetchedEpoch > 1700000000) {
-        weatherLastSlotEpoch = weatherSlotStart(
-          fetchedEpoch, widgetSettings.weatherIntervalHours);
-      }
-      saveWeatherReading();
-      Serial.printf("Dock data: weather %s %.1fC from the dock\n",
-                    weatherReading.condition, weatherReading.temperatureC);
-      for (uint8_t i = 0; i < widgetInstanceCount; i++) refreshWidgetInstance(widgetInstances[i]);
-      refreshExpandedWidgetInstances();
-    } else if (wants & DOCK_DATA_WANT_WEATHER) {
-      // A valid response proves the dock is present, but it may have replied
-      // before Wi-Fi associated or its first Open-Meteo fetch completed. Keep
-      // any stored reading on screen and ask again after a bounded delay.
-      weatherFetchWanted = true;
-      dockDataRetryAfterMs = now + DOCK_DATA_RETRY_MS;
-      Serial.println("Dock data: the dock has no weather yet - retrying in 1 minute");
-    }
-
-    if (!(packet.flags & DOCK_DATA_WIFI_CONFIGURED)) sendDockWifiDetails();
-    return;
-  }
-  if (dockDataRequestPending && (int32_t)(now - dockDataRequestDeadlineMs) >= 0) {
-    handleDockDataFailure(dockDataRequestWants);
-    return;
-  }
-  // A clock sync still owed: asked again once the backoff allows.
-  if (dockTimeSyncWanted && !dockDataRequestPending && !timeSyncUseOwnWifi &&
-      dockDataPreferred()) {
-    requestDockData(DOCK_DATA_WANT_TIME);
-  }
-}
-
-void serviceMediaRadio(uint32_t now) {
-  static bool wasOnScreen = false;
-
-  bool onScreen = mediaWidgetOnScreen();
-  if (!onScreen) {
-    wasOnScreen = false;
-    nowPlayingRefreshWanted = false;
-    return;
-  }
-
-  // Coming into view is the one moment the widget is certainly stale: it may
-  // have been off screen for hours.
-  bool justAppeared = !wasOnScreen;
-  wasOnScreen = true;
-
-  if (!justAppeared && !nowPlayingRefreshWanted) return;
-  nowPlayingRefreshWanted = false;
-  requestNowPlaying();
-}
-
-void serviceMediaTarget(uint32_t now) {
-  static char lastSent[32] = "";
-  static uint32_t nextRetryMs = 0;
-
-  char wanted[32] = "";
-  // An explicitly configured Cast name wins over everything, because it is the
-  // only one guaranteed to match what the Chromecast actually advertises.
-  if (widgetSettings.mediaCastName[0]) {
-    strlcpy(wanted, widgetSettings.mediaCastName, sizeof(wanted));
-  } else if (widgetSettings.mediaUseNamedDevice && widgetSettings.mediaDeviceId[0]) {
-    Device *pinned = findRuntimeDevice(widgetSettings.mediaDeviceId);
-    if (pinned) strlcpy(wanted, pinned->name, sizeof(wanted));
-  } else if (currentPage < pageCount && pages[currentPage].kind == PAGE_DEVICE &&
-             activeDevice >= 0 && activeDevice < DEVICE_COUNT) {
-    strlcpy(wanted, devices[activeDevice].name, sizeof(wanted));
-  }
-
-  if (strcmp(wanted, lastSent) == 0) return;
-  if (nextRetryMs && (int32_t)(now - nextRetryMs) < 0) return;
-  if (espNowDeviceCount == 0 || !espNowEnabled) return;
-  if (!ensureEspNowLink()) { nextRetryMs = now + 5000; return; }
-
-  EspNowMediaTargetPacket packet = {};
-  packet.magic = ESPNOW_MEDIA_TARGET_MAGIC;
-  strlcpy(packet.name, wanted, sizeof(packet.name));
-  bool sent = false;
-  for (uint8_t i = 0; i < espNowDeviceCount; i++) {
-    if (sendEspNowWithRetry(espNowDevices[i].mac, (const uint8_t *)&packet,
-                            sizeof(packet))) sent = true;
-  }
-  if (!sent) { nextRetryMs = now + 5000; return; }
-  strlcpy(lastSent, wanted, sizeof(lastSent));
-  nextRetryMs = 0;
-  Serial.printf("Media: watching '%s'\n", wanted[0] ? wanted : "(nothing)");
-}
-
 void serviceWidgets(uint32_t now) {
   // A fresh now-playing frame repaints immediately rather than waiting for the
   // one second tick, so a play, pause or track change appears at once.
-  if (nowPlayingLogWanted) {
-    nowPlayingLogWanted = false;
-    if (nowPlaying.valid) {
-      Serial.printf("Media: %s - %s%s (%lu/%lus)\n",
-                    nowPlaying.source[0] ? nowPlaying.source : "player",
-                    nowPlaying.playing ? "playing " : "paused ",
-                    nowPlaying.title[0] ? nowPlaying.title : "(no title published)",
-                    (unsigned long)nowPlaying.position,
-                    (unsigned long)nowPlaying.duration);
-    } else {
-      Serial.println("Media: nothing playing");
-    }
-  }
   if (nowPlayingDirty) {
     nowPlayingDirty = false;
     for (uint8_t i = 0; i < widgetInstanceCount; i++) refreshWidgetInstance(widgetInstances[i]);
@@ -35784,158 +30430,6 @@ void showDevicePicker() {
   drawDots();   // hidden while the picker is open
 }
 
-// ---------------------------------------------------------------------------
-// ESP-NOW Devices modal (Settings > Debug). Search/add/remove counterpart to
-// the WebConfig panel and the HTTP API above - both drive the exact same
-// espNowDevices[]/espNowCandidates[] state and startEspNowScan()/
-// addEspNowDevice()/removeEspNowDevice() functions, so a pairing started from
-// one surface shows up on the other. See the 3.07 changelog entry.
-// ---------------------------------------------------------------------------
-
-void espNowDeviceDeleteEvent(lv_event_t *e) {
-  int index = (int)(intptr_t)lv_event_get_user_data(e);
-  if (index < 0 || index >= espNowDeviceCount) return;
-  removeEspNowDevice(espNowDevices[index].mac);
-  showEspNowDevicesModal();
-}
-
-void espNowCandidateAddEvent(lv_event_t *e) {
-  int index = (int)(intptr_t)lv_event_get_user_data(e);
-  if (index < 0 || index >= espNowCandidateCount) return;
-  addEspNowDevice(espNowCandidates[index].mac, espNowCandidates[index].name);
-  showEspNowDevicesModal();
-}
-
-void espNowScanButtonEvent(lv_event_t *e) {
-  startEspNowScan();
-  showEspNowDevicesModal();
-}
-
-// (Re)builds the modal in place - safe to call repeatedly while it's open,
-// which is how add/remove/candidate-found/scan-timeout all refresh it.
-void showEspNowDevicesModal() {
-  if (espNowDevicesModal) {
-    lv_obj_del(espNowDevicesModal);
-    espNowDevicesModal = nullptr;
-  }
-
-  const int modalY = 44;
-  const int pageDotsTop = 292;
-  const int rowHeight = 32;
-  const int actionRowHeight = 34;
-  int candidateCount = espNowScanActive ? espNowCandidateCount : 0;
-  int listRows = espNowDeviceCount + candidateCount;
-  int desiredHeight = 44 + max(listRows, 1) * rowHeight + actionRowHeight + 12;
-  int modalHeight = min(pageDotsTop - modalY, desiredHeight);
-
-  espNowDevicesModal = lv_obj_create(screenRoot);
-  lv_obj_set_pos(espNowDevicesModal, 8, modalY);
-  lv_obj_set_size(espNowDevicesModal, 224, modalHeight);
-  stylePanel(espNowDevicesModal, lvRgb(18, 22, 30), lvRgb(60, 180, 220), LV_OPA_COVER);
-  lv_obj_clear_flag(espNowDevicesModal, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scroll_dir(espNowDevicesModal, LV_DIR_NONE);
-  makeLabel(espNowDevicesModal, "ESP-NOW Devices", 8, 4, &lv_font_montserrat_16, textPrimary());
-
-  int listAreaHeight = modalHeight - 42 - actionRowHeight;
-  lv_obj_t *list = lv_obj_create(espNowDevicesModal);
-  lv_obj_remove_style_all(list);
-  lv_obj_set_pos(list, 8, 30);
-  lv_obj_set_size(list, 204, listAreaHeight);
-  lv_obj_set_scroll_dir(list, LV_DIR_VER);
-  lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
-  lv_obj_set_style_pad_all(list, 0, 0);
-  if (listRows * rowHeight > listAreaHeight) {
-    lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
-  } else {
-    lv_obj_clear_flag(list, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
-  }
-
-  int row = 0;
-  if (espNowDeviceCount == 0 && candidateCount == 0) {
-    lv_obj_t *empty = makeLabel(list, "No paired devices yet", 0, 4,
-                                &lv_font_montserrat_12, textPrimary());
-    lv_obj_set_style_text_opa(empty, LV_OPA_60, 0);
-  }
-  for (uint8_t i = 0; i < espNowDeviceCount; i++, row++) {
-    lv_obj_t *rowObj = lv_obj_create(list);
-    lv_obj_remove_style_all(rowObj);
-    lv_obj_set_pos(rowObj, 0, row * rowHeight);
-    lv_obj_set_size(rowObj, 204, rowHeight - 2);
-    lv_obj_clear_flag(rowObj, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *nameLabel = makeLabel(rowObj, espNowDevices[i].name, 0, 6,
-                                    &lv_font_montserrat_12, textPrimary());
-    lv_obj_set_width(nameLabel, 160);
-    lv_label_set_long_mode(nameLabel, LV_LABEL_LONG_DOT);
-    lv_obj_t *delBtn = makeButton(rowObj, LV_SYMBOL_TRASH, 176, 0, 28, 26, lvRgb(60, 30, 30));
-    lv_obj_add_event_cb(delBtn, espNowDeviceDeleteEvent, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-  }
-  for (uint8_t i = 0; i < candidateCount; i++, row++) {
-    lv_obj_t *rowObj = lv_obj_create(list);
-    lv_obj_remove_style_all(rowObj);
-    lv_obj_set_pos(rowObj, 0, row * rowHeight);
-    lv_obj_set_size(rowObj, 204, rowHeight - 2);
-    lv_obj_clear_flag(rowObj, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *nameLabel = makeLabel(rowObj, espNowCandidates[i].name, 0, 6,
-                                    &lv_font_montserrat_12, lvRgb(120, 220, 160));
-    lv_obj_set_width(nameLabel, 160);
-    lv_label_set_long_mode(nameLabel, LV_LABEL_LONG_DOT);
-    lv_obj_t *addBtn = makeButton(rowObj, LV_SYMBOL_PLUS, 176, 0, 28, 26, lvRgb(30, 60, 40));
-    lv_obj_add_event_cb(addBtn, espNowCandidateAddEvent, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-  }
-
-  int actionY = modalHeight - actionRowHeight - 4;
-  if (espNowScanActive) {
-    lv_obj_t *listening = makeLabel(espNowDevicesModal, "Listening for nearby devices...",
-                                    8, actionY + 6, &lv_font_montserrat_10, textPrimary());
-    lv_obj_set_style_text_opa(listening, LV_OPA_70, 0);
-  } else {
-    lv_obj_t *scanBtn = makeButton(espNowDevicesModal, "Search for devices", 8, actionY,
-                                   204, actionRowHeight - 4, lvRgb(34, 42, 56));
-    lv_obj_add_event_cb(scanBtn, espNowScanButtonEvent, LV_EVENT_CLICKED, nullptr);
-  }
-  espNowDevicesModalDirty = false;
-  lv_obj_move_foreground(espNowDevicesModal);
-}
-
-// Search now opens the overlay rather than the old inline list, and starts the
-// scan itself - so pressing it always produces something on screen, including
-// when the scan cannot start.
-void toggleEspNowDevicesModal(lv_event_t *e) {
-  (void)e;
-  if (espNowSearchOverlayVisible) {
-    cancelEspNowScan();
-    hideEspNowSearchOverlay();
-    return;
-  }
-  if (!espNowEnabled) {
-    showEspNowSearchBlocked("ESP-NOW is switched off. Turn it on above, then search again.");
-    return;
-  }
-  showEspNowSearchOverlay();
-
-  // The dock walks channels 1-13 during its pairing window, so the remote
-  // only needs to be listening on any channel - no Wi-Fi association is
-  // required. startEspNowScan() now brings the radio up standalone when the
-  // network stack is down, which is what lets a fresh or disconnected remote
-  // pair a dock from the LCD.
-  if (!startEspNowScan()) {
-    showEspNowSearchBlocked("The search could not be started. Check ESP-NOW is on.");
-    return;
-  }
-  showEspNowSearchScanning();
-}
-
-// Called from loop(): rebuilds the modal only when it's open and something
-// changed (a candidate arrived, a scan timed out, a device was added or
-// removed from the WebConfig side of the same state).
-void serviceEspNowDevicesModal(unsigned long now) {
-  static unsigned long lastCheckMs = 0;
-  if (now - lastCheckMs < 400UL) return;
-  lastCheckMs = now;
-  if (espNowDevicesModal && espNowDevicesModalDirty) showEspNowDevicesModal();
-}
-
 void brightnessEvent(lv_event_t *e) {
   brightness = lv_slider_get_value(lv_event_get_target(e));
   applyBrightness();
@@ -36293,7 +30787,7 @@ void restoreDeepSleepRuntimeState(esp_sleep_wakeup_cause_t wakeCause) {
 bool enterDeepPowerSleep(bool allowQrPage) {
   if (!lis3dhReady || !raiseToWake ||
       (webConfigQrPageActive() && !allowQrPage) ||
-      webConfigTransferBusy() || dockOtaBusy() ||
+      webConfigTransferBusy() ||
       usbSdTransferActive() || usbStudioLinkActive() || ntpSyncPending ||
       connectedIdleRequired() || bluetoothPairingWindowOpen() ||
       bluetoothSettingsPageActive()) {
@@ -36399,7 +30893,7 @@ bool enterDeepPowerSleep(bool allowQrPage) {
   unsafe, and nothing reconfigures it afterwards. The two locks are taken
   before light sleep is enabled and held whenever the remote is awake, so
   outside BLE-connected idle the CPU runs at 240 MHz and never sleeps on its
-  own: the screen, IR, Wi-Fi, ESP-NOW, USB and the explicit light/deep sleep
+  own: the screen, IR, Wi-Fi, USB and the explicit light/deep sleep
   paths all see exactly the conditions they were written for.
 
   connectedIdle=true releases both. The CPU then drops to 80 MHz and
@@ -36453,7 +30947,7 @@ bool configureApplicationPowerMode(bool connectedIdle) {
 void enterBleConnectedIdle() {
   if (bleConnectedIdleActive || !displaySleeping ||
       !connectedIdleRequired() || webConfigQrPageActive() ||
-      webConfigTransferBusy() || dockOtaBusy() ||
+      webConfigTransferBusy() ||
       usbSdTransferActive() || usbStudioLinkActive() || ntpSyncPending ||
       wifiConnectPending) return;
 
@@ -36575,21 +31069,7 @@ void releaseBleActivitySessionForSleep() {
 }
 
 void enterLowPowerWait() {
-  // dockOtaBusy() belongs in this list, and its absence is the whole dock
-  // update failure. This function calls stopNetworkStack() before
-  // esp_light_sleep_start(), and stopNetworkStack() calls stopEspNow()
-  // DIRECTLY - it does not go through releaseEspNowLink(), whose
-  // espNowOperationBusy() guard is what every other teardown path relies on to
-  // notice a transfer in flight. So the ordinary screen timeout, a few seconds
-  // into a transfer nobody is touching the remote during, deinitialised the
-  // ESP-NOW stack underneath it and then stopped the CPU. Every send after that
-  // failed into a dead stack and no ack could ever arrive, so the transfer sat
-  // at 0% until it burned its whole retry budget and reported the dock as out
-  // of range - which it never was. A WebConfig transfer is already held out of
-  // here for exactly this reason; a firmware push is the same kind of work and
-  // lasts far longer.
   if (!displaySleeping || chargeWakePending || webConfigQrPageActive() || webConfigTransferBusy() ||
-      dockOtaBusy() ||
       usbSdTransferActive() || usbStudioLinkActive() || ntpSyncPending || wifiConnectPending ||
       connectedIdleRequired()) return;
   // The display may sleep during pairing - that costs nothing - but the radio
@@ -36754,12 +31234,6 @@ void enterDisplaySleep() {
   if (displaySleeping) return;
   batteryLog("screen-off");
   Serial.println("Display sleep: controller and backlights off");
-  // The screen going dark means nobody is pressing anything, so there is no
-  // reason to keep a radio powered waiting for a command that cannot come.
-  // Released here rather than left to time out, so turning the remote face
-  // down puts the dock's LED out at the same moment as the LCD instead of
-  // seven seconds later.
-  releaseEspNowLink("display sleep");
   // NimBLE adds records on its own, such as when a TV changes its address.
   if (bleReady) scheduleBluetoothPairingsSave(0);
   flushSettingsToCard();
@@ -36778,7 +31252,7 @@ void enterDisplaySleep() {
   displaySleepStartedMs = millis();
   nextDeepSleepAttemptMs = displaySleepStartedMs +
     (uint32_t)deepSleepMinutes * 60UL * 1000UL;
-  if (!webConfigQrPageActive() && !ntpSyncPending && !dockOtaBusy() &&
+  if (!webConfigQrPageActive() && !ntpSyncPending &&
       !webConfigTransferBusy() && !usbSdTransferActive() && !usbStudioLinkActive()) {
     if (connectedIdleRequired()) enterBleConnectedIdle();
     else enterLowPowerWait();
@@ -36794,9 +31268,6 @@ void wakeDisplay() {
   // reporting false and the link the user is about to need would not come
   // back. No-op unless Bluetooth Sleep is on and a session was released.
   bleActivitySessionReleased = false;
-  // Consumed only if a media widget is visible. This produces one fresh
-  // snapshot at wake and never starts a timed polling loop.
-  nowPlayingRefreshWanted = true;
   // Restore full application speed before touching the LCD bus or beginning
   // an IR command from the physical key that caused this wake.
   leaveBleConnectedIdle();
@@ -37431,38 +31902,9 @@ void loop() {
   LOOP_TIMED("serviceButtonTest", serviceButtonTest(now));
   LOOP_TIMED("serviceActivitySequence", serviceActivitySequence(now));
   LOOP_TIMED("serviceCommandFeedback", serviceCommandFeedback(now));
-  LOOP_TIMED("serviceEspNowCommandFeedback", serviceEspNowCommandFeedback(now));
   LOOP_TIMED("serviceButtonTestFeedback", serviceButtonTestFeedback(now));
   LOOP_TIMED("serviceBluetooth", serviceBluetooth(now));
   LOOP_TIMED("serviceBluetoothConnectionProfile", serviceBluetoothConnectionProfile(now));
-  LOOP_TIMED("serviceEspNow", serviceEspNow(now));
-  LOOP_TIMED("serviceDockOta", serviceDockOta(now));
-  LOOP_TIMED("serviceDockPairAck", serviceDockPairAck(now));
-  LOOP_TIMED("serviceDockLink", serviceDockLink(now));
-  LOOP_TIMED("serviceMediaArtwork", serviceMediaArtwork(now));
-  LOOP_TIMED("serviceEspNowLinkLog", serviceEspNowLinkLog(now));
-  LOOP_TIMED("serviceDockSettingsSync", serviceDockSettingsSync());
-  if (homebridgeConfigPushWanted) {
-    homebridgeConfigPushWanted = false;
-    if (homebridgeViaDock) sendHomebridgeConfigToDock();
-  }
-  if (haConfigPushWanted) {
-    haConfigPushWanted = false;
-    if (haViaDock) {
-      sendHomeAssistantConfigToDock();
-      haWatchListPushed = false;   // Re-pushed once the link is up again.
-    }
-  }
-  if (mqttConfigPushWanted) {
-    mqttConfigPushWanted = false;
-    if (mqttViaDock) {
-      sendMqttConfigToDock();
-      sendMqttSubscriptionsToDock();
-    }
-  }
-  if (dockLinkIndicatorDirty) { dockLinkIndicatorDirty = false; refreshDockLinkIndicator(); }
-  LOOP_TIMED("serviceEspNowDevicesModal", serviceEspNowDevicesModal(now));
-  LOOP_TIMED("serviceEspNowSearchOverlay", serviceEspNowSearchOverlay(now));
   LOOP_TIMED("servicePhysicalNavIdleHide", servicePhysicalNavIdleHide(now));
   LOOP_TIMED("serviceFaceDownSleep", serviceFaceDownSleep(now));
   LOOP_TIMED("serviceChargeOverlay", serviceChargeOverlay(millis()));
@@ -37491,10 +31933,7 @@ void loop() {
   serviceBluetoothLinkLog();
   serviceSettingsBatteryCard(now);
   if (!displaySleeping) LOOP_TIMED("serviceWidgets", serviceWidgets(now));
-  LOOP_TIMED("serviceMediaTarget", serviceMediaTarget(now));
-  LOOP_TIMED("serviceMediaRadio", serviceMediaRadio(now));
   LOOP_TIMED("serviceWeatherWidget", serviceWeatherWidget(now));
-  LOOP_TIMED("serviceDockData", serviceDockData(now));
   LOOP_TIMED("serviceMqtt", serviceMqtt(now));
   LOOP_TIMED("serviceHomeAssistantLive", serviceHomeAssistantLive(now));
   if (liveStateDirty && !displaySleeping) {
@@ -37622,7 +32061,7 @@ void loop() {
     // left alone.
     if (bluetoothSleepEnabled && !bleActivitySessionReleased &&
         displaySleepStartedMs && !blePairingMode && !atvvAudioStarted &&
-        !webConfigQrPageActive() && !webConfigTransferBusy() && !dockOtaBusy() &&
+        !webConfigQrPageActive() && !webConfigTransferBusy() &&
         !usbSdTransferActive() && !usbStudioLinkActive() && !ntpSyncPending &&
         !wifiConnectPending && bluetoothActivitySessionRequired() &&
         (uint32_t)(now - displaySleepStartedMs) >=
@@ -37631,14 +32070,14 @@ void loop() {
       now = millis();
     }
     bool connectedActivityIdle = !webConfigQrPageActive() &&
-      !webConfigTransferBusy() && !dockOtaBusy() &&
+      !webConfigTransferBusy() &&
       !usbSdTransferActive() && !usbStudioLinkActive() &&
       !ntpSyncPending && !wifiConnectPending &&
       connectedIdleRequired();
     if (connectedActivityIdle) {
       enterBleConnectedIdle();
     }
-    if (!connectedActivityIdle && !webConfigQrPageActive() && !dockOtaBusy() &&
+    if (!connectedActivityIdle && !webConfigQrPageActive() &&
         !webConfigTransferBusy() && !usbSdTransferActive() && !usbStudioLinkActive() &&
         !ntpSyncPending && !wifiConnectPending) {
       if (awaitingButtonWake) {

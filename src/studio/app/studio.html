@@ -290,7 +290,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
           <div class="card">
             <div class="setupIntro">
               <div class="setupMark">↧</div>
-              <div><h3>Set Up a New Remote</h3><p>Turn a blank ESP32-S3 into a working OpenRemote. Leave the SD card in the remote.</p></div>
+              <div><h3>Set Up or Update a Remote</h3><p>Turn a blank ESP32-S3 into a working OpenRemote, or install newer firmware and WebConfig on a remote already in use: its settings, devices and activities stay on the SD card. Leave the SD card in the remote.</p></div>
             </div>
             <div class="setupPortRow">
               <select id="setupPort"><option value="">Scanning for USB boards…</option></select>
@@ -308,7 +308,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <div class="setupStep locked" id="setupStep2"><span class="stepNumber">2</span><div><b>Install OpenRemote</b><small id="setupFirmwareText">Installs the firmware, waits for the remote to restart, then prepares the SD card inside it.</small></div><button id="setupInstall" class="primary setupAction" style="padding:12px 16px" onclick="installEverything()" disabled>Install</button></div>
             </div>
             <div class="setupProgress">
-              <div id="setupStatus" class="setupStatus">Ready to set up a new remote.</div>
+              <div id="setupStatus" class="setupStatus">Ready to set up or update a remote.</div>
               <div class="progress"><div id="setupBar" class="bar"></div></div>
               <pre id="setupLog" class="setupLog"></pre>
             </div>
@@ -319,7 +319,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
           <div class="card">
             <div class="setupIntro">
               <div class="setupMark">⊞</div>
-              <div><h3>Set Up a New Dock</h3><p>Turn a blank ESP32-C3 Super Mini into an OpenRemote dock. The dock has no SD card and no WebConfig - it is firmware and nothing else.</p></div>
+              <div><h3>Set Up a New Dock</h3><p>Turn a blank ESP32-C3 Super Mini into an OpenRemote dock. The dock has no SD card and no WebConfig - it is firmware and nothing else. Only remotes with the original OpenRemote firmware can use a dock.</p></div>
             </div>
             <div class="setupPortRow">
               <select id="dockPort"><option value="">Scanning for USB boards…</option></select>
@@ -337,7 +337,7 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <div class="progress"><div id="dockBar" class="bar"></div></div>
               <pre id="dockLog" class="setupLog"></pre>
             </div>
-            <p class="formatNote"><b>Choose the complete image.</b> A blank ESP32-C3 needs the bootloader and partition table as well as the firmware; PlatformIO builds a file with all three as <i>firmware.factory.bin</i>. An application-only <i>.bin</i> is for updates: sent from WebConfig over ESP-NOW it goes into the dock's spare firmware slot and keeps its pairing. Pair the dock once over USB and later updates need no cable at all.</p>
+            <p class="formatNote"><b>Choose the complete image.</b> A blank ESP32-C3 needs the bootloader and partition table as well as the firmware; PlatformIO builds a file with all three as <i>firmware.factory.bin</i>. To update a dock, install the newer complete image here in the same way, over USB, and pair it with the remote again.</p>
           </div>
         </section>
         <section id="recovery" class="view">
@@ -351,16 +351,14 @@ input:focus,textarea:focus{border-color:rgba(47,140,255,.8); box-shadow:0 0 0 3p
               <button class="secondary" onclick="loadRecoveryPorts()">Refresh USB</button>
             </div>
             <div class="setupSteps">
-              <div class="setupStep"><span class="stepNumber">1</span><div><b>Update Firmware</b><small>Installs a firmware <b>.bin</b> over USB and <b>keeps every setting</b> - saved Wi-Fi, Bluetooth pairings, devices, activities and display options all survive. Uses the same file as Setup New Remote.</small></div><button id="recoveryFirmwareBtn" class="primary setupAction" style="padding:12px 16px" onclick="document.getElementById('recoveryFirmwareFile').click()">Choose Firmware</button></div>
-              <input type="file" id="recoveryFirmwareFile" accept=".bin" hidden onchange="flashFirmwareOverUsb(this)">
-              <div class="setupStep"><span class="stepNumber">2</span><div><b>Install WebConfig</b><small>Writes a WebConfig .html to the SD card as <b>www/index.html</b>. Use this when a WebConfig installed incompletely - the remote's own web page cannot replace itself once it is broken.</small></div><button id="webConfigUsbBtn" class="primary setupAction" style="padding:12px 16px" onclick="document.getElementById('webConfigUsbFile').click()">Choose WebConfig</button></div>
-              <div class="setupStep"><span class="stepNumber">3</span><div><b>Prepare SD Card</b><small><b>Erases the whole SD card</b>, backups included, and sets it up again: formats it, then installs WebConfig, Default icons and Default themes. Use it for a new card, one in the wrong format, or to start clean. Asks for the WebConfig .html file. The remote must already run firmware 6.16 or newer.</small></div><button id="recoveryPrepareSd" class="primary setupAction" style="padding:12px 16px" onclick="prepareRemoteSdCard(recoveryPortValue(),true)">Prepare over USB</button></div>
-              <div class="setupStep"><span class="stepNumber">4</span><div><b>Backup</b><small>Saves everything to one file on this computer: devices, activities, macros, icons, themes, settings, Wi-Fi networks, logins, Bluetooth pairings and battery history. The remote keeps a copy in <b>/backups</b> on its card. Takes several minutes. The file holds your passwords in readable form, so keep it private. Needs firmware 7.1.0 or newer.</small></div><button id="recoveryBackupBtn" class="primary setupAction" style="padding:12px 16px" onclick="backUpFromRecovery()">Backup…</button></div>
-              <div class="setupStep"><span class="stepNumber">5</span><div><b>Restore Backup</b><small>Copies an OpenRemote backup to <b>/backups</b> on the card and applies it straight away, while the remote shows its progress on screen. Full backups replace the configuration, settings and logins included; Bluetooth pairings and battery history are put back if the remote has none; single-category exports (devices, learned, activities, macros, icons, themes) and WebConfig's per-device learned <b>.ir</b> exports merge into it, leaving everything else alone. Anything unrecognised is rejected before sending.</small></div><button id="recoveryLoadBackupBtn" class="secondary setupAction" onclick="document.getElementById('recoveryBackupFile').click()">Choose Backup</button></div>
+              <div class="setupStep"><span class="stepNumber">1</span><div><b>Install WebConfig</b><small>Writes a WebConfig .html to the SD card as <b>www/index.html</b>. Use this when a WebConfig installed incompletely - the remote's own web page cannot replace itself once it is broken.</small></div><button id="webConfigUsbBtn" class="primary setupAction" style="padding:12px 16px" onclick="document.getElementById('webConfigUsbFile').click()">Choose WebConfig</button></div>
+              <div class="setupStep"><span class="stepNumber">2</span><div><b>Prepare SD Card</b><small><b>Erases the whole SD card</b>, backups included, and sets it up again: formats it, then installs WebConfig, Default icons and Default themes. Use it for a new card, one in the wrong format, or to start clean. Asks for the WebConfig .html file. The remote must already run firmware 6.16 or newer.</small></div><button id="recoveryPrepareSd" class="primary setupAction" style="padding:12px 16px" onclick="prepareRemoteSdCard(recoveryPortValue(),true)">Prepare over USB</button></div>
+              <div class="setupStep"><span class="stepNumber">3</span><div><b>Backup</b><small>Saves everything to one file on this computer: devices, activities, macros, icons, themes, settings, Wi-Fi networks, logins, Bluetooth pairings and battery history. The remote keeps a copy in <b>/backups</b> on its card. Takes several minutes. The file holds your passwords in readable form, so keep it private. Needs firmware 7.1.0 or newer.</small></div><button id="recoveryBackupBtn" class="primary setupAction" style="padding:12px 16px" onclick="backUpFromRecovery()">Backup…</button></div>
+              <div class="setupStep"><span class="stepNumber">4</span><div><b>Restore Backup</b><small>Copies an OpenRemote backup to <b>/backups</b> on the card and applies it straight away, while the remote shows its progress on screen. Full backups replace the configuration, settings and logins included; Bluetooth pairings and battery history are put back if the remote has none; single-category exports (devices, learned, activities, macros, icons, themes) and WebConfig's per-device learned <b>.ir</b> exports merge into it, leaving everything else alone. Anything unrecognised is rejected before sending.</small></div><button id="recoveryLoadBackupBtn" class="secondary setupAction" onclick="document.getElementById('recoveryBackupFile').click()">Choose Backup</button></div>
               <input type="file" id="recoveryBackupFile" accept=".json,.ir,application/json" hidden onchange="loadBackupOverUsb(this)">
-              <div class="setupStep"><span class="stepNumber">6</span><div><b>Load .IR File</b><small>Copies a Flipper-format <b>.ir</b> signals file straight into <b>/devices</b>, where the remote picks it up as a device. You are warned before overwriting a file of the same name. A WebConfig-exported learned device is OpenRemote JSON rather than a Flipper file, so it is sent to <b>/backups</b> and applied instead - either slot accepts either kind.</small></div><button id="recoveryLoadIrBtn" class="secondary setupAction" onclick="document.getElementById('recoveryIrFile').click()">Choose .IR File</button></div>
+              <div class="setupStep"><span class="stepNumber">5</span><div><b>Load .IR File</b><small>Copies a Flipper-format <b>.ir</b> signals file straight into <b>/devices</b>, where the remote picks it up as a device. You are warned before overwriting a file of the same name. A WebConfig-exported learned device is OpenRemote JSON rather than a Flipper file, so it is sent to <b>/backups</b> and applied instead - either slot accepts either kind.</small></div><button id="recoveryLoadIrBtn" class="secondary setupAction" onclick="document.getElementById('recoveryIrFile').click()">Choose .IR File</button></div>
               <input type="file" id="recoveryIrFile" accept=".ir,.json,application/json" hidden onchange="loadIrFileOverUsb(this)">
-              <div class="setupStep"><span class="stepNumber">7</span><div><b>Restore Factory Settings</b><small>Erases devices, activities, macros, custom icons and themes, saved Wi-Fi, logins, Bluetooth pairings and settings from the SD card, then rebuilds the empty folders. WebConfig, firmware, SD backups and the Default libraries are kept. The remote restarts afterwards.</small></div><button id="recoveryResetBtn" class="secondary setupAction" onclick="factoryResetOverUsb()">Erase User Data</button></div>
+              <div class="setupStep"><span class="stepNumber">6</span><div><b>Restore Factory Settings</b><small>Erases devices, activities, macros, custom icons and themes, saved Wi-Fi, logins, Bluetooth pairings and settings from the SD card, then rebuilds the empty folders. WebConfig, firmware, SD backups and the Default libraries are kept. The remote restarts afterwards.</small></div><button id="recoveryResetBtn" class="secondary setupAction" onclick="factoryResetOverUsb()">Erase User Data</button></div>
             </div>
             <input type="file" id="webConfigUsbFile" accept=".html,.htm" hidden onchange="installWebConfigOverUsb(this)">
             <div class="setupProgress">
@@ -609,7 +607,7 @@ async function chooseDockFirmware(){
 async function installDock(){
   let port=dockPortValue(); if(!port){setDockMessage('Plug the dock in and choose its USB serial port.','err');return;}
   let fw=setupSelection.firmware?.version||'selected';
-  if(!confirm('Install OpenRemote Dock firmware '+fw+'?\n\nThis writes the bootloader, partition table and firmware, setting the dock up from scratch. Any existing pairing is erased, so you will pair it with the remote again afterwards.\n\nTo update a dock that is already paired, send its application .bin from WebConfig instead - that keeps the pairing.'))return;
+  if(!confirm('Install OpenRemote Dock firmware '+fw+'?\n\nThis writes the bootloader, partition table and firmware, setting the dock up from scratch. Any existing pairing is erased.\n\nOnly remotes with the original OpenRemote firmware can use a dock.'))return;
   setupBusy=false; setupSummaryShown=false;
   renderJobProgress('dock',{progress:0,status:'Installing dock firmware…',log:[]});
   try{ setSetupBusy(true); }catch(e){ setupBusy=true; }
@@ -1057,37 +1055,6 @@ async function loadRecoveryPorts(){
     : '<option value="">No USB serial ports found</option>';
   if(keep && ports.indexOf(keep)>=0) sel.value=keep;
 }
-async function flashFirmwareOverUsb(input){
-  var file=input.files&&input.files[0];
-  input.value='';
-  if(!file) return;
-  var port=recoveryPortValue();
-  if(!port){ setViewMessage('recovery',"Choose the remote's USB serial port above first.",'err'); return; }
-  if(!confirm('Install '+file.name+' on the remote?\n\nSettings, saved Wi-Fi and Bluetooth pairings are kept - only the firmware is replaced.\n\nClose Arduino Serial Monitor first.')) return;
-  var btn=document.getElementById('recoveryFirmwareBtn');
-  btn.disabled=true;
-  setupBusy=false; setupSummaryShown=false;
-  try{ setSetupBusy(true); }catch(e){ setupBusy=true; }
-  renderJobProgress('recovery',{progress:0,status:'Reading firmware…',log:[]});
-  try{
-    var buffer=await file.arrayBuffer();
-    var res=await fetch('/usb/flash-firmware?port='+encodeURIComponent(port),{
-      method:'POST',headers:{'Content-Type':'application/octet-stream'},body:buffer
-    }).then(r=>r.json());
-    if(!res.ok){
-      setViewMessage('recovery',res.error||'Could not start the install.','err');
-      setSetupBusy(false);
-      alert('Firmware install could not start\n\n'+(res.error||'Unknown error'));
-    }
-    /* pollSetup() renders the rest: the job reports itself against the
-       recovery view, so progress, log and completion all land here. */
-  }catch(e){
-    setViewMessage('recovery','Could not read that file: '+e.message,'err');
-    setSetupBusy(false);
-  }
-  btn.disabled=false;
-}
-
 async function factoryResetOverUsb(){
   var port=recoveryPortValue();
   if(!port){ setWebConfigUsbProgress(0,0,'Choose the remote\'s USB serial port above first.','err'); return; }

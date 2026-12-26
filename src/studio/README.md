@@ -67,14 +67,16 @@ Studio for macOS was removed.
 
 **All features**
 
-- **Setup New Remote:** installs the firmware, WebConfig, icons and themes in one step
-- **Recovery:** updates the firmware, repairs WebConfig or the SD card, backs up and
+- **Setup New Remote:** installs the firmware, WebConfig, icons and themes in one step, on
+  a new remote or to update one
+- **Recovery:** repairs WebConfig or the SD card, backs up and
   restores the remote, and restores factory settings
 - **IRDB Builder:** builds one infrared database from Flipper IRDB, the official
   Flipper firmware, probonopd/irdb, LIRC and Logitech Harmony
 - **IRDB Browser:** searches that database by brand and model
 - **Remote Config:** opens a remote's WebConfig by its Wi-Fi address
-- **Set Up a New Dock:** installs dock firmware. Not tested in this fork
+- **Set Up a New Dock:** installs dock firmware. Not tested in this fork, whose
+  remote firmware no longer works with a dock
 
 ## Supported firmware
 
@@ -85,8 +87,7 @@ OMOTE Rev 5 has the same processor and should work too, but is untested. See
 
 | | This fork's firmware, `OpenRemote_<version>.bin` | The original's firmware 6.12 |
 |---|---|---|
-| Setup New Remote | Yes | No, its file lacks parts a new remote needs |
-| Update Firmware | Yes | Yes |
+| Setup New Remote | Yes | No, its file lacks parts that Studio installs |
 | Prepare SD Card, Format SD card | Yes | No, needs 6.16 |
 | Backup | Yes, from 7.1.0 | No |
 | Other recovery actions | Yes | Yes |
@@ -120,11 +121,10 @@ You need the firmware `.bin` and the WebConfig `.html` from the
 
 If only the SD card part fails, press **Install** again.
 
-**On a remote already in use**, the settings, devices, activities and backups on the SD
-card are kept, unless you format it. If the remote ran firmware before 7.1, Bluetooth
-pairings and battery history are lost; to keep those too, use *Recovery → Update
-Firmware*. If you formatted the card, put your backup back with *Recovery → Restore
-Backup*.
+**To update a remote already in use**, follow the same steps. The settings, devices,
+activities and backups on the SD card are kept, unless you format it. If the remote ran
+firmware before 7.1, Bluetooth pairings and battery history are lost. If you formatted the
+card, put your backup back with *Recovery → Restore Backup*.
 
 **To check the hardware first**, press **Install Sensor Test** after **Detect** and
 choose its file. Afterwards, install the firmware as above. See
@@ -137,7 +137,6 @@ port at the top.
 
 | Action | What it does |
 |---|---|
-| **Update Firmware** | Installs a firmware `.bin` and keeps all settings, Bluetooth pairings included |
 | **Install WebConfig** | Puts a WebConfig `.html` on the SD card, for when its page no longer opens |
 | **Prepare SD Card** | **Erases the whole card, backups included**, formats it, and installs WebConfig, icons and themes. For a new card, one in the wrong format, or a clean start |
 | **Backup** | Saves everything to one file on the computer: devices, activities, macros, own icons and themes, all settings with Wi-Fi and logins, Bluetooth pairings and battery history. Takes several minutes. A copy stays on the SD card |

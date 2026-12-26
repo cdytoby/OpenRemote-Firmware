@@ -82,7 +82,7 @@ class Backup(unittest.TestCase):
 
     def test_older_firmware_is_told_what_to_do(self):
         remote = Remote(version="7.0.0")
-        self.assertIn("Update Firmware", self.back_up(remote))
+        self.assertIn("in WebConfig", self.back_up(remote))
         self.assertNotIn("BACKUP", remote.commands)
 
     def test_restore(self):

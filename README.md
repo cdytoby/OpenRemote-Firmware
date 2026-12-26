@@ -53,14 +53,15 @@ The remote also needs a microSD card. More in [Hardware compatibility](docs/HARD
 - Infrared sending, and learning from an existing remote
 - Bluetooth control of Android TV and Chromecast, with voice search
 - Home Assistant, MQTT and Homebridge, with live state on the buttons
-- Widgets for time, weather, battery, power use and media
+- Widgets for time, weather, battery and power use. The Media widget
+  [does not work at the moment](src/remote/README.md#media-widget)
 - Backup and restore on the SD card
 - Wakes when picked up, sleeps to save the battery
 
 ### Studio
 
 - Sets up a new remote: firmware, SD card, WebConfig and icons
-- Updates the firmware and keeps all settings
+- Updates the firmware of a remote in use; the settings stay on its SD card
 - Builds an infrared database of many devices from five sources, Logitech Harmony
   included
 - Repairs a remote that does not start, and formats its SD card
@@ -115,8 +116,10 @@ Details and help: [Studio](src/studio/README.md) ·
 
 ## Updating
 
-- **Firmware:** in Studio, *Recovery → Update Firmware*, over USB. All settings
-  are kept.
+- **Firmware:** in Studio, *Setup New Remote*, over USB, as in step 3 above. It also asks
+  for the WebConfig file. The SD card keeps all settings; leave *Format SD card* off.
+  From firmware before 7.1, Bluetooth devices have to be paired again and the battery
+  history starts over.
 - **WebConfig:** in WebConfig, *Settings → WebConfig*, and choose the new `.html`.
 - **Studio:** replace its folder with the new one.
 
@@ -163,8 +166,12 @@ This fork is based on these versions of the original:
 
 - Studio for macOS
 - *Format SD Card* in WebConfig, which only deleted folders; use Studio instead
-- The dock's firmware; use the
-  [original's](https://github.com/LORDSn1per/OpenRemote-Firmware/releases)
+- *Update Firmware* in Studio; *Setup New Remote* now does both
+- Everything about the dock, in the firmware and in WebConfig: pairing it, sending infrared
+  or RF433 commands and smart home commands through it, and updating it
+- Titles, progress and posters in the Media widget, which only the dock could supply. The
+  widget is still there, but always shows *Nothing playing*; making it work with Chromecast
+  is on the [to-do list](docs/TODO.md#make-the-media-widget-work-with-chromecast)
 
 The project was also restructured for easier maintenance: one folder per component,
 each with its own build scripts and version.
@@ -176,8 +183,8 @@ Best use the firmware, Studio and WebConfig from the same project. If you mix th
 | | Original firmware | This firmware |
 |---|---|---|
 | **Original Studio** | Works | Only installs the firmware; refuses everything on the SD card, because it cannot read a version such as 7.0.0 |
-| **This Studio** | Only updates a remote that already works; cannot set up a new one or format the SD card | Works |
-| **Original WebConfig** | Works | Works, except *Install Firmware* and *Format SD Card*; no device buttons |
+| **This Studio** | Cannot install it, or format the SD card | Works |
+| **Original WebConfig** | Works | Works, except *Install Firmware*, *Format SD Card* and everything about the dock; no device buttons |
 | **This WebConfig** | Works, except device buttons | Works |
 
 This comes from comparing the source code with the versions above; not every
