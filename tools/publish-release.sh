@@ -14,8 +14,7 @@ cd "$(dirname "$0")/.."
 REPO="LORDSn1per/OpenRemote-Firmware"
 TAG="latest-builds"
 
-ver_of() { grep -o "$2\"[0-9.]*\"" "$1" | grep -oE '[0-9]+\.[0-9]+'; }
-RV=$(ver_of src/remote/OpenRemote_1.0.ino 'OPENREMOTE_VERSION_STRING ')
+RV=$(grep '^version' src/remote/version.ini | grep -oE '[0-9]+\.[0-9]+')
 WV=$(tr -d '[:space:]' < src/webconfig/version.txt)
 SWIN=$(ls releases/studio/*/OpenRemote-Studio-*-Windows.zip | sed "s#.*/##" | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)
 SLIN=$(ls releases/studio/*/OpenRemote-Studio-*-Linux.tar.gz | sed "s#.*/##" | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -1)

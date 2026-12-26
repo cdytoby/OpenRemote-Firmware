@@ -19,8 +19,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NAS="/Volumes/home/Documents/Coding/OpenRemote"
 
-sourceVersion() {                 # sourceVersion <file> <macro>
-  grep -o "$2 \"[0-9.]*\"" "$1" | head -1 | sed 's/.*"\(.*\)"/\1/'
+sourceVersion() {                 # sourceVersion <version.ini>
+  grep '^version' "$1" | grep -oE '[0-9]+\.[0-9]+'
 }
 
 # Deliberately not "strings | grep -q": grep -q exits at the first match, the
@@ -32,11 +32,11 @@ containsVersion() {               # containsVersion <bin> <version>
   [ -n "$found" ]
 }
 
-archive() {                       # archive <built> <source> <macro> <dir> <prefix> [suffix]
-  local built="$1" src="$2" macro="$3" dir="$4" prefix="$5" suffix="${6:-}"
+archive() {                       # archive <built> <version.ini> <dir> <prefix> [suffix]
+  local built="$1" src="$2" dir="$3" prefix="$4" suffix="${5:-}"
   [ -f "$built" ] || { echo "  no build at $built - skipped"; return 0; }
-  local version; version="$(sourceVersion "$src" "$macro")"
-  [ -n "$version" ] || { echo "  !! could not read $macro from $src"; return 1; }
+  local version; version="$(sourceVersion "$src")"
+  [ -n "$version" ] || { echo "  !! could not read the version from $src"; return 1; }
   containsVersion "$built" "$version" \
     || { echo "  !! the build does not contain $version - stale build directory?"; return 1; }
 
@@ -78,10 +78,10 @@ mirror() {                        # mirror <local dir> <nas dir>
 
 echo "Archiving builds:"
 archive "$ROOT/src/remote/.pio/build/openremote_rev5/firmware.bin" \
-        "$ROOT/src/remote/OpenRemote_1.0.ino" OPENREMOTE_VERSION_STRING \
+        "$ROOT/src/remote/version.ini" \
         "$ROOT/releases/remote-bin" "OpenRemote_"
 archive "$ROOT/src/remote/.pio/build/openremote_rev5/firmware.factory.bin" \
-        "$ROOT/src/remote/OpenRemote_1.0.ino" OPENREMOTE_VERSION_STRING \
+        "$ROOT/src/remote/version.ini" \
         "$ROOT/releases/remote-bin" "OpenRemote_" "_factory"
 
 echo "Mirroring to the NAS:"
