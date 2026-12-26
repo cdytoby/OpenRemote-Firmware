@@ -6,7 +6,7 @@ Makes a WebConfig release from src\webconfig\WebConfig.html.
 Results go to releases\webconfig\<version>\ :
 
   OpenRemote_WebConfig_<version>.html   the file to install on the remote
-  build-info.txt                        when, from which commit, size and SHA-256
+  build-info.txt                        when, size and SHA-256
 
 The version comes from src\webconfig\version.txt. The source page says "dev"
 instead of a version; this script writes the real one into the released copy,
@@ -54,15 +54,9 @@ $replaced = Test-Path -LiteralPath $target
 [IO.File]::WriteAllText($target, $html, $utf8)
 $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
 
-$commit = 'unknown'
-if (Get-Command git -ErrorAction SilentlyContinue) {
-    $commit = git -C $root rev-parse --short HEAD
-    if (git -C $root status --porcelain -- src/webconfig) { $commit += ' + uncommitted changes' }
-}
 @(
     "Version:  $version"
     "Built:    $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
-    "Commit:   $commit"
     "Size:     $((Get-Item -LiteralPath $target).Length) bytes"
     "SHA-256:  $hash"
 ) | Set-Content -LiteralPath (Join-Path $release 'build-info.txt') -Encoding ascii

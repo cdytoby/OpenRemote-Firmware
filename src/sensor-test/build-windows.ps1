@@ -6,7 +6,7 @@ Builds the Sensor Test firmware on Windows. Needs PlatformIO Core and Git, no ID
 Results go to releases\sensor-test\<version>\ at the top of the repository:
 
   OpenRemote_SensorTest_<version>.bin   the file to choose in Studio
-  build-info.txt                        when, from which commit, size and SHA-256
+  build-info.txt                        when, size and SHA-256
 
 The version comes from src\sensor-test\version.ini. Building the same version
 again replaces these files.
@@ -76,13 +76,9 @@ New-Item -ItemType Directory -Force -Path $release | Out-Null
 Copy-Item -LiteralPath $built -Destination $target -Force
 $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
 
-$commit = git -C $root rev-parse --short HEAD
-if (-not $commit) { $commit = 'unknown' }
-elseif (git -C $root status --porcelain -- src/sensor-test) { $commit += ' + uncommitted changes' }
 @(
     "Version:  $version"
     "Built:    $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
-    "Commit:   $commit"
     "Size:     $($bytes.Length) bytes"
     "SHA-256:  $hash"
 ) | Set-Content -LiteralPath (Join-Path $release 'build-info.txt') -Encoding ascii

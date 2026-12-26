@@ -6,7 +6,7 @@
 # Results go to releases/sensor-test/<version>/ at the top of the repository:
 #
 #   OpenRemote_SensorTest_<version>.bin   the file to choose in Studio
-#   build-info.txt                        when, from which commit, size and SHA-256
+#   build-info.txt                        when, size and SHA-256
 #
 # The version comes from src/sensor-test/version.ini. Building the same version
 # again replaces these files.
@@ -50,15 +50,9 @@ target="$release/OpenRemote_SensorTest_$version.bin"
 mkdir -p "$release"
 cp "$built" "$target"
 
-if commit=$(git -C "$root" rev-parse --short HEAD 2>/dev/null); then
-    [ -z "$(git -C "$root" status --porcelain -- src/sensor-test)" ] || commit="$commit + uncommitted changes"
-else
-    commit=unknown
-fi
 cat > "$release/build-info.txt" <<INFO
 Version:  $version
 Built:    $(date '+%Y-%m-%d %H:%M:%S')
-Commit:   $commit
 Size:     $(stat -c %s "$target") bytes
 SHA-256:  $(sha256sum "$target" | cut -d' ' -f1 | tr a-f A-F)
 INFO
