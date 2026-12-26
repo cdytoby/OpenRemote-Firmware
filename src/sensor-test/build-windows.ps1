@@ -5,8 +5,8 @@ Builds the Sensor Test firmware on Windows. Needs PlatformIO Core and Git, no ID
 .DESCRIPTION
 Results go to releases\sensor-test\<version>\ at the top of the repository:
 
-  OpenRemote_SensorTest_<version>_factory.bin   the file to choose in Studio
-  build-info.txt                                when, from which commit, size and SHA-256
+  OpenRemote_SensorTest_<version>.bin   the file to choose in Studio
+  build-info.txt                        when, from which commit, size and SHA-256
 
 The version comes from src\sensor-test\version.ini. Building the same version
 again replaces these files.
@@ -71,7 +71,7 @@ if (-not [Text.Encoding]::GetEncoding(28591).GetString($bytes).Contains("OPENREM
 }
 
 $release = Join-Path $root "releases\sensor-test\$version"
-$target  = Join-Path $release "OpenRemote_SensorTest_${version}_factory.bin"
+$target  = Join-Path $release "OpenRemote_SensorTest_$version.bin"
 New-Item -ItemType Directory -Force -Path $release | Out-Null
 Copy-Item -LiteralPath $built -Destination $target -Force
 $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash

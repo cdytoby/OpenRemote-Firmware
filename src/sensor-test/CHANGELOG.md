@@ -2,6 +2,11 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 2.12 - 2026-12-26
+
+- The released file is now called OpenRemote_SensorTest_2.12.bin, without
+  _factory. It is still the complete image, and the test itself is unchanged.
+
 ## 2.11 - 2026-12-25
 
 - The version now comes from version.ini and is shown on the dashboard and

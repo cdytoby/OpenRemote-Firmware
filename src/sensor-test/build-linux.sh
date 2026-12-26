@@ -5,8 +5,8 @@
 #
 # Results go to releases/sensor-test/<version>/ at the top of the repository:
 #
-#   OpenRemote_SensorTest_<version>_factory.bin   the file to choose in Studio
-#   build-info.txt                                when, from which commit, size and SHA-256
+#   OpenRemote_SensorTest_<version>.bin   the file to choose in Studio
+#   build-info.txt                        when, from which commit, size and SHA-256
 #
 # The version comes from src/sensor-test/version.ini. Building the same version
 # again replaces these files.
@@ -46,7 +46,7 @@ grep -qaP "OPENREMOTE_SENSOR_TEST_VERSION=${version//./\\.}\\x00" "$built" ||
     { echo "$built does not contain version $version" >&2; exit 1; }
 
 release="$root/releases/sensor-test/$version"
-target="$release/OpenRemote_SensorTest_${version}_factory.bin"
+target="$release/OpenRemote_SensorTest_$version.bin"
 mkdir -p "$release"
 cp "$built" "$target"
 

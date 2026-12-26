@@ -30,7 +30,7 @@ Linux:
 ```
 
 The result is
-`releases/sensor-test/<version>/OpenRemote_SensorTest_<version>_factory.bin`.
+`releases/sensor-test/<version>/OpenRemote_SensorTest_<version>.bin`.
 
 `pio run` in this folder, or the PlatformIO buttons in Visual Studio Code, build
 the same firmware without copying it to `releases/`.
