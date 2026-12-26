@@ -184,7 +184,7 @@ projects.
 ## Development
 
     src/          the components; each README explains how to build it
-    docs/         hardware notes, to-do list, pictures
+    docs/         hardware notes, to-do list
     releases/     finished builds (not in Git)
 
 Open tasks are in the [to-do list](docs/TODO.md).

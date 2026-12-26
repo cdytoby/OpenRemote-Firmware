@@ -16,8 +16,7 @@ flash the dock's firmware (*Set Up a New Dock*) exactly as it is.
   WebConfig no longer offers it. Raise the version.
 - **Texts**: "The dock" and other mentions in `src/webconfig/README.md`, and
   "Set Up a New Dock" in `src/studio/README.md`, which says later dock updates go
-  over the air: without this they need USB and Studio. Also the dock in the main
-  `README.md` and `src/remote/README.md`.
+  over the air: without this they need USB and Studio.
 
 ## Remove Update Firmware from Studio
 
