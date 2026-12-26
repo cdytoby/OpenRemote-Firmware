@@ -59,21 +59,19 @@ an individual versioned file.
 
 | | Download |
 |---|---|
-| **macOS** — Intel and Apple Silicon | [**OpenRemote Studio for macOS**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-macOS.zip) |
 | **Windows** — 10 and 11 | [**OpenRemote Studio for Windows**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Windows.zip) |
 | **Linux** — x86_64 | [**OpenRemote Studio for Linux**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Linux.AppImage) |
 
 > On Windows, unzip the **whole folder** and run the `.exe` from inside it — the
-> app and runtime folders must stay beside it.
+> folders next to it must stay there.
 
 ### Firmware and configurator
 
-Studio installs these for you, so you only need them for a manual update.
+Studio asks for these files when it installs them.
 
 | | Download |
 |---|---|
 | Remote firmware — ESP32-S3 | [**OpenRemote-Remote-Firmware-6.12.bin**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Remote-Firmware-6.12.bin) |
-| Dock firmware — ESP32-C3 | [**OpenRemote-Dock-Firmware-1.84.bin**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Dock-Firmware-1.84.bin) |
 | WebConfig — browser configurator | [**OpenRemote-WebConfig-3.50.html**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-WebConfig-3.50.html) |
 
 **[See all downloads and version numbers →](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest)**
@@ -90,7 +88,7 @@ Sets up a new remote from a blank board, builds the infrared database, and
 repairs a remote that will not start. This is the tool that turns a bare
 circuit board into a working remote.
 
-[Read more →](studio/README.md)
+[Read more →](src/studio/README.md)
 
 ### WebConfig — configure from any screen
 
@@ -115,7 +113,7 @@ by the remote itself and restored the same way, and a one-file export for any
 single device — infrared, RF433, Homebridge, MQTT or Bluetooth — that can be
 imported into another remote.
 
-[Read more →](webconfig/README.md)
+[Read more →](src/webconfig/README.md)
 
 ### Remote firmware — on-device control
 
@@ -203,38 +201,15 @@ If the screen is readable, **Settings > Display > LCD** is the better route. It
 sets a whole matched configuration for Adafruit, BuyDisplay-ILI9341 or
 BuyDisplay-ST7789V and asks before restarting, and cancelling changes nothing.
 
-[Read more →](remote/README.md)
+[Read more →](src/remote/README.md)
 
-### Dock firmware — reach the rooms the remote cannot
+### Dock support
 
-<img src="docs/images/openremote-dock-rev6.jpg" alt="OpenRemote Rev 6 Dock" width="100%">
-
-Mains powered, sits with your equipment, and relays commands from the remote
-over its own radio link. It fires infrared into a closed cabinet or a second
-room, and sends **RF433** to gates, garage doors and sockets by learning the
-signal from your existing remote.
-
-It can also carry your **Home Assistant**, **MQTT** and **Homebridge**
-commands, and they arrive noticeably faster. Because it is mains powered it
-stays joined to your Wi-Fi permanently, so a command goes out on an
-already-open connection — where the remote, running on a battery, must wake its
-radio and join the network first.
-
-That permanent connection buys something the remote cannot do alone: the dock
-holds a Home Assistant WebSocket and an MQTT subscription open, so a tile
-showing whether a light is on stays right even while the remote sleeps. All of
-it is optional and off until you turn it on.
-
-It also keeps the **time and weather** for the remote. The dock syncs the clock
-and fetches the forecast on its always-on connection, holding only the newest
-reading, and the remote asks for it only when it is needed — a weather widget on
-screen, or its daily clock sync — so the remote's Wi-Fi stays off. The status
-LED's **brightness** is set from WebConfig.
-
-Update it whichever way suits: **wirelessly from WebConfig**, or **over USB
-from Studio**.
-
-[Read more →](dock/README.md)
+The remote works with the OpenRemote Dock, a mains-powered companion that sends
+infrared and RF433 from another room and carries smart home commands over its
+permanent Wi-Fi connection. The dock's own firmware is not part of this
+repository; it comes from the
+[upstream project](https://github.com/LORDSn1per/OpenRemote-Firmware).
 
 ---
 
@@ -320,28 +295,29 @@ infrared database. **WebConfig** does everything else, wirelessly. The
 
 | Component | Version | Source |
 |---|---|---|
-| Remote firmware — ESP32-S3 | 6.12 | [`remote/`](remote/) |
-| Dock firmware — ESP32-C3 | 1.84 | [`dock/`](dock/) |
-| WebConfig | 3.50 | [`webconfig/`](webconfig/) |
-| OpenRemote Studio | 2.88 | [`studio/`](studio/) |
+| Remote firmware — ESP32-S3 | 6.12 | [`src/remote/`](src/remote/) |
+| WebConfig | 3.50 | [`src/webconfig/`](src/webconfig/) |
+| OpenRemote Studio | 2.88 | [`src/studio/`](src/studio/) |
+| Sensor Test — ESP32-S3 | 2.12 | [`src/sensor-test/`](src/sensor-test/) |
 
-    remote/       ESP32-S3 remote firmware (PlatformIO)
-    dock/         ESP32-C3 dock firmware (PlatformIO)
-    webconfig/    single-file HTML configurator
-    studio/       desktop app sources (Mac, Windows, Linux)
-    sd-card/      template of the remote's SD card
-    tools/ docs/  build helpers and notes
-    releases/     archived builds, one per version (not in git)
+    src/remote/       ESP32-S3 remote firmware (PlatformIO)
+    src/sensor-test/  hardware self-test firmware that Studio installs
+    src/webconfig/    single-file HTML configurator
+    src/studio/       desktop app (Windows, Linux)
+    docs/             pictures and notes
+    releases/         finished builds, one folder per version (not in git)
 
-Both firmwares build with [PlatformIO](https://platformio.org/):
+Each component's folder holds its own build script and instructions.
 
-    cd remote && pio run -t upload
-    cd dock/firmware && pio run -t upload
+The remote firmware and the sensor test need
+[PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/) and
+[Git](https://git-scm.com/downloads). See the READMEs of the
+[remote](src/remote/README.md#building) and the
+[sensor test](src/sensor-test/README.md).
 
-The remote and dock share an ESP-NOW wire format whose every struct is pinned
-by `static_assert` in **both** firmwares, which is why they live in one
-repository — a field added to one and not the other fails the build instead of
-letting the two misread each other on air.
+The remote talks to the dock in an ESP-NOW wire format that the upstream dock
+firmware must match exactly. `static_assert` pins the size of the structs; do
+not change them, or paired docks will misread the remote.
 
 ---
 
