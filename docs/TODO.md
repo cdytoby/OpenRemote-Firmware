@@ -15,7 +15,7 @@ flash the dock's firmware (*Set Up a New Dock*) exactly as it is.
   setting that is still needed can be reached on the remote's own screen, since
   WebConfig no longer offers it. Raise the version.
 - **Texts**: "The dock" and other mentions in `src/webconfig/README.md`, and
-  "Set Up a New Dock" in `src/studio/README.md`, which says later dock updates go
+  the note on Studio's *Set Up a New Dock* page, which says later dock updates go
   over the air: without this they need USB and Studio.
 
 ## Remove Update Firmware from Studio
@@ -30,7 +30,7 @@ may not be on the card yet.
 - Studio: remove the step in Recovery, `flashFirmwareOverUsb()`,
   `/usb/flash-firmware` and `flash_remote_application()`; say on *Setup New Remote*
   that it also updates.
-- Texts: "Which firmware file" and "Recovery" in `src/studio/README.md`,
+- Texts: "Supported firmware" and "How to use" in `src/studio/README.md`,
   "Updating" in `src/webconfig/README.md`, "Updating" and the compatibility table
   in the main `README.md`, and `require_complete_image()`.
 

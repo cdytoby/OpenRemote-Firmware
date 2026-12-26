@@ -1,59 +1,34 @@
-<div align="center">
+# OpenRemote Studio
 
-  # OpenRemote Studio
+The desktop app for the remote, for Windows and Linux. It installs the firmware over
+USB, prepares the SD card, builds the infrared database, and repairs a remote that
+does not start. For everyday changes, use [WebConfig](../webconfig/README.md).
 
-  Turns a bare circuit board into a working remote, finds the infrared codes
-  for your equipment, and rescues a remote that will not start.
+[Install](#install) · [Features](#features) ·
+[Supported firmware](#supported-firmware) · [How to use](#how-to-use) ·
+[For developers](#for-developers) · [Credits](#credits)
 
-  <a href="#download">Download</a> ·
-  <a href="#running-studio">Running it</a> ·
-  <a href="#what-it-does">What it does</a> ·
-  <a href="#setting-up-a-brand-new-remote">First-time setup</a> ·
-  <a href="#recovery">Recovery</a> ·
-  <a href="#for-developers">Developers</a>
-</div>
+## Install
 
----
+Download Studio from the [releases page](../../../../releases):
 
-## Download
-
-Studio, the firmware and WebConfig are on the
-[releases page](../../../../releases):
-
-| Platform | File |
+| System | File |
 |---|---|
-| **Windows** — 10 and 11, 64-bit | `OpenRemote-Studio-<version>-Windows.zip` |
-| **Linux** — x86_64 | `OpenRemote-Studio-<version>-Linux.tar.gz` |
+| Windows 10 and 11, 64-bit | `OpenRemote-Studio-<version>-Windows.zip` |
+| Linux, x86_64 | `OpenRemote-Studio-<version>-Linux.tar.gz` |
 
-There is nothing to install and no account to make. Python and everything else
-Studio needs is included. Only *IRDB Builder* needs internet access.
-
-Studio works with OpenRemote Rev 6 and, untested, OMOTE Rev 5; see
-[Hardware compatibility](../../docs/HARDWARE.md). For use with the original
-project's firmware, see
-[Compare to the original](../../README.md#compare-to-the-original).
-
----
-
-## Running Studio
-
-1. Extract the **whole folder**. The `_internal` folder must stay beside the
-   program.
+1. Extract the **whole folder**. The `_internal` folder must stay beside the program.
 2. Start `OpenRemote Studio.exe` on Windows, or `OpenRemote Studio` on Linux.
 
-Studio opens in your default browser but runs entirely on your own computer.
-Nothing you load into it is sent anywhere.
+Studio opens in your browser but runs only on your computer. Nothing else has to be
+installed, and only *IRDB Builder* needs internet access.
 
-**Stopping it.** Studio stops by itself shortly after you close its page in the
-browser. On Windows it also has a console window, and runs for as long as that
-window is there; closing the window stops Studio too. On Linux, start it from a
-terminal to see the same messages. Ctrl+C works on both. Don't stop Studio while
-it is writing to a remote, a dock or an SD card.
+**To stop it**, close its page in the browser; it stops shortly after. Closing its
+console window or pressing Ctrl+C works too, but not while it is writing to a remote,
+a dock or an SD card.
 
-Starting Studio again while it is running only opens its page.
-
-**Removing it.** Delete the folder. Settings and the infrared database are kept
-separately; delete these as well to remove every trace:
+**To update it**, replace the folder. **To remove it**, delete the folder, and for its
+settings and infrared database also these:
 
 | Windows | Linux |
 |---|---|
@@ -62,148 +37,121 @@ separately; delete these as well to remove every trace:
 
 ### Linux notes
 
-- **Nothing happens on a double-click.** Some file managers do not start
-  programs. Open a terminal in the folder and type `./"OpenRemote Studio"`. If
-  that says "Permission denied", run `chmod +x "OpenRemote Studio"` once.
+Studio has been started on Debian 13 under WSL, but not on a Linux desktop.
+Installing over USB is untested on Linux.
+
+- **Nothing happens on a double-click:** open a terminal in the folder and type
+  `./"OpenRemote Studio"`. If that says "Permission denied", first run
+  `chmod +x "OpenRemote Studio"`.
 - **A message about GLIBC** means the system is too old for this package.
-- **Studio cannot open the USB port.** The remote appears as `/dev/ttyACM0` or
-  `/dev/ttyUSB0`, and your account must be in the group that owns it. Studio
-  names the group in its message. Usually it is `dialout` (Debian, Ubuntu, Mint,
-  Fedora) or `uucp` (Arch):
+- **Studio cannot open the USB port:** your account must be in the group that owns
+  it. Studio names the group, usually `dialout` (Debian, Ubuntu, Fedora) or `uucp`
+  (Arch). Then log out and back in:
 
   ```bash
   sudo usermod -aG dialout $USER
   ```
+- **Choosing files** needs `zenity` or `kdialog`. Most desktops have one of them.
 
-  Then log out and back in.
-- **Choosing files** needs `zenity` (GNOME, Cinnamon, XFCE) or `kdialog` (KDE
-  Plasma). One of them is almost always installed already.
-- **ARM** computers such as a Raspberry Pi are not supported.
+## Features
 
-Studio has been started on Debian 13 under WSL, but not on a Linux desktop. USB
-flashing and SD card setup are untested on Linux, so please report anything that
-does not work.
+**New in this fork**
 
----
+- Formats the SD card inside the remote, also one the remote cannot read
+- Uses one firmware file for new remotes and for updates, and refuses a file that
+  cannot start a new remote
+- Installs the Sensor Test from a file you choose, so it can be updated separately
+- Shows a console window on Windows, with messages while it runs
 
-## What it does
+Studio for macOS was removed.
 
-### Remote Config
-Connect over USB or type your remote's Wi-Fi address. Studio reads what is on
-the remote and lets you edit it: devices, activities, macros, screen layouts,
-icons and themes.
+**All features**
 
-### IRDB Builder & Browser
-Builds the infrared database so you can pick your TV, amplifier or set-top box
-by make and model instead of teaching every button by hand. It combines five
-sources: Flipper IRDB, the official Flipper firmware set, probonopd/irdb, LIRC
-and the Logitech Harmony archive. Together that is 271,761 devices in about
-130 MB. The Browser shows how many devices, brands and buttons each source
-adds, and you can search all of them or only Logitech Harmony.
+- **Setup New Remote:** installs the firmware, WebConfig, icons and themes in one step
+- **Recovery:** updates the firmware, repairs WebConfig or the SD card, and restores
+  backups or factory settings
+- **IRDB Builder:** builds one infrared database from Flipper IRDB, the official
+  Flipper firmware, probonopd/irdb, LIRC and Logitech Harmony
+- **IRDB Browser:** searches that database by brand and model
+- **Remote Config:** opens a remote's WebConfig by its Wi-Fi address
+- **Set Up a New Dock:** installs dock firmware. Not tested in this fork
 
-To put the database on a remote, use WebConfig: it sends it straight to the SD
-card, and the remote then searches it on its own. The database needs remote
-firmware 5.86 and WebConfig 3.45, or newer.
+## Supported firmware
 
-### Setup New Remote
-Writes the firmware, partition table and a complete SD card in one pass, to a
-blank board or one that is already in use. See
-[Setting up a brand-new remote](#setting-up-a-brand-new-remote).
+Studio works with OpenRemote Rev 6.
 
-### Set Up a New Dock
-The same for a dock: flashes an ESP32-C3 and prepares it for pairing. Choose a
-complete dock image, `firmware.factory.bin` from a PlatformIO build. After that
-first flash, every later dock update goes over the air.
+OMOTE Rev 5 has the same processor and should work too, but is untested. See
+[Hardware compatibility](../../docs/HARDWARE.md).
 
-### Recovery
-For a remote that will not boot or has lost its configuration. See
-[Recovery](#recovery).
-
----
-
-## Which firmware file
-
-Every firmware version is one file, `OpenRemote_<version>.bin`. It has the
-firmware, and the bootloader and partition table that a blank board needs. What
-happens to the data in the remote depends on where you use it:
-
-| In Studio | Writes | Your settings |
+| | This fork's firmware, `OpenRemote_<version>.bin` | The original's firmware 6.12 |
 |---|---|---|
-| *Recovery → Update Firmware* | Only the firmware | **Kept** |
-| *Setup New Remote* | Everything, on any board, blank or not | **Kept on the SD card**; Bluetooth pairings and battery history are lost |
+| Setup New Remote | Yes | No, its file lacks parts a new remote needs |
+| Update Firmware | Yes | Yes |
+| Prepare SD Card, Format SD card | Yes | No, needs 6.16 |
+| Other recovery actions | Yes | Yes |
+| Infrared database | Yes | Yes |
 
-The remote keeps a copy of its settings on the SD card, Wi-Fi networks and logins
-included, and loads them from there when it starts.
+The infrared database needs remote firmware 5.86 and WebConfig 3.45, or newer. More in
+[Compare to the original](../../README.md#compare-to-the-original).
 
-Versions before 6.17 came as two files. For those, *Setup New Remote* needs the
-one whose name ends in `factory.bin`.
+## How to use
 
-Do not install 6.17 or newer over Wi-Fi with an old WebConfig: firmware before 6.15
-accepts the file but writes it to the wrong place.
+### Setting up a brand-new remote
 
----
+You need the firmware `.bin` and the WebConfig `.html` from the
+[releases page](../../../../releases), a USB cable and a microSD card.
 
-## Setting up a brand-new remote
-
-You need the firmware `.bin`, a WebConfig `.html`, a USB cable, and
-an SD card. It does not have to be formatted: if the remote cannot read the card,
-Studio asks whether to format it, which erases it, and then finishes the setup.
-That needs remote firmware 6.16 or newer. A card the remote can read is only
-formatted if you turn on **Format SD card**.
-
-1. Put the SD card in the remote and plug the remote in over USB. Close the
-   Arduino Serial Monitor if it is open.
-2. In *Setup New Remote*, choose the USB port and press **Detect**. There is no
-   button to hold down; if Studio cannot find the board, tap Reset once and try
-   again.
-3. Choose the firmware and WebConfig files. Turn on **Format SD card** only to
-   erase everything on the card, backups included, and start from scratch.
-4. Press **Install**. Studio writes the firmware, waits for the remote to
-   restart, and puts the folders, WebConfig, icons and themes on the card.
-5. When it restarts, join it to your Wi-Fi and switch to
-   [WebConfig](../webconfig/README.md) for everyday changes.
-
-On a remote that was already in use, the settings, devices, activities and backups
-on the SD card stay, unless you turned on **Format SD card**, and the remote uses
-them again. Pair Bluetooth devices again afterwards.
-
-To start over, use *Recovery → Restore Factory Settings*. It keeps the backups on
-the card, which contain your Wi-Fi password and logins. Before giving a remote
-away, use *Prepare SD Card* as well. It formats the card without overwriting the
-old data, which recovery software may still find, so keep or replace a card that
-matters.
+1. Put the SD card in the remote and connect the remote over USB. Close other
+   programs that use its USB port, such as a serial monitor.
+2. In *Setup New Remote*, choose the USB port and press **Detect**. If Studio does not
+   find the board, tap Reset on the remote once and try again.
+3. Press **Choose Firmware** and **Choose WebConfig**, and select the files.
+4. Turn on **Format SD card** only to erase everything on the card, backups included.
+5. Press **Install**. Studio writes the firmware, waits for the remote to restart, and
+   sets up the SD card. If the remote cannot read the card, Studio asks whether to
+   format it.
+6. On the remote, join your Wi-Fi in *Settings → Wi-Fi*, and continue in
+   [WebConfig](../webconfig/README.md).
 
 If only the SD card part fails, press **Install** again.
 
-### Checking the hardware first
+**On a remote already in use**, the settings, devices, activities and backups on the SD
+card are kept, unless you format it. Bluetooth pairings and battery history are lost.
+To keep those too, use *Recovery → Update Firmware*.
 
-After Detect, **Install Sensor Test** installs a hardware self-test instead. It
-checks every display bus pin, the SD card and the microphone, and prints a
-pass/fail report to the USB serial monitor. The SD card, with your
-settings, is not changed; Bluetooth pairings are lost. Studio asks for its file,
-`OpenRemote_SensorTest_<version>.bin`, which is on the releases page. More in
+**To check the hardware first**, press **Install Sensor Test** after **Detect** and
+choose its file. Afterwards, install the firmware as above. See
 [Sensor Test](../sensor-test/README.md).
 
-Afterwards, choose the OpenRemote firmware and WebConfig and press **Install**.
+### Recovery
 
----
+These work over USB, without Wi-Fi. Leave the SD card in the remote, and choose the USB
+port at the top.
 
-## Recovery
+| Action | What it does |
+|---|---|
+| **Update Firmware** | Installs a firmware `.bin` and keeps all settings, Bluetooth pairings included |
+| **Install WebConfig** | Puts a WebConfig `.html` on the SD card, for when its page no longer opens |
+| **Prepare SD Card** | **Erases the whole card, backups included**, formats it, and installs WebConfig, icons and themes. For a new card, one in the wrong format, or a clean start |
+| **Load Backup** | Copies a backup to the SD card and restores it. A full backup replaces the configuration; a backup of one kind, such as devices, is added to it |
+| **Load .IR File** | Adds a Flipper `.ir` file as a device |
+| **Restore Factory Settings** | Erases devices, activities, macros, own icons and themes, Wi-Fi and settings. Keeps the firmware, WebConfig and the backups on the card |
 
-These work over USB, with the SD card left in the remote:
+*Prepare SD Card* needs a remote that already runs firmware 6.16 or newer. On a blank
+board, use *Setup New Remote*.
 
-- **Update Firmware** — installs a firmware `.bin` and keeps every setting: saved
-  Wi-Fi, Bluetooth pairings, devices, activities and display options.
-- **Install WebConfig** — restores the browser configurator to the SD card.
-- **Prepare SD Card** — **erases the whole card, backups included**, and sets it
-  up again: the remote formats it, then Studio installs the folders, a WebConfig
-  `.html` you choose, icons and themes. For a new card, one in the wrong format
-  (exFAT, NTFS), or a clean start. Needs remote firmware 6.16 or newer, so on a
-  blank board use *Setup New Remote* first.
-- **Load Backup** and **Load .IR File** — restore a saved configuration.
-- **Restore Factory Settings** — start over.
+**Before giving a remote away**, use *Restore Factory Settings* and then *Prepare SD
+Card*: backups contain your Wi-Fi password and logins. Formatting does not overwrite
+the old data, so recovery software may still find it. Keep or replace a card that
+matters.
 
----
+### Infrared database
+
+1. In *IRDB Builder*, choose the sources, press **Build OpenRemote.irdb** and choose a
+   folder to save it in. The sources are downloaded from the internet; Logitech Harmony
+   alone is 220 MB.
+2. In WebConfig, open *Settings → Update the onboard IR database* and choose
+   `OpenRemote.irdb` from that folder.
 
 ## For developers
 
@@ -211,8 +159,8 @@ Studio is one Python program, the same on Windows and Linux:
 
     app/openremote_studio.py     the application
     app/studio.html              its interface
-    app/factory/                 flash settings, and what it puts on a new SD card
-    themes/                      makes the default themes in app/factory
+    app/factory/                 flash settings, and what it puts on the SD card
+    themes/                      makes the default themes in app/factory (needs Pillow)
     version.txt                  the version
     requirements.txt             the libraries it uses
     requirements-build.txt       those, and what packaging needs
@@ -222,9 +170,9 @@ Studio is one Python program, the same on Windows and Linux:
 
 ### Building a package
 
-You need Python 3.12 or newer, and internet access the first time. Raise the
-version in `version.txt` before building a new release. Then, from the repository
-root:
+You need Python 3.12 or newer, and internet access the first time. For a new
+release, first raise the version in `version.txt`; it is the only place where it is
+set. Then, from the repository root:
 
 | Windows | Linux |
 |---|---|
@@ -254,11 +202,16 @@ built with, so build a release on the oldest distribution you want to support.
 
 ### Running from source
 
-Once a build script has created `.venv`, in `src/studio`:
+Run the build script once; it creates `.venv`. Then, in `src/studio`:
 
 | Windows | Linux |
 |---|---|
 | `.\.venv\Scripts\python app\openremote_studio.py` | `.venv/bin/python app/openremote_studio.py` |
 
-Packages are attached to the [releases](../../../../releases) rather than
-committed.
+Changes to `studio.html` or the program show after restarting Studio.
+
+## Credits
+
+This is a fork of [OpenRemote](https://github.com/LORDSn1per/OpenRemote-Firmware) by
+LORDSn1per, based on its Studio 2.88. The infrared codes come from the projects named
+under [Features](#features).
