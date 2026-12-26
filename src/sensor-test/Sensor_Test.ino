@@ -1,32 +1,7 @@
 /*
-  OpenRemote Rev 6 - hardware self-test + LCD / I2C sensor demo   (v2.00)
+  OpenRemote Rev 6 - hardware self-test + LCD / I2C sensor demo
 
-  v2.10 - 2026-08-29
-    - Replaced the seven-page carousel with a single live dashboard: I2C and
-      I2S device status, accelerometer bars, microphone level, battery and
-      touch are all on screen at once. A fault is now visible next to the
-      things that work rather than having to be waited for.
-    - Auto-sleep removed. This is a bench instrument and blanking the screen
-      mid-measurement was actively unhelpful.
-    - Drawing is split into a static pass plus per-region updates, because
-      repainting the whole screen at 10Hz on this synchronous 8-bit bus
-      tears and flickers.
-
-  v2.00 - 2026-08-29
-    - Added a power-on self-test that PROVES each display bus pin can actually
-      reach both levels, instead of trusting that a write succeeded. A white
-      screen with "LCD init completed" in the log is the signature of a bus
-      pin that is shorted or open: Arduino_GFX has no way to detect it, so
-      this measures every pin by reading it back. If anything fails it prints
-      SCREEN FAIL and names the pin, its GPIO and its J2 connector pad.
-    - Added a microSD test (power, mount with speed fallback, then a real
-      write/read/delete round-trip) and an I2S microphone test. GPIO45
-      powers the mic and also lights D3, so a lit D3 confirms mic power.
-    - Every pin number is verified against the Rev 6 KiCad netlist, not
-      inherited from the Rev 5 demo. All 17 previously-used pins were checked
-      and matched; the SD and mic pins are new here.
-
-  Purpose:
+  Version: version.ini. What changed in each version: CHANGELOG.md.
 
   Purpose:
     - Power up the Rev 5 ILI9341 LCD at rotation 0. This demo ran at rotation
@@ -59,6 +34,14 @@
 #include <SPI.h>
 #include <SD.h>
 #include <driver/i2s_std.h>
+
+#ifndef SENSOR_TEST_VERSION
+#error "SENSOR_TEST_VERSION is not set. Build with PlatformIO, which reads it from version.ini."
+#endif
+
+// Printed at startup. The build scripts look for this text in the finished image.
+static const char SENSOR_TEST_VERSION_MARKER[] =
+  "OPENREMOTE_SENSOR_TEST_VERSION=" SENSOR_TEST_VERSION;
 
 // ---------------------------------------------------------------------------
 // Basic RGB565 colours
@@ -1275,6 +1258,8 @@ void drawDashboardStatic() {
   gfx->setTextColor(C_CYAN);
   gfx->setCursor(6, DASH_HEAD_Y + 6);
   gfx->print("OpenRemote Rev6 - live monitor");
+  gfx->setCursor(LCD_WIDTH - 6 - 6 * (int)strlen("v" SENSOR_TEST_VERSION), DASH_HEAD_Y + 6);
+  gfx->print("v" SENSOR_TEST_VERSION);
 
   dashPanel(DASH_DEV_Y,   62, "I2C / I2S DEVICES");
   dashPanel(DASH_ACC_Y,   58, "ACCELEROMETER  LIS3DH");
@@ -1418,7 +1403,8 @@ void setup() {
   delay(500);
 
   Serial.println();
-  Serial.println("OpenRemote Rev 5 LCD + I2C sensor demo");
+  Serial.println("OpenRemote Rev 6 Sensor Test");
+  Serial.println(SENSOR_TEST_VERSION_MARKER);
   Serial.println("---------------------------------------");
   Serial.println("Screen rotation: 0 degrees (touch coordinates flipped to match)");
 
