@@ -130,24 +130,29 @@ For a remote that will not boot or has lost its configuration. See
 
 ## Which firmware file
 
-Every firmware version comes as two files:
+Every firmware version is one file, `OpenRemote_<version>.bin`. It has the
+firmware, and the bootloader and partition table that a blank board needs. What
+happens to the data in the remote depends on where you use it:
 
-| File | Use it for | Your settings |
+| In Studio | Writes | Your settings |
 |---|---|---|
-| Plain `.bin` | Updating a remote that already works, with *Recovery → Update Firmware* | **Kept** |
-| Name ends in `factory.bin` | *Setup New Remote*: any board, blank or not | **Kept on the SD card**; Bluetooth pairings and battery history are lost |
+| *Recovery → Update Firmware* | Only the firmware | **Kept** |
+| *Setup New Remote* | Everything, on any board, blank or not | **Kept on the SD card**; Bluetooth pairings and battery history are lost |
 
-The plain file holds only the application. The factory file also has the
-bootloader and partition table a blank board needs, and writing it erases the
-data in the remote's internal flash. The remote keeps a copy of its settings on
-the SD card, Wi-Fi networks and logins included, and loads them from there when
-it starts.
+The remote keeps a copy of its settings on the SD card, Wi-Fi networks and logins
+included, and loads them from there when it starts.
+
+Versions before 6.17 came as two files. For those, *Setup New Remote* needs the
+one whose name ends in `factory.bin`.
+
+Do not install 6.17 or newer over Wi-Fi with an old WebConfig: firmware before 6.15
+accepts the file but writes it to the wrong place.
 
 ---
 
 ## Setting up a brand-new remote
 
-You need the `factory.bin` firmware file, a WebConfig `.html`, a USB cable, and
+You need the firmware `.bin`, a WebConfig `.html`, a USB cable, and
 an SD card. It does not have to be formatted: if the remote cannot read the card,
 Studio asks whether to format it, which erases it, and then finishes the setup.
 That needs remote firmware 6.16 or newer. A card the remote can read is only
@@ -183,8 +188,7 @@ After Detect, **Install Sensor Test** installs a hardware self-test instead. It
 checks every display bus pin, the SD card and the microphone, and prints a
 pass/fail report to the USB serial monitor. The SD card, with your
 settings, is not changed; Bluetooth pairings are lost. Studio asks for its file,
-which is not included: build it from [`src/sensor-test/`](../sensor-test/) and
-choose the file whose name ends in `factory.bin`.
+which is not included: build it from [`src/sensor-test/`](../sensor-test/).
 
 Afterwards, choose the OpenRemote firmware and WebConfig and press **Install**.
 
@@ -194,7 +198,7 @@ Afterwards, choose the OpenRemote firmware and WebConfig and press **Install**.
 
 These work over USB, with the SD card left in the remote:
 
-- **Update Firmware** — installs a plain `.bin` and keeps every setting: saved
+- **Update Firmware** — installs a firmware `.bin` and keeps every setting: saved
   Wi-Fi, Bluetooth pairings, devices, activities and display options.
 - **Install WebConfig** — restores the browser configurator to the SD card.
 - **Prepare SD Card** — **erases the whole card, backups included**, and sets it

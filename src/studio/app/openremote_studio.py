@@ -171,8 +171,8 @@ def require_complete_image(info):
     if info["kind"]=="factory": return
     advice=("Choose the dock's complete image; its name ends in factory.bin."
             if info["device"]=="dock" else
-            "Choose the complete image; its name ends in factory.bin. To update a remote "
-            "that already works, use Recovery > Update Firmware instead.")
+            "Choose firmware 6.17 or newer, or for an older version the file whose name ends in "
+            "factory.bin. To update a remote that already works, use Recovery > Update Firmware instead.")
     raise RuntimeError(info["name"]+" holds only the application, without the bootloader and "
                        "partition table a new board needs. "+advice)
 
@@ -182,7 +182,7 @@ def inspect_sensor_test_file(path):
         raise RuntimeError("This is not the OpenRemote Sensor Test.")
     if not app_offset:
         raise RuntimeError("This Sensor Test file holds only the application. Choose the complete "
-                           "image; its name ends in factory.bin.")
+                           "image that the build script makes.")
     return {"path":str(path),"name":path.name,"bytes":len(data),
             "sha256":hashlib.sha256(data).hexdigest()}
 
