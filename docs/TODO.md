@@ -85,6 +85,13 @@ and the Homebridge login into `runtime.json` and so into every backup.
 - **WebConfig**: say so in both hints, and warn when a backup is saved to the
   computer. Raise its version.
 
+## Correct the sensor test's monitor speed
+
+`src/sensor-test/platformio.ini` sets `monitor_speed = 460800`, but the test prints at
+115200, so PlatformIO's serial monitor shows unreadable text. Set it to 115200, and
+remove the workaround under "Visual Studio Code and the command line" in
+`src/sensor-test/README.md`.
+
 ## Keep settings in one place, the SD card
 
 The firmware loads its settings from `/config/runtime.json` on the SD card at
