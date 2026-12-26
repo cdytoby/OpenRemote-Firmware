@@ -67,8 +67,7 @@ an individual versioned file.
 
 ### Firmware and configurator
 
-Studio asks for these files when it installs them. To set up a new
-remote, use the complete firmware image, whose name ends in `factory.bin`.
+Studio asks for these files when it installs them.
 
 | | Download |
 |---|---|
@@ -299,7 +298,7 @@ infrared database. **WebConfig** does everything else, wirelessly. The
 | Remote firmware — ESP32-S3 | 6.12 | [`src/remote/`](src/remote/) |
 | WebConfig | 3.50 | [`src/webconfig/`](src/webconfig/) |
 | OpenRemote Studio | 2.88 | [`src/studio/`](src/studio/) |
-| Sensor Test — ESP32-S3 | 2.11 | [`src/sensor-test/`](src/sensor-test/) |
+| Sensor Test — ESP32-S3 | 2.12 | [`src/sensor-test/`](src/sensor-test/) |
 
     src/remote/       ESP32-S3 remote firmware (PlatformIO)
     src/sensor-test/  hardware self-test firmware that Studio installs

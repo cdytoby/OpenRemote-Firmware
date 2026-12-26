@@ -24,23 +24,27 @@ flash the dock's firmware (*Set Up a New Dock*) exactly as it is.
   "Set Up a New Dock" in `src/studio/README.md`, which says later dock updates go
   over the air: without this they need USB and Studio.
 
-## Release only the factory file for the remote
+## Remove Update Firmware from Studio
 
-The remote's build scripts release a plain `.bin` and a `_factory.bin`. Only the
-factory one is needed: WebConfig's firmware update was the only thing that needed
-the plain one, and it is gone.
+*Recovery → Update Firmware* writes only the firmware and keeps the remote's
+internal flash. Without it, *Setup New Remote* would be the only way to install
+firmware, which erases that flash with every update. So first finish
+[Keep settings in one place, the SD card](#keep-settings-in-one-place-the-sd-card):
+Bluetooth pairings are lost today, and a Wi-Fi network or login that was just saved
+may not be on the card yet.
 
-Studio's *Update Firmware* already accepts the factory file: it takes out the
-application and writes only that, so settings are kept. Test this on a real
-remote before dropping the plain file.
+- Studio: remove the step in Recovery, `flashFirmwareOverUsb()`,
+  `/usb/flash-firmware` and `flash_remote_application()`; say on *Setup New Remote*
+  that it also updates.
+- Texts: "Which firmware file" and "Recovery" in `src/studio/README.md`,
+  "Updating" in `src/webconfig/README.md`, and `require_complete_image()`.
 
-- `build-windows.ps1` and `build-linux.sh` in `src/remote`: release only the
-  factory file, and decide whether it keeps `_factory` in its name.
-- The download link in the main `README.md` points to the plain file.
-- Studio: *Update Firmware* and the messages in `require_complete_image()` tell
-  the two files apart; simplify them. Keep refusing application-only files in
-  *Setup New Remote*, because older releases have them.
-- `src/studio/README.md`: the section "Which firmware file".
+## Next release: warn about installing over Wi-Fi
+
+From 6.17 the remote's only file is the complete image. Firmware before 6.15 accepts
+it from an older WebConfig over Wi-Fi and writes it to the wrong place. Say in the
+release notes that it must be installed over USB with Studio. The download link in
+the main `README.md` still points to an application-only file.
 
 ## Back up and restore the remote's settings
 
@@ -86,6 +90,7 @@ the complete image, which erases the copy in internal flash.
   passwords in readable form. Perhaps give them their own file, such as
   `/config/settings.json`, instead of a part of `runtime.json`.
 - This also simplifies the backup item above: a copy of the card would be enough.
+- Afterwards, *Update Firmware* can go; see "Remove Update Firmware from Studio".
 
 ## Formatting the SD card: what is not tested on a remote
 
