@@ -2,6 +2,20 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 6.16 - 2026-12-26
+
+- The firmware is no longer updated over Wi-Fi, only over USB with Studio.
+  Removed /api/firmware, /api/firmware/stage, /api/firmware/install and the
+  "firmware" target of /api/upload, so an older WebConfig cannot do it
+  either, and USB file writes to /firmware/. Updating the dock and
+  WebConfig itself is unchanged.
+- New USB command ORUSB FORMATSD: formats the SD card, whatever it was
+  formatted with before, and restarts. Studio 2.91's Prepare SD Card uses it.
+  ORUSB FORMATSD UNREADABLE leaves a card alone that can be read; Setup New
+  Remote uses that one. ORUSB PREPARESD says whether the card is unreadable.
+- Removed /api/sd/format, WebConfig's "Format SD Card". It did not format
+  the card, only delete most folders on it.
+
 ## 6.15 - 2026-12-25
 
 - Updating over Wi-Fi refuses a complete image (..._factory.bin, for

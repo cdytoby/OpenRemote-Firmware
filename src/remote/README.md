@@ -171,24 +171,9 @@ remote: the LCD interface, IR and Bluetooth transmission, activities and macros,
 Wi-Fi, Homebridge, voice capture, sleep management and the SD-card configuration
 system.
 
-### Building
-
-```bash
-platformio run
-platformio run --target upload --upload-port /dev/cu.usbserial-XXXX
-platformio device monitor -p /dev/cu.usbserial-XXXX
-```
-
-See [BUILDING.md](BUILDING.md) for the Windows build script and the details.
-
-Or skip building entirely — grab a compiled `.bin` from
-[Releases](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest) and flash it with **OpenRemote Studio**, no toolchain
-needed.
-
-### Version history
-
-The changelog comment at the very top of `OpenRemote_1.0.ino` is the authoritative
-history — every version documents the *reasoning*, not just the change.
+You do not have to build it: take a finished `.bin` from
+[Releases](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest) and
+install it over USB with [OpenRemote Studio](../studio/README.md).
 
 ---
 
@@ -205,6 +190,75 @@ The remote is built on the open **OMOTE Rev 5** hardware platform:
 - **USB-C** charging with battery fuel gauge
 
 Hardware files: [OpenRemote-Hardware](https://github.com/LORDSn1per/OpenRemote-Hardware)
+
+---
+
+## Building
+
+### What you need
+
+- [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/),
+  or the pioarduino extension for Visual Studio Code, which includes it.
+- [Git](https://git-scm.com/downloads). The ESP32 platform this project uses
+  (pioarduino) refuses to build without it.
+
+### Build scripts
+
+Run from the top of the repository. No IDE is needed.
+
+| Windows | Linux |
+|---|---|
+| `.\src\remote\build-windows.ps1` | `./src/remote/build-linux.sh` |
+
+The script builds the firmware, checks it, and puts it in
+`releases/remote/<version>/`:
+
+| File | Use |
+|---|---|
+| `OpenRemote_<version>.bin` | Updates a remote that already works |
+| `OpenRemote_<version>_factory.bin` | Sets up a new remote |
+| `OpenRemote_<version>.elf` | Decodes this version's crash logs |
+
+To compile everything again, add `-Clean` on Windows or `--clean` on Linux.
+
+The first build downloads the ESP32 tools (several GB) and rebuilds the ESP32
+framework libraries with power management on, so it takes much longer than later
+ones. The tools are kept apart from other PlatformIO projects, in
+`src/remote/.platformio` (not in Git).
+
+### Visual Studio Code and the command line
+
+Run the build script once first. It corrects a version conflict between this
+ESP32 platform release and PlatformIO 6.2, which otherwise stops the build with
+"No module named 'SCons...'". The correction stays in `src/remote/.platformio`;
+the script explains it.
+
+Then open this folder (`src/remote`) in Visual Studio Code, or run the commands
+in it:
+
+| Toolbar | Command | Does |
+|---|---|---|
+| Checkmark | `pio run` | Compiles the firmware |
+| Right arrow | `pio run --target upload` | Compiles and uploads over USB |
+| Plug | `pio device monitor` | Opens the serial monitor, with timestamps and decoded crashes |
+
+If the wrong serial port is used, add `--upload-port` or `--port` with the right
+one.
+
+### Project layout
+
+- `OpenRemote_1.0.ino` is the firmware source. `pio_src/` only wraps it for
+  PlatformIO.
+- `platformio.ini` holds the settings for the hardware (ESP32-S3 N16R8: 16 MB
+  flash, 8 MB OPI PSRAM) and pins the libraries, which PlatformIO installs into
+  the project. The Arduino IDE's library folder is not used.
+- `openremote_rev5` is the only environment, and the tested release target.
+- `partitions.csv` divides the flash.
+
+### Version
+
+Change it in [`version.ini`](version.ini) only, and describe the change in
+[`CHANGELOG.md`](CHANGELOG.md), which holds the full version history.
 
 ---
 

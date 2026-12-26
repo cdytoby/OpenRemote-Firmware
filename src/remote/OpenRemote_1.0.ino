@@ -51,7 +51,6 @@ static constexpr char OPENREMOTE_FIRMWARE_MARKER[] =
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include "openremote_ir_extra_protocols.h"
-#include <Update.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
@@ -306,7 +305,6 @@ static const uint8_t MAX_PAGE_ICON_CACHE = 12;
 static const uint16_t DNS_PORT = 53;
 static const char *PREFERENCES_NAMESPACE = "openremote";
 static const char *WEB_CONFIG_PATH = "/www/index.html";
-static const char *FIRMWARE_STAGE_PATH = "/firmware/pending.bin";
 static const char *RUNTIME_CONFIG_PATH = "/config/runtime.json";
 static const char *RUNTIME_CONFIG_UPLOAD_PATH = "/tmp/runtime.upload.json";
 static const char *RUNTIME_CONFIG_BACKUP_PATH = "/config/runtime.previous.json";
@@ -2198,8 +2196,6 @@ volatile bool remoteIdentifyRequested = false;
 lv_obj_t *remoteIdentifyOverlay = nullptr;
 uint8_t remoteIdentifyPhase = 0;
 unsigned long remoteIdentifyNextMs = 0;
-bool firmwareUploadOk = false;
-bool firmwareStageOk = false;
 bool webConfigUploadOk = false;
 bool irdbUploadOk = false;
 bool wifiScanPending = false;
@@ -2279,8 +2275,6 @@ uint8_t wifiProfileCount = 0;
 WifiScanEntry wifiScanResults[MAX_WIFI_SCAN_RESULTS];
 uint8_t wifiScanResultCount = 0;
 File webConfigUploadFile;
-File firmwareStageFile;
-size_t firmwareStageBytes = 0;
 File irdbUploadFile;
 File customIconUploadFile;
 String customIconUploadPath;
@@ -13786,34 +13780,11 @@ void recoverWebConfigIfIncomplete() {
   }
 }
 
-// True for the start of an application image. A complete image, the
-// ..._factory.bin that sets up a blank board, starts with the bootloader
-// instead. That is a well-formed ESP32 image too, so only the ESP-IDF
-// application descriptor, always right after the first segment header, tells
-// them apart. Needs the first 36 bytes.
-bool isApplicationImage(const uint8_t *head) {
-  static const uint8_t descriptorMagic[4] = {0x32, 0x54, 0xCD, 0xAB};
-  return head[0] == 0xE9 && memcmp(head + 32, descriptorMagic, sizeof(descriptorMagic)) == 0;
-}
-
-static const char *NOT_APPLICATION_IMAGE_ERROR =
-  "Not an application image. Choose the plain OpenRemote .bin, not the one ending in factory.bin";
-
-bool uploadedFirmwareLooksValid(const String &path) {
-  File file = SD.open(path, FILE_READ);
-  if (!file) return false;
-  uint8_t head[36];
-  bool ok = file.read(head, sizeof(head)) == (int)sizeof(head) && isApplicationImage(head);
-  file.close();
-  return ok;
-}
-
 bool usbWritableSdPath(const String &path) {
   if (!path.startsWith("/") || path.indexOf("..") >= 0 ||
       path.indexOf('\\') >= 0 || path.indexOf(' ') >= 0) return false;
   if (path == RUNTIME_CONFIG_PATH || path == WEB_CONFIG_PATH ||
       path == "/config/version.json") return true;
-  if (path.startsWith("/firmware/") && path.endsWith(".bin")) return true;
   // The infrared database, so OpenRemote Studio can install it over USB on a
   // remote that is not on Wi-Fi. Exactly one path, not a prefix: this is the
   // largest file the card ever holds and there is no reason to allow anything
@@ -13913,10 +13884,6 @@ void finishUsbFileUpload(Stream &port, UsbSerialSession &session) {
   if (finalPath.startsWith("/backups/") && !jsonFileParsesCompletely(tempPath, parseReason)) {
     failUsbUpload(port, session,
       "The backup would not parse on the remote and was not saved: " + parseReason);
-    return;
-  }
-  if (finalPath.startsWith("/firmware/") && !uploadedFirmwareLooksValid(tempPath)) {
-    failUsbUpload(port, session, "USB payload is not a valid ESP32 firmware binary");
     return;
   }
   SD.remove(finalPath);
@@ -14060,6 +14027,63 @@ void serviceUsbDownload(Stream &port, UsbSerialSession &session) {
   }
 }
 
+// Puts a new, empty FAT file system on the card. Everything on it is lost.
+//
+// The SD library only formats a card it finds no FAT file system on, which is
+// what an exFAT, NTFS or GPT card looks like to it. A card that does mount is
+// brought to the same state first, by clearing sector 0: the partition table,
+// or the boot sector of a card without one. FatFs then writes a Master Boot
+// Record with one partition, FAT32 except on very small cards.
+//
+// With onlyIfUnreadable, a card that does mount is left exactly as it is.
+//
+// The card is left unmounted; the caller restarts the remote.
+bool formatSdCard(bool onlyIfUnreadable, bool &formatted, String &error) {
+  formatted = false;
+  pinMode(PIN_SD_EN, OUTPUT);
+  digitalWrite(PIN_SD_EN, LOW);
+  delay(120);
+  sdSpi.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
+
+  const uint32_t speeds[] = {20000000, 10000000, 4000000, 1000000};
+  bool mounted = SD.cardType() != CARD_NONE;
+  for (uint8_t i = 0; !mounted && i < sizeof(speeds) / sizeof(speeds[0]); i++) {
+    SD.end();
+    delay(20);
+    mounted = SD.begin(PIN_SD_CS, sdSpi, speeds[i]);
+  }
+  if (mounted && onlyIfUnreadable) {
+    sdReady = false;
+    SD.end();
+    return true;
+  }
+  if (mounted) {
+    // Read back, because a worn-out card can accept writes and ignore them.
+    uint8_t sector[512] = {};
+    bool cleared = SD.writeRAW(sector, 0);
+    memset(sector, 0xFF, sizeof(sector));
+    cleared = cleared && SD.readRAW(sector, 0);
+    for (size_t i = 0; cleared && i < sizeof(sector); i++) cleared = sector[i] == 0;
+    if (!cleared) {
+      error = "The SD card does not accept changes. It may be worn out or write-protected";
+      return false;
+    }
+  }
+
+  sdReady = false;
+  for (uint8_t i = 0; !formatted && i < sizeof(speeds) / sizeof(speeds[0]); i++) {
+    SD.end();
+    delay(20);
+    formatted = SD.begin(PIN_SD_CS, sdSpi, speeds[i], "/sd", 5, true);
+  }
+  SD.end();
+  if (!formatted) {
+    error = mounted ? "The SD card was erased, but could not be formatted"
+                    : "No usable SD card found in the remote";
+  }
+  return formatted;
+}
+
 void handleUsbCommand(Stream &port, UsbSerialSession &session, String command) {
   bool wasLinked = usbStudioLinkActive();
   lastUsbStudioActivityMs = millis();
@@ -14088,7 +14112,11 @@ void handleUsbCommand(Stream &port, UsbSerialSession &session, String command) {
   } else if (command == "ORUSB PREPARESD") {
     if (!sdReady) sdReady = initSdStorage();
     if (!sdReady) {
-      usbImportReply(port, "{\"ok\":false,\"error\":\"SD card unavailable; insert a FAT32 card into the remote and retry\"}");
+      // Studio offers to format the card only on cardUnreadable. A card that
+      // mounts but cannot take the folders still holds the user's files.
+      usbImportReply(port, SD.cardType() == CARD_NONE
+        ? "{\"ok\":false,\"cardUnreadable\":true,\"error\":\"The remote cannot read its SD card. It is missing or not formatted as FAT32\"}"
+        : "{\"ok\":false,\"error\":\"The SD card can be read, but folders could not be created on it. It may be full, damaged or write-protected\"}");
       return;
     }
     // Count what was actually missing so Studio can report it, rather than
@@ -14103,6 +14131,29 @@ void handleUsbCommand(Stream &port, UsbSerialSession &session, String command) {
       ",\"foldersTotal\":" + String((unsigned)SD_FOLDER_COUNT) +
       ",\"foldersCreated\":" + String((unsigned)foldersCreated) +
       ",\"cardMb\":" + String((uint32_t)(SD.cardSize() / (1024ULL * 1024ULL))) + "}");
+  } else if (command == "ORUSB FORMATSD" || command == "ORUSB FORMATSD UNREADABLE") {
+    if (realMicrophoneActive || webConfigTransferBusy() || usbSdTransferActive() ||
+        backupRequestPending || backupRequestRunning || restoreRequestPending) {
+      usbImportReply(port, "{\"ok\":false,\"error\":\"The remote is busy with the SD card. Try again when it has finished\"}");
+      return;
+    }
+    // Nothing else may use the card meanwhile.
+    stopNetworkStack();
+    String error;
+    bool formatted = false;
+    bool ok = formatSdCard(command.endsWith(" UNREADABLE"), formatted, error);
+    Serial.printf("USB SD format: %s\n",
+                  !ok ? error.c_str() : formatted ? "ok" : "card is readable, left as it is");
+    usbImportReply(port, ok
+      ? String("{\"ok\":true,\"restarting\":true,\"formatted\":") + (formatted ? "true}" : "false}")
+      : String("{\"ok\":false,\"error\":\"") + error + "\"}");
+    port.flush();
+    // Restart at once instead of through hardRestartPending: the loop could
+    // still save the old devices and settings from memory to the empty card.
+    if (displayDriverChoice == 0) tft.waitDMA();
+    delay(100);
+    esp_rom_software_reset_system();
+    while (true) delay(1000);
   } else if (command == "ORUSB NEXT") {
     serviceUsbDownload(port, session);
   } else if (command == "ORUSB CANCEL") {
@@ -15706,34 +15757,6 @@ void deleteSdTree(const String &path) {
   }
   root.close();
   if (path != "/") SD.rmdir(path);
-}
-
-void handleSdRebuild() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  JsonDocument request;
-  deserializeJson(request, webServer.arg("plain"));
-  if (String((const char *)(request["confirmation"] | "")) != "FORMAT") {
-    sendJson(400, "{\"ok\":false,\"error\":\"Confirmation required\"}");
-    return;
-  }
-  const char *erasableFolders[] = {
-    "/config", "/themes", "/icons", "/devices", "/activities",
-    "/macros", "/irdb", "/logs", "/tmp"
-  };
-  for (const char *folder : erasableFolders) deleteSdTree(folder);
-  bool ok = true;
-  for (uint8_t i = 0; i < SD_FOLDER_COUNT; i++) ok = createSdFolderIfMissing(sdFolders[i]) && ok;
-  sdReady = ok;
-  // Unlike Factory Reset, Format is the thorough option and is meant to wipe
-  // hardware/diagnostic preferences too (LCD/touch driver choice, Debug menu
-  // toggles, Menu Style, Wi-Fi credentials, etc.) - no selective restore.
-  preferences.begin(PREFERENCES_NAMESPACE, false);
-  preferences.clear();
-  preferences.end();
-  sendJson(ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"SD rebuild failed\"}");
 }
 
 bool copySdFile(const String &sourcePath, const String &destinationPath) {
@@ -17656,7 +17679,7 @@ void handleBackupDelete() {
 
   Every multipart upload handler had the same single unguarded write and the
   same coin toss - backups, device files, WebConfig, the IR database, icons,
-  themes, wallpapers, staged firmware - so they all call this now.
+  themes, wallpapers - so they all call this now.
 
   `confirmed` is the byte count the card is known to hold, which for a
   multipart upload is upload.totalSize: WebServer adds currentSize to it only
@@ -18559,7 +18582,7 @@ void handleBackupRestoreApi() {
 //
 // A single multi-megabyte POST over the remote's SoftAP is fragile: any drop
 // anywhere in the transfer loses the whole thing, which is why syncing a full
-// configuration or installing WebConfig/firmware could need several attempts.
+// configuration or installing WebConfig could need several attempts.
 // These endpoints let WebConfig send the same payload as a sequence of small
 // POSTs appended to one temp file, so a dropped connection costs one chunk
 // rather than the entire upload, and the client can resume where the remote
@@ -18637,7 +18660,6 @@ bool uploadedDockFirmwareLooksValid(const String &path, String &version, String 
 String chunkUploadTempPathFor(const String &target) {
   if (target == "config") return String(RUNTIME_CONFIG_UPLOAD_PATH);
   if (target == "webconfig") return String("/tmp/index.upload.html");
-  if (target == "firmware") return String(FIRMWARE_STAGE_PATH);
   // Dock images are about a megabyte, which is exactly what the chunked path
   // exists for - the legacy multipart route holds far too much in RAM.
   if (target == "dock") {
@@ -19551,9 +19573,6 @@ void handleChunkUploadFinish() {
         }
       }
     }
-  } else if (ok && target == "firmware") {
-    ok = received >= 65536UL && uploadedFirmwareLooksValid(path);
-    if (!ok) error = NOT_APPLICATION_IMAGE_ERROR;
   } else if (ok && target == "irdb") {
     // A SQLite database begins with a fixed seventeen byte string. Checking it
     // costs one read and stops a mis-picked file from replacing a working
@@ -19624,10 +19643,10 @@ bool performFactoryReset() {
   for (uint8_t i = 0; i < SD_FOLDER_COUNT; i++) ok = createSdFolderIfMissing(sdFolders[i]) && ok;
 
   // Hardware/diagnostic preferences (LCD/touch driver choice, Debug menu
-  // toggles, Menu Style) are meant to survive a Factory Reset - only Format
-  // SD Card should wipe those. preferences.clear() has no selective mode, so
-  // read them out first and restore them after; everything else (Wi-Fi
-  // credentials, Homebridge, clock settings, etc.) is cleared as before.
+  // toggles, Menu Style) are meant to survive a Factory Reset.
+  // preferences.clear() has no selective mode, so read them out first and
+  // restore them after; everything else (Wi-Fi credentials, Homebridge, clock
+  // settings, etc.) is cleared.
   preferences.begin(PREFERENCES_NAMESPACE, false);
   uint8_t savedDisplayDriverChoice = preferences.getUChar("dispDrv", 1);
   uint8_t savedDisplayModuleChoice = preferences.getUChar("dispMod", 0);
@@ -19690,212 +19709,6 @@ void handleFactoryReset() {
   // rewrites Preferences and rebuilds SD folders the running firmware has
   // already cached in memory, so it needs the same guarantee.
   hardRestartPending = true;
-}
-
-void handleFirmwareUploadData() {
-  HTTPUpload &upload = webServer.upload();
-  if (upload.status == UPLOAD_FILE_START) {
-    firmwareUploadOk = requestAuthorized() && upload.filename.endsWith(".bin") && Update.begin();
-    Serial.printf("Firmware upload: %s\n", upload.filename.c_str());
-  } else if (upload.status == UPLOAD_FILE_WRITE && firmwareUploadOk) {
-    if (upload.totalSize == 0 && (upload.currentSize < 36 || !isApplicationImage(upload.buf))) {
-      Update.abort();
-      firmwareUploadOk = false;
-      return;
-    }
-    firmwareUploadOk = Update.write(upload.buf, upload.currentSize) == upload.currentSize;
-    serviceUiDuringLongHttpTransfer();
-  } else if (upload.status == UPLOAD_FILE_END && firmwareUploadOk) {
-    firmwareUploadOk = Update.end(true);
-  } else if (upload.status == UPLOAD_FILE_ABORTED) {
-    Update.abort();
-    firmwareUploadOk = false;
-  }
-}
-
-void handleFirmwareStageUploadData() {
-  HTTPUpload &upload = webServer.upload();
-  if (upload.status == UPLOAD_FILE_START) {
-    String lowerName = upload.filename;
-    lowerName.toLowerCase();
-    firmwareStageOk = requestAuthorized() && sdReady && lowerName.endsWith(".bin");
-    firmwareStageBytes = 0;
-    SD.remove(FIRMWARE_STAGE_PATH);
-    if (firmwareStageOk) firmwareStageFile = SD.open(FIRMWARE_STAGE_PATH, FILE_WRITE);
-    firmwareStageOk = firmwareStageOk && (bool)firmwareStageFile;
-    Serial.printf("Firmware stage: %s\n", upload.filename.c_str());
-  } else if (upload.status == UPLOAD_FILE_WRITE && firmwareStageOk) {
-    if ((firmwareStageBytes == 0 && (upload.currentSize < 36 || !isApplicationImage(upload.buf))) ||
-        firmwareStageBytes + upload.currentSize > 3300000UL) {
-      firmwareStageOk = false;
-    } else {
-      firmwareStageOk = firmwareStageFile.write(upload.buf, upload.currentSize) == upload.currentSize;
-      if (firmwareStageOk) firmwareStageBytes += upload.currentSize;
-    }
-    serviceUiDuringLongHttpTransfer();
-  } else if (upload.status == UPLOAD_FILE_END) {
-    if (firmwareStageFile) firmwareStageFile.close();
-    firmwareStageOk = firmwareStageOk && firmwareStageBytes >= 65536UL;
-    if (!firmwareStageOk) SD.remove(FIRMWARE_STAGE_PATH);
-  } else if (upload.status == UPLOAD_FILE_ABORTED) {
-    if (firmwareStageFile) firmwareStageFile.close();
-    SD.remove(FIRMWARE_STAGE_PATH);
-    firmwareStageOk = false;
-    firmwareStageBytes = 0;
-  }
-}
-
-void handleFirmwareInstall() {
-  if (!requestAuthorized()) {
-    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
-    return;
-  }
-  if (!sdReady || !SD.exists(FIRMWARE_STAGE_PATH)) {
-    sendJson(404, "{\"ok\":false,\"error\":\"Upload a firmware .bin before installing\"}");
-    return;
-  }
-  File file = SD.open(FIRMWARE_STAGE_PATH, FILE_READ);
-  size_t total = file ? file.size() : 0;
-  if (!file || total < 65536UL || file.read() != 0xE9 || !file.seek(0)) {
-    if (file) file.close();
-    sendJson(400, "{\"ok\":false,\"error\":\"The staged file is not an ESP32 firmware image\"}");
-    return;
-  }
-  // Instrumented because "firmware install failed" told us nothing: the image
-  // on the card is CRC-verified by the chunked upload, and the file is
-  // structurally valid, yet esp_ota_end() reported "invalid segment length".
-  // Each stage now says what it did, so the next failure is locatable rather
-  // than inferred.
-  //
-  // Any leftover state from an earlier aborted attempt is cleared first -
-  // Update is a singleton and a previous partial run can make begin() fail in
-  // ways the old code reported only as a generic failure at the very end.
-  Update.abort();
-  Serial.printf("Firmware install: staged %u bytes, heapFree=%u\n",
-                (unsigned)total, (unsigned)ESP.getFreeHeap());
-
-  /*
-    Validate the staged image BEFORE erasing the OTA partition.
-
-    "Could Not Activate The Firmware" is what Update reports when every byte
-    was written but esp_ota_set_boot_partition() then refused the result - and
-    it says nothing about why. On real hardware the staged file turned out to
-    be a size that matched no build at all, i.e. truncated in transfer, which
-    the legacy upload endpoint cannot detect because it only checks the first
-    byte is 0xE9 and that the total is under a cap.
-    An ESP32 image describes its own length: a 24-byte header, then
-    segment_count records of (load_addr, length, data). Walking those is cheap
-    and catches truncation or the wrong chip; isApplicationImage() catches a
-    complete factory image offered in place of an app image. All of these
-    otherwise cost a full erase-and-write cycle before failing with a message
-    that does not name the cause.
-  */
-  {
-    uint8_t head[36];
-    if (file.read(head, sizeof(head)) != sizeof(head) || !file.seek(0)) {
-      file.close();
-      sendJson(400, "{\"ok\":false,\"error\":\"Could not read the firmware header\"}");
-      return;
-    }
-    uint16_t chipId = (uint16_t)head[12] | ((uint16_t)head[13] << 8);
-    uint8_t segments = head[1];
-    // 0x0009 is ESP32-S3. A .bin built for another target writes cleanly and
-    // then cannot be activated, which looks identical to a corrupt upload.
-    if (head[0] != 0xE9 || chipId != 0x0009 || segments == 0 || segments > 16) {
-      file.close();
-      Serial.printf("Firmware install: rejected - magic=0x%02X chip=0x%04X segments=%u\n",
-                    head[0], chipId, segments);
-      sendJson(400, "{\"ok\":false,\"error\":\"Not an ESP32-S3 application image\"}");
-      return;
-    }
-    if (!isApplicationImage(head)) {
-      file.close();
-      Serial.println("Firmware install: rejected - not an application image");
-      sendJson(400, String("{\"ok\":false,\"error\":\"") + NOT_APPLICATION_IMAGE_ERROR + "\"}");
-      return;
-    }
-    size_t walk = 24;
-    bool structureOk = true;
-    for (uint8_t i = 0; i < segments && structureOk; i++) {
-      uint8_t segHead[8];
-      if (!file.seek(walk) || file.read(segHead, sizeof(segHead)) != sizeof(segHead)) {
-        structureOk = false;
-        break;
-      }
-      uint32_t segLen = (uint32_t)segHead[4] | ((uint32_t)segHead[5] << 8) |
-                        ((uint32_t)segHead[6] << 16) | ((uint32_t)segHead[7] << 24);
-      walk += 8 + segLen;
-      if (segLen > total || walk > total) structureOk = false;
-    }
-    file.seek(0);
-    if (!structureOk) {
-      file.close();
-      Serial.printf("Firmware install: image is incomplete - segments need more than "
-                    "the %u bytes staged\n", (unsigned)total);
-      sendJson(400, String("{\"ok\":false,\"error\":\"The uploaded firmware is incomplete "
-                           "(") + String((unsigned)total) + " bytes staged, but its segment "
-                           "table describes more). The upload was truncated - try again.\"}");
-      return;
-    }
-    Serial.printf("Firmware install: image valid (%u segments), starting OTA\n", segments);
-  }
-
-  bool ok = Update.begin(total, U_FLASH);
-  if (!ok) {
-    Serial.printf("Firmware install: Update.begin(%u) FAILED - %s\n",
-                  (unsigned)total, Update.errorString());
-    file.close();
-    sendJson(500, String("{\"ok\":false,\"error\":\"Could not start the update: ") +
-                  Update.errorString() + "\"}");
-    return;
-  }
-
-  // 4KB matches the flash sector size the OTA writer works in; the old 1KB
-  // reads meant four SD transactions per sector for a 2.4MB image.
-  static uint8_t buffer[4096];
-  size_t written = 0;
-  while (ok && file.available()) {
-    size_t count = file.read(buffer, sizeof(buffer));
-    if (!count) break;
-    size_t put = Update.write(buffer, count);
-    if (put != count) {
-      ok = false;
-      Serial.printf("Firmware install: write short at %u (asked %u, wrote %u) - %s\n",
-                    (unsigned)written, (unsigned)count, (unsigned)put, Update.errorString());
-      break;
-    }
-    written += put;
-    delay(0);
-  }
-  file.close();
-
-  // A silent short read leaves a truncated image that still starts with a
-  // valid header - which is exactly the shape of failure being chased here.
-  if (ok && written != total) {
-    ok = false;
-    Serial.printf("Firmware install: only %u of %u bytes reached flash\n",
-                  (unsigned)written, (unsigned)total);
-  }
-  if (ok) {
-    ok = Update.end(true);
-    if (!ok) {
-      Serial.printf("Firmware install: Update.end() FAILED after %u bytes - %s\n",
-                    (unsigned)written, Update.errorString());
-    }
-  }
-  if (!ok) {
-    String reason = Update.errorString();
-    Update.abort();
-    Serial.printf("Firmware install: FAILED (%s)\n", reason.c_str());
-    sendJson(500, String("{\"ok\":false,\"error\":\"Firmware installation failed after ") +
-                  String((unsigned)written) + " of " + String((unsigned)total) +
-                  " bytes: " + reason + "\"}");
-    return;
-  }
-  Serial.printf("Firmware install: OK, %u bytes written and verified\n", (unsigned)written);
-  SD.remove(FIRMWARE_STAGE_PATH);
-  sendJson(200, "{\"ok\":true,\"restarting\":true}");
-  restartPending = true;
 }
 
 void handleWebConfigUploadData() {
@@ -21988,7 +21801,6 @@ void configureWebServer() {
                       "\",\"bytes\":" + String((unsigned)chunkUploadBytes) + "}");
   }, handleChunkUploadData);
   webServer.on("/api/upload/verify", HTTP_POST, handleChunkUploadVerify);
-  webServer.on("/api/sd/format", HTTP_POST, handleSdRebuild);
   webServer.on("/api/factory-reset", HTTP_POST, handleFactoryReset);
   webServer.on("/api/sd/browse", HTTP_GET, handleSdBrowseList);
   webServer.on("/api/sd/download", HTTP_GET, handleSdBrowseDownload);
@@ -22016,22 +21828,6 @@ void configureWebServer() {
                     ? String("{\"ok\":true,\"path\":\"") + backupUploadPath + "\"}"
                     : "{\"ok\":false,\"error\":\"Backup upload failed\"}");
   }, handleBackupUploadData);
-  webServer.on("/api/firmware", HTTP_POST, []() {
-    if (!requestAuthorized()) webServer.send(403, "application/json", "{\"ok\":false}");
-    else {
-      sendJson(firmwareUploadOk ? 200 : 400,
-               firmwareUploadOk ? "{\"ok\":true,\"restarting\":true}" : "{\"ok\":false,\"error\":\"Firmware upload failed; use an ESP32-S3 .bin file\"}");
-      restartPending = firmwareUploadOk;
-    }
-  }, handleFirmwareUploadData);
-  webServer.on("/api/firmware/stage", HTTP_POST, []() {
-    if (!requestAuthorized()) webServer.send(403, "application/json", "{\"ok\":false}");
-    else sendJson(firmwareStageOk ? 200 : 400,
-                  firmwareStageOk
-                    ? String("{\"ok\":true,\"bytes\":") + firmwareStageBytes + "}"
-                    : "{\"ok\":false,\"error\":\"Firmware staging failed; select a valid ESP32 .bin file\"}");
-  }, handleFirmwareStageUploadData);
-  webServer.on("/api/firmware/install", HTTP_POST, handleFirmwareInstall);
   webServer.on("/api/webconfig", HTTP_POST, []() {
     if (!requestAuthorized()) webServer.send(403, "application/json", "{\"ok\":false}");
     else sendJson(webConfigUploadOk ? 200 : 400,
