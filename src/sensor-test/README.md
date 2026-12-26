@@ -1,57 +1,97 @@
-# Sensor Test
+# OpenRemote Sensor Test
 
-Hardware self-test firmware for the remote. It checks every display bus pin, the
-SD card and the microphone, prints a pass/fail report to the USB serial monitor
-(115200 baud), and then shows live sensor readings on the screen.
+Firmware that checks the remote's hardware, for a newly built board or to find a
+fault. It takes the place of the remote firmware while you test.
 
-To install it, open Studio, press **Detect**, then **Install Sensor Test**, and
-choose the file built below. The SD card, with the remote's settings, is not
-changed. Afterwards, choose the OpenRemote firmware on the same page and press
-**Install** to have everything back, except Bluetooth pairings and battery
-history.
+It is made for OpenRemote Rev 6.
 
-## Build
+OMOTE Rev 5 should work too, but is untested. It has no microphone, so that check
+fails there. See [Hardware compatibility](../../docs/HARDWARE.md).
 
-Needs [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/),
-and [Git](https://git-scm.com/downloads): the ESP32 platform this project uses
-(pioarduino) refuses to build without it.
-Run from the top of the repository.
+[Install](#install) · [Features](#features) · [For developers](#for-developers) ·
+[Credits](#credits)
 
-Windows:
+## Install
 
-```powershell
-.\src\sensor-test\build-windows.ps1
-```
+Download `OpenRemote_SensorTest_<version>.bin` from the
+[releases page](../../../../releases). In [Studio](../studio/README.md), open *Setup New
+Remote*, press **Detect**, then **Install Sensor Test**, and choose the file.
 
-Linux:
+**To go back**, [install the remote firmware](../studio/README.md#setting-up-a-brand-new-remote)
+again. The settings on the SD card are kept; Bluetooth pairings and battery history are
+lost.
 
-```sh
-./src/sensor-test/build-linux.sh
-```
+## Features
 
-The result is
-`releases/sensor-test/<version>/OpenRemote_SensorTest_<version>.bin`.
+**Checks once at every start**, and reports pass or fail over USB:
 
-`pio run` in this folder, or the PlatformIO buttons in Visual Studio Code, build
-the same firmware without copying it to `releases/`.
+- Display connection: every pin, and shorts between them
+- Display power control
+- SD card: writes, reads and deletes a small file
+- Microphone
 
-## Version
+To read the report, open a serial monitor at 115200 baud and press Reset on the remote.
+
+**Shows live on the screen:**
+
+- Whether the motion sensor, keypad chip, battery gauge and touch controller respond
+- Movement, microphone level, battery and touch position
+
+The infrared LED blinks every few seconds. Button presses are not shown.
+
+## For developers
+
+### What you need
+
+- [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/),
+  or the pioarduino extension for Visual Studio Code, which includes it.
+- [Git](https://git-scm.com/downloads). The ESP32 platform this project uses
+  (pioarduino) refuses to build without it.
+
+### Build scripts
+
+Run from the top of the repository. No IDE is needed.
+
+| Windows | Linux |
+|---|---|
+| `.\src\sensor-test\build-windows.ps1` | `./src/sensor-test/build-linux.sh` |
+
+The script builds the firmware, checks it, and puts
+`OpenRemote_SensorTest_<version>.bin` in `releases/sensor-test/<version>/`.
+
+The first build downloads the ESP32 tools (several GB). They are kept in
+`src/sensor-test/.platformio` (not in Git), apart from the remote's: the remote
+compiles its own ESP32 framework libraries, while the sensor test uses the standard
+ones.
+
+### Visual Studio Code and the command line
+
+Open this folder (`src/sensor-test`) in Visual Studio Code, or run the commands in it:
+
+| Toolbar | Command | Does |
+|---|---|---|
+| Checkmark | `pio run` | Compiles the firmware |
+| Right arrow | `pio run --target upload` | Compiles and uploads over USB |
+| - | `pio device monitor --baud 115200` | Opens the serial monitor |
+
+The toolbar's serial monitor (plug) uses the wrong speed, 460800, and shows unreadable
+text. Use the command instead.
+
+If the wrong serial port is used, add `--upload-port` or `--port` with the right one.
+
+### Project layout
+
+- `Sensor_Test.ino` is the source. `pio_src/` only wraps it for PlatformIO.
+- `platformio.ini` holds the settings for the hardware and pins the display library.
+- `partitions.csv` divides the flash. It is a copy of the remote's; keep the two the
+  same.
+
+### Version
 
 Change it in [`version.ini`](version.ini) only, and describe the change in
-[`CHANGELOG.md`](CHANGELOG.md).
+[`CHANGELOG.md`](CHANGELOG.md), which holds the version history.
 
-## ESP32 tools
+## Credits
 
-The sensor test and the remote use the same version of the ESP32 platform but
-not the same framework libraries: the remote compiles its own, with power
-management on, and the sensor test uses the stock ones. PlatformIO keeps one
-copy per tools folder, so each project has its own, set as `core_dir` in its
-`platformio.ini`:
-
-| Project | Tools folder |
-|---|---|
-| Remote | `src/remote/.platformio` |
-| Sensor test | `src/sensor-test/.platformio` |
-
-The first build downloads several GB. After that, building one never affects the
-other. The folders are not in Git; deleting one only means downloading it again.
+This is a fork of [OpenRemote](https://github.com/LORDSn1per/OpenRemote-Firmware) by
+LORDSn1per, based on its Sensor Test 2.10.
