@@ -1,0 +1,7 @@
+{
+  "hardware": "OMOTE Rev 5",
+  "chip": "ESP32-S3",
+  "flashSize": "16MB",
+  "flashMode": "dio",
+  "flashFrequency": "80m"
+}

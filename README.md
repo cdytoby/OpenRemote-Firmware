@@ -1,355 +1,207 @@
-<div align="center">
-  <img src="docs/images/openremote-rev6.jpg" alt="OpenRemote Rev 6 — universal, powerful, open, for everyone" width="100%">
-
-  ### Build your remote. Keep it local.
-
-  A universal remote you own outright — no cloud, no accounts, no app store.
-  Design it on your computer, configure it from your phone, and control
-  everything in the room from the remote itself.
-
-  <a href="#download">Download</a> ·
-  <a href="#the-software">The software</a> ·
-  <a href="#smart-home">Smart home</a> ·
-  <a href="https://github.com/LORDSn1per/OpenRemote-Hardware">Hardware</a> ·
-  <a href="#how-it-fits-together">How it fits together</a>
-</div>
-
----
-
-## You never have to write code
-
-Everything is done through **OpenRemote Studio** on your computer or
-**WebConfig** in a browser. Adding devices, building activities, designing
-screens, changing icons and themes, and installing new firmware are all
-point-and-click. The source in this repository is here because the project is
-open, not because you are expected to compile it.
-
----
-
-## New — the entire Logitech Harmony IR database, on your remote
-
-> **OpenRemote can now store ALL of the Logitech Harmony IR database: 257,210
-> devices with over 13 million IR commands.**
->
-> It sits on the remote's own SD card alongside the Flipper, IRDB and LIRC
-> devices, giving 271,761 devices in a single 129 MB file. Search it straight
-> from WebConfig, with no computer attached. Type a brand and model, for
-> example *Sony KDL* or *Hisense 85S8*, and the remote answers in about a
-> second.
->
-> **You need the latest versions for this:**
-> - **OpenRemote Studio 2.88** builds the database. In *IRDB Builder*, tick
->   *Logitech Harmony* and press *Build*.
-> - **WebConfig 3.45 or newer** searches it and adds devices to your remote.
-> - **Remote firmware 5.86 or newer** reads it.
->
-> Older firmware and WebConfig cannot read the new database format, so update
-> all three. Harmony devices with no codes the remote's infrared can send are
-> left out.
-
----
-
-## Download
-
-Every link below points to the **newest published build**. The filenames include
-their version numbers; bookmark this page or the Latest Builds page rather than
-an individual versioned file.
-
-### Get started — install this first
-
-| | Download |
-|---|---|
-| **macOS** — Intel and Apple Silicon | [**OpenRemote Studio for macOS**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-macOS.zip) |
-| **Windows** — 10 and 11 | [**OpenRemote Studio for Windows**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Windows.zip) |
-| **Linux** — x86_64 | [**OpenRemote Studio for Linux**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Studio-2.88-Linux.AppImage) |
-
-> On Windows, unzip the **whole folder** and run the `.exe` from inside it — the
-> app and runtime folders must stay beside it.
-
-### Firmware and configurator
-
-Studio installs these for you, so you only need them for a manual update.
-
-| | Download |
-|---|---|
-| Remote firmware — ESP32-S3 | [**OpenRemote-Remote-Firmware-6.12.bin**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Remote-Firmware-6.12.bin) |
-| Dock firmware — ESP32-C3 | [**OpenRemote-Dock-Firmware-1.84.bin**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-Dock-Firmware-1.84.bin) |
-| WebConfig — browser configurator | [**OpenRemote-WebConfig-3.50.html**](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest/download/OpenRemote-WebConfig-3.50.html) |
-
-**[See all downloads and version numbers →](https://github.com/LORDSn1per/OpenRemote-Firmware/releases/latest)**
-
----
-
-## The software
-
-### OpenRemote Studio — the desktop toolkit
-
-<img src="docs/images/openremote-studio.jpg" alt="OpenRemote Studio" width="100%">
-
-Sets up a new remote from a blank board, builds the infrared database, and
-repairs a remote that will not start. This is the tool that turns a bare
-circuit board into a working remote.
-
-[Read more →](studio/README.md)
-
-### WebConfig — configure from any screen
-
-<img src="docs/images/openremote-webconfig.jpg" alt="OpenRemote WebConfig" width="100%">
-
-Served by the remote itself over your Wi-Fi. Open its address on a laptop or
-phone and design screens, build activities and macros, assign the physical
-buttons, and change icons and themes — with the remote updating live as you
-work. Nothing to install, and it works on any device with a browser.
-
-**The whole infrared database lives on the remote's own SD card.** Copy it
-across from the browser, then search all 271,000-plus devices, including the
-entire Logitech Harmony database, straight from
-WebConfig — no computer and no Studio needed. The searching happens on the
-remote and the matching devices come straight from its SD card, with no Wi-Fi
-needed, so a brand with hundreds of models is a list you scroll, not a download. Click any command to
-fire the real infrared through the remote or the dock, so you can confirm a
-code set before you keep it.
-
-Also in the browser: a file manager for the SD card, complete backups written
-by the remote itself and restored the same way, and a one-file export for any
-single device — infrared, RF433, Homebridge, MQTT or Bluetooth — that can be
-imported into another remote.
-
-[Read more →](webconfig/README.md)
-
-### Remote firmware — on-device control
-
-<img src="docs/images/openremote-rev6.jpg" alt="OpenRemote Rev 6 remote firmware" width="100%">
-
-Runs on the remote: a colour touchscreen, physical buttons, infrared, Bluetooth
-for Android TV and Chromecast — including voice search through the built-in
-microphone — plus Wi-Fi for Home Assistant, MQTT and Homebridge.
-
-#### On the screen
-
-<table>
-  <tr>
-    <td align="center" width="33%"><img src="docs/images/screen-settings-home.png" alt="Settings home with the battery card and connection switches" width="100%"><br><sub><b>Settings</b> — battery at a glance, then every connection one tap away</sub></td>
-    <td align="center" width="33%"><img src="docs/images/screen-display-settings.png" alt="Display settings with sliders, switches and dropdowns" width="100%"><br><sub><b>Display</b> — large slider knobs that are easy to grab</sub></td>
-    <td align="center" width="33%"><img src="docs/images/screen-brightness-panel.png" alt="Brightness panel over the Activities page" width="100%"><br><sub><b>Brightness panel</b> — tap the status pill from any page</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/images/screen-charging.png" alt="Charging animation showing 100 percent" width="100%"><br><sub><b>Charging</b> — shown for a few seconds when you plug in</sub></td>
-    <td align="center"><img src="docs/images/screen-backup-restore.png" alt="Backup and Restore page listing saved backups" width="100%"><br><sub><b>Backup / Restore</b> — full backups saved to the SD card, restored with one tap</sub></td>
-    <td align="center"><img src="docs/images/screen-backup-progress.png" alt="Backup progress started from Studio" width="100%"><br><sub><b>Progress</b> — shown on the remote, whether started from Studio, WebConfig or the remote itself</sub></td>
-  </tr>
-</table>
-
-#### Widgets
-
-Live tiles that redraw themselves from real data: **Weather**, **Battery** and
-**Media** from the library, or widgets you build yourself. Every widget comes in
-two sizes — **large**, three columns and two rows, or **slim**, a single row the
-height of a button. A slim widget keeps each element's headline value and leaves
-out media artwork. Tap any widget to open it full screen.
-
-**Custom widgets.** Combine up to three elements — **time and date**,
-**weather**, **battery** and **media** — into one widget, give it a name and a
-Widget Wallpaper, and place it large or slim. The time element can put the date
-before or after the time. A media element that shares a widget can:
-
-- **show only while something is playing** — the other elements fill the widget
-  until playback starts, then the media slides in beside them;
-- **take over the whole widget while playing** — the media slides across to show
-  the title, progress and artwork, and hands back when playback stops.
-
-**Auto hiding.** A media-only widget can take up no rows at all while nothing is
-playing. When playback starts it grows into place from its top edge and smoothly
-pushes everything below it down by its one or two rows; when playback stops the
-page closes up again. The screen designer always shows it at full size.
-
-With a dock paired, the weather is fetched and kept by the dock, and the remote
-only asks for it while a weather widget is on screen — so the remote's own Wi-Fi
-stays off.
-
-<table>
-  <tr>
-    <td align="center" width="33%"><img src="docs/images/screen-custom-widgets.png" alt="Custom widgets for time, weather and battery, large and slim" width="100%"><br><sub><b>Custom widgets</b> — time, weather and battery, large and slim</sub></td>
-    <td align="center" width="33%"><img src="docs/images/screen-widget-media-idle.png" alt="A widget with media hidden while nothing plays" width="100%"><br><sub><b>Nothing playing</b> — weather and battery fill the widget</sub></td>
-    <td align="center" width="33%"><img src="docs/images/screen-widget-media-playing.png" alt="Media taking over the widget while playing" width="100%"><br><sub><b>Playing</b> — media slides in and takes the widget over</sub></td>
-  </tr>
-</table>
-
-<img src="docs/images/webconfig-custom-widget-editor.png" alt="The custom widget editor in WebConfig" width="100%">
-
-<sub><b>Built in WebConfig</b> — pick the elements, name and wallpaper, and preview <i>Nothing playing</i> and <i>Playing</i> before you save.</sub>
-
-#### Button shortcuts
-
-Two button combinations work from anywhere, whatever page the remote is showing
-and whatever the buttons are bound to. Both also fire the buttons' own normal
-commands, so use keys whose commands are harmless to send.
-
-| Hold | Does |
-|---|---|
-| **Stop + Forward** together | Jumps straight into Settings and takes touch out of the way, so the D-pad and OK navigate the menus. Press Back from the Settings home to leave again. |
-| **Red + Blue** for 7 seconds | Restores the safe Adafruit display settings and reboots immediately, with no confirmation. |
-
-The Red + Blue reset exists for a screen you cannot read — the wrong panel
-driver, inverted colours, a bus clock the fitted panel will not take. A
-confirmation dialog on an unreadable screen would be no help, so there isn't
-one; holding two specific keys for seven seconds is the confirmation. It restores
-the Adafruit module, colour inversion off, the Arduino_GFX driver, a 20 MHz LCD
-clock, double buffering and default pressure — the combination that works on
-every supported panel. Nothing else is touched: your activities, devices, Wi-Fi
-and pairings are all left alone.
-
-If the screen is readable, **Settings > Display > LCD** is the better route. It
-sets a whole matched configuration for Adafruit, BuyDisplay-ILI9341 or
-BuyDisplay-ST7789V and asks before restarting, and cancelling changes nothing.
-
-[Read more →](remote/README.md)
-
-### Dock firmware — reach the rooms the remote cannot
-
-<img src="docs/images/openremote-dock-rev6.jpg" alt="OpenRemote Rev 6 Dock" width="100%">
-
-Mains powered, sits with your equipment, and relays commands from the remote
-over its own radio link. It fires infrared into a closed cabinet or a second
-room, and sends **RF433** to gates, garage doors and sockets by learning the
-signal from your existing remote.
-
-It can also carry your **Home Assistant**, **MQTT** and **Homebridge**
-commands, and they arrive noticeably faster. Because it is mains powered it
-stays joined to your Wi-Fi permanently, so a command goes out on an
-already-open connection — where the remote, running on a battery, must wake its
-radio and join the network first.
-
-That permanent connection buys something the remote cannot do alone: the dock
-holds a Home Assistant WebSocket and an MQTT subscription open, so a tile
-showing whether a light is on stays right even while the remote sleeps. All of
-it is optional and off until you turn it on.
-
-It also keeps the **time and weather** for the remote. The dock syncs the clock
-and fetches the forecast on its always-on connection, holding only the newest
-reading, and the remote asks for it only when it is needed — a weather widget on
-screen, or its daily clock sync — so the remote's Wi-Fi stays off. The status
-LED's **brightness** is set from WebConfig.
-
-Update it whichever way suits: **wirelessly from WebConfig**, or **over USB
-from Studio**.
-
-[Read more →](dock/README.md)
-
----
-
-## Smart home
-
-Three integrations, each answering a different question. Turn on whichever you
-use — they are independent, and none of them requires the others.
-
-### Home Assistant
-
-OpenRemote reads your entity list straight from the server, so you tick the
-lights, switches and scenes you want rather than typing anything. A light
-arrives already knowing what it is and how to turn it on.
-
-Tiles show **live state** — a light tile reads *on* or *off* from the server
-rather than assuming your last press worked, and a cover reads *open*, because
-Home Assistant does not use the same word for every kind of thing.
-
-You need a **long-lived access token**, created at the bottom of your Home
-Assistant profile page. It is stored on the remote itself and never appears in
-a backup file.
-
-### MQTT
-
-A broker is a message noticeboard on your network. OpenRemote publishes a topic
-and a payload, and anything listening reacts. It reaches hardware no hub knows
-about — a bare ESP32 in the shed, a Tasmota plug, an MQTT-native doorbell — and
-needs no hub at all.
-
-Give a button a **state topic** as well and its tile shows the last value the
-broker reported, so a garage button can read *OPEN*.
-
-### Homebridge
-
-Import accessories from a Homebridge server on your network, the same way as
-Home Assistant entities. Useful if Homebridge is already your hub.
-
-### With or without the dock
-
-Every one of these works without a dock. Each has a switch deciding whether the
-**dock** or the **remote** does the talking, and the settings page tells you
-what the choice costs in your particular setup:
-
-| | Through the dock | From the remote |
-|---|---|---|
-| Sending a command | Immediate | A few seconds to wake Wi-Fi |
-| Live tile state | Arrives the moment it changes, even while the remote sleeps | Polled every few seconds, only while the screen is awake |
-| Battery | Costs nothing | Costs Wi-Fi time |
-
----
+# OpenRemote Firmware
+
+Firmware and tools for an open-source universal remote with a touchscreen and
+physical buttons. It controls TVs, amplifiers, media players and smart home
+devices over infrared, Bluetooth and Wi-Fi.
+
+- Set up by point and click; no programming.
+- Runs locally: no cloud, no account.
+- Settings, screens and the infrared database are on the remote's own SD card.
+
+This is a fork of the [original OpenRemote](https://github.com/LORDSn1per/OpenRemote-Firmware).
+See [Compare to the original](#compare-to-the-original) before
+mixing files from both.
+
+[Hardware](#hardware) · [Components](#components) · [Features](#features) ·
+[Getting started](#getting-started) · [Updating](#updating) ·
+[Compare to the original](#compare-to-the-original) · [Development](#development)
 
 ## Hardware
 
-Boards, schematics, cases and build instructions live in a separate repository:
-
-<div align="center">
-
-### [**OpenRemote Hardware →**](https://github.com/LORDSn1per/OpenRemote-Hardware)
-
-</div>
-
----
-
-## How it fits together
-
-    Studio (computer) ──USB──►  Remote  ◄──Wi-Fi──► WebConfig (browser)
-                                   │
-                                   ├── infrared ──► your equipment
-                                   ├── Bluetooth ─► Android TV / Chromecast
-                                   ├── Wi-Fi ─────► Home Assistant / MQTT / Homebridge
-                                   └── radio ─────► Dock ──► infrared + RF433
-                                                      │
-                                                      └──► the same smart home,
-                                                           faster, and always on
-
-**Studio** does the jobs needing a cable: first setup, recovery, and the
-infrared database. **WebConfig** does everything else, wirelessly. The
-**dock** extends the remote's reach without extending your arm.
-
----
-
-## For developers
-
-| Component | Version | Source |
+| Board | Works? | Hardware files |
 |---|---|---|
-| Remote firmware — ESP32-S3 | 6.12 | [`remote/`](remote/) |
-| Dock firmware — ESP32-C3 | 1.84 | [`dock/`](dock/) |
-| WebConfig | 3.50 | [`webconfig/`](webconfig/) |
-| OpenRemote Studio | 2.88 | [`studio/`](studio/) |
+| **OpenRemote Rev 6** | Yes; the board this firmware is made for | [OpenRemote Hardware](https://github.com/LORDSn1per/OpenRemote-Hardware) |
+| **OMOTE Rev 5** | Should work, without voice search: it has no microphone. Not tested with the current versions | [OMOTE Hardware](https://github.com/OMOTE-Community/OMOTE-Hardware) |
+| **OMOTE Rev 1 to 4** | No: different processor, no SD card | Use the [OMOTE firmware](https://github.com/OMOTE-Community/OMOTE-Firmware) |
 
-    remote/       ESP32-S3 remote firmware (PlatformIO)
-    dock/         ESP32-C3 dock firmware (PlatformIO)
-    webconfig/    single-file HTML configurator
-    studio/       desktop app sources (Mac, Windows, Linux)
-    sd-card/      template of the remote's SD card
-    tools/ docs/  build helpers and notes
-    releases/     archived builds, one per version (not in git)
+> **Battery:** the plus and minus pins of the battery connector are swapped
+> between Rev 5 and Rev 6. Check the polarity before moving a battery from one to
+> the other.
 
-Both firmwares build with [PlatformIO](https://platformio.org/):
+The remote also needs a microSD card. More in [Hardware compatibility](docs/HARDWARE.md).
 
-    cd remote && pio run -t upload
-    cd dock/firmware && pio run -t upload
+## Components
 
-The remote and dock share an ESP-NOW wire format whose every struct is pinned
-by `static_assert` in **both** firmwares, which is why they live in one
-repository — a field added to one and not the other fails the build instead of
-letting the two misread each other on air.
+| Component | What it is |
+|---|---|
+| [Remote firmware](src/remote/README.md) | Runs on the remote: screen, buttons, infrared, Bluetooth, Wi-Fi |
+| [Studio](src/studio/README.md) | Desktop app for Windows and Linux. Installs the firmware over USB, builds the infrared database, repairs a remote |
+| [WebConfig](src/webconfig/README.md) | Web page served by the remote. Everyday setup from a computer or phone |
+| [Sensor Test](src/sensor-test/README.md) | Optional firmware that checks the hardware of a new board |
 
----
+    Studio (computer) ──USB──► Remote ◄──Wi-Fi──► WebConfig (browser)
+                                 │
+                                 ├── infrared ──► TV, amplifier, ...
+                                 ├── Bluetooth ─► Android TV, Chromecast
+                                 └── Wi-Fi ─────► Home Assistant, MQTT, Homebridge
 
-<div align="center">
+## Features
 
-**Open. Powerful. Yours.**
+### Remote firmware
 
-A fork of [OMOTE](https://github.com/OMOTE-Community/OMOTE-Firmware), grown
-into its own firmware, configurator and desktop toolkit.
+- Activities, devices and macros on a colour touchscreen
+- Infrared sending, and learning from an existing remote
+- Bluetooth control of Android TV and Chromecast, with voice search
+- Home Assistant, MQTT and Homebridge, with live state on the buttons
+- Widgets for time, weather, battery, power use and media
+- Backup and restore on the SD card
+- Wakes when picked up, sleeps to save the battery
 
-</div>
+### Studio
+
+- Sets up a new remote: firmware, SD card, WebConfig and icons
+- Updates the firmware and keeps all settings
+- Builds an infrared database of many devices from five sources, Logitech Harmony
+  included
+- Repairs a remote that does not start, and formats its SD card
+- Restores a backup made with WebConfig or on the remote, and factory settings
+
+### WebConfig
+
+- Screen designer with a live preview on the remote
+- Activities, macros and physical button assignment
+- Search in the infrared database, and test commands before adding them
+- Own icons, themes and widgets
+- Backup and restore, and export of single devices
+- SD card file manager
+
+### Sensor Test
+
+- Checks the display connection, SD card and microphone
+- Shows live sensor, battery and touch readings
+
+## Getting started
+
+You need an assembled remote, a microSD card, a USB cable, and a Windows (10 or
+11) or Linux (x86_64) computer.
+
+**1. Download** the newest of each from the [releases page](../../releases):
+
+| File | What it is |
+|---|---|
+| `OpenRemote-Studio-<version>-Windows.zip` or `-Linux.tar.gz` | Studio |
+| `OpenRemote_<version>.bin` | Remote firmware |
+| `OpenRemote_WebConfig_<version>.html` | WebConfig |
+
+**2. Start Studio.** Extract the whole folder and start `OpenRemote Studio`. It
+opens in your browser.
+
+**3. Install.** Put the SD card in the remote and connect it over USB. In *Setup
+New Remote*, choose the USB port, press **Detect**, choose the firmware and
+WebConfig files, and press **Install**.
+
+**4. Connect to Wi-Fi.** On the remote, open *Settings → Wi-Fi* and join your
+network.
+
+**5. Open WebConfig.** Scan the QR code in *Settings → Wi-Fi Config*, or type the
+address shown there into a browser. Add your devices and design your screens.
+
+**6. Add the infrared database** (optional). Build it in Studio's *IRDB Builder*,
+then copy it to the remote with WebConfig.
+
+Details and help: [Studio](src/studio/README.md) ·
+[WebConfig](src/webconfig/README.md)
+
+## Updating
+
+- **Firmware:** in Studio, *Recovery → Update Firmware*, over USB. All settings
+  are kept.
+- **WebConfig:** in WebConfig, *Settings → WebConfig*, and choose the new `.html`.
+- **Studio:** replace its folder with the new one.
+
+Make a backup in WebConfig before larger changes. Keep the file private: it contains
+your Wi-Fi passwords and logins in readable form.
+
+## Compare to the original
+
+This fork is based on these versions of the original:
+
+| Component | Based on |
+|---|---|
+| Remote firmware | 6.12 |
+| Studio | 2.88 |
+| WebConfig | 3.50 |
+| Sensor Test | 2.10 |
+
+### What changed
+
+**New**
+
+- Device buttons: a button on an activity's page that hands all physical buttons to
+  one device, and back
+- *Stay connected* in the remote's Wi-Fi settings keeps Wi-Fi on all the time, at
+  the cost of battery life
+- Wi-Fi symbol in the remote's status bar
+- Studio can format the SD card inside the remote
+
+**Different**
+
+- Firmware is one file, for new remotes and for updates
+- Firmware is installed over USB with Studio only, no longer over Wi-Fi
+- Studio shows a console window on Windows, and is a `.tar.gz` instead of an AppImage
+  on Linux
+- Sensor Test is a separate download, no longer included in Studio
+
+**Removed**
+
+- Studio for macOS
+- *Format SD Card* in WebConfig, which only deleted folders; use Studio instead
+- The dock's firmware; use the
+  [original's](https://github.com/LORDSn1per/OpenRemote-Firmware/releases)
+
+The project was also restructured for easier maintenance: one folder per component,
+each with its own build scripts and version.
+
+### Mixing files from both
+
+Best use the firmware, Studio and WebConfig from the same project. If you mix them:
+
+| | Original firmware | This firmware |
+|---|---|---|
+| **Original Studio** | Works | Only installs the firmware; refuses everything on the SD card, because it cannot read a version such as 7.0.0 |
+| **This Studio** | Only updates a remote that already works; cannot set up a new one or format the SD card | Works |
+| **Original WebConfig** | Works | Works, except *Install Firmware* and *Format SD Card*; no device buttons |
+| **This WebConfig** | Works, except device buttons | Works |
+
+This comes from comparing the source code with the versions above; not every
+combination was tried on a remote. The infrared database is the same in both
+projects.
+
+> **Coming from the original:** install this firmware over USB with Studio, never
+> over Wi-Fi with the original WebConfig. The original firmware accepts the file but
+> writes it to the wrong place.
+
+## Development
+
+    src/          the components; each README explains how to build it
+    docs/         hardware notes, to-do list
+    releases/     finished builds (not in Git)
+
+Each component has its own version, following [semantic versioning](https://semver.org):
+`major.minor.patch`, such as `7.0.0`. Raise
+
+- **major** when it no longer works with an older version of another component, or
+  with existing settings
+- **minor** for new features
+- **patch** for fixes
+
+Versions before 7.0.0 (firmware), 3.0.0 (Studio and Sensor Test) and 4.0.0 (WebConfig)
+had two numbers.
+
+Open tasks are in the [to-do list](docs/TODO.md).
+
+## Credits
+
+Based on [OpenRemote](https://github.com/LORDSn1per/OpenRemote-Firmware) by
+LORDSn1per, which grew out of [OMOTE](https://github.com/OMOTE-Community), an open
+universal remote. OMOTE's license is in [docs/OMOTE-LICENSE](docs/OMOTE-LICENSE).
