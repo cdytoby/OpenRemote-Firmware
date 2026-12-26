@@ -51,6 +51,19 @@ Newest first. The version itself is set in `version.ini`.
   restarts once after pairings were restored.
 - A backup that would miss a file, because it could not be read or memory ran
   out, now fails instead of being saved incomplete.
+- An activity starts with a tap anywhere on it, instead of sliding its icon to the
+  right. This also applies to activities placed on an activity's page. A swipe that
+  starts on an activity now changes the page.
+- The Power button is assigned in WebConfig like the other buttons, per activity and
+  per device. It no longer turns everything off and leaves the activity; unassigned, it
+  does nothing. Assign *Remote > All Off* to any button to get that back. New devices
+  with a command such as Power get it assigned automatically.
+- Fixed: a macro assigned to a physical button did nothing. WebConfig offered it, but the
+  firmware ignored it.
+- WebConfig shows which devices the power memory has as on, and *Mark ON* and *Mark OFF*
+  correct it (poweredOn in /api/status, and POST /api/devices/power).
+- Holding Power for seven seconds still restarts the remote. Pressing it also sends
+  what it is assigned to.
 - New USB command ORUSB BACKUP, and ORUSB READ of backups in larger blocks, for
   *Backup* in Studio 3.1.0.
 

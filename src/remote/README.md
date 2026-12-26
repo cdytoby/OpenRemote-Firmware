@@ -48,6 +48,9 @@ before deep sleep, and reads that copy only when its flash has been erased.
 
 - **Device buttons**: a button on an activity's page that hands all physical buttons
   to one device; tap it again to hand them back
+- **Tap to activate**: an activity starts with a tap instead of a slide
+- **Power button**: assignable like the other buttons, instead of always turning
+  everything off and leaving the activity
 - **Stay connected**: an option in *Settings → Wi-Fi* that keeps Wi-Fi on all the
   time, at the cost of battery life
 - **Wi-Fi symbol** in the status bar while connected
@@ -160,17 +163,31 @@ one.
 
 ### Testing
 
-```sh
-python src/remote/test/run.py
-```
+This tests parts of the firmware on the computer, without a remote. It compiles the
+functions out of `OpenRemote_1.0.ino` with a pretend remote.
 
-This tests how settings, Bluetooth pairings and battery history are read from and written
-to the SD card, on the computer and without a remote. It compiles the functions out of
-`OpenRemote_1.0.ino` with a pretend SD card. It needs Python, a C++ compiler (g++, clang++
-or Visual Studio with C++), and one finished build, which downloads ArduinoJson.
+| You need | Windows | Linux |
+|---|---|---|
+| Python 3.10 or newer, no extra packages | [python.org](https://www.python.org) | usually installed, as `python3` |
+| A C++ compiler | Visual Studio or its Build Tools, with *Desktop development with C++*; or g++ or clang++ | g++ or clang++, such as `sudo apt install g++` |
+| One finished build, which downloads ArduinoJson | `.\src\remote\build-windows.ps1` | `./src/remote/build-linux.sh` |
 
-A new test is a `check(...)` in `test/settings_test.cpp`. If a tested function is renamed
-or moved, `run.py` says which marker to update.
+Then run from the repository root. Only the name of Python differs, because many Linux
+systems have no `python`:
+
+| Windows | Linux |
+|---|---|
+| `python src/remote/test/run.py` | `python3 src/remote/test/run.py` |
+
+It tests:
+
+- `test/settings_test.cpp`: how settings, Bluetooth pairings, battery history and backups
+  are read from and written to the SD card
+- `test/buttons_test.cpp`: what the physical buttons send, macros and *All Off* on them,
+  automatic assignment, and the power memory
+
+The screen and touch are not tested. A new test is a `check(...)` in one of these files. If
+a tested function is renamed or moved, `run.py` says which marker to update.
 
 ### Project layout
 
