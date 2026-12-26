@@ -102,8 +102,8 @@ automatically.
 
 | Firmware | Works? |
 |---|---|
-| This fork's | Yes. Assigning the Power button and *All Off* need 7.1.0 |
-| The original's 6.12 | Yes, except device buttons, which need 6.14, and assigning the Power button and *All Off*, which need 7.1.0 |
+| This fork's | Yes. Assigning the Power button, *All Off*, and the ON/OFF state under *Power memory* need 7.1.0 |
+| The original's 6.12 | Yes, except device buttons, which need 6.14, and assigning the Power button, *All Off* and the ON/OFF state under *Power memory*, which need 7.1.0 |
 
 The infrared database needs firmware 5.86 or newer. More in
 [Compare to the original](../../README.md#compare-to-the-original).
@@ -124,6 +124,7 @@ server, where every extra request is slow.
     release-webconfig.sh         makes a release on Linux
     test-webconfig-upload.cjs    tests the upload code, with Node.js
     test-webconfig-sync.cjs      tests which settings a sync sends, with Node.js
+    test-webconfig-browser.cjs   clicks through WebConfig in a hidden browser
 
 ### Making a release
 
@@ -145,7 +146,14 @@ With [Node.js](https://nodejs.org) installed, run from the repository root:
 ```sh
 node src/webconfig/test-webconfig-upload.cjs src/webconfig/WebConfig.html
 node src/webconfig/test-webconfig-sync.cjs src/webconfig/WebConfig.html
+node src/webconfig/test-webconfig-browser.cjs src/webconfig/WebConfig.html
 ```
+
+The last one needs Node.js 22 or newer, and Edge, Chrome or Chromium. It opens WebConfig
+against a pretend remote and never contacts a real one. It tests opening an activity,
+assigning buttons, the device list and *Power memory*, and that the table for automatic
+button assignment is the same in the firmware. A new test is an entry in `tests` in that
+file.
 
 ### Editing with scripts
 

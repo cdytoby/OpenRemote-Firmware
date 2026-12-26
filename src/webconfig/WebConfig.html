@@ -205,17 +205,17 @@
 @media(max-width:720px){.designerWorkArea{grid-template-columns:1fr;padding:18px 20px 10px}.designerAddRail{grid-template-columns:1fr 1fr}.pageManagePanel{grid-column:auto;grid-row:auto;justify-self:stretch;width:auto;grid-template-columns:1fr 1fr}.screenNavControls{grid-template-columns:1fr;padding:0 20px 20px}.screenNavControls>div:first-child,.screenNavControls>div:last-child{display:none}}
 
 
-.pageDropdown{position:absolute;left:8px;top:30px;min-width:170px;max-width:calc(100% - 16px);border:1px solid rgba(47,140,255,.34);border-radius:14px;background:rgba(5,13,24,.96);box-shadow:0 16px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);padding:7px;display:none;z-index:8;backdrop-filter:blur(10px)}
-.pageDropdown.open{display:grid;gap:5px}
-.pageDropItem{border:0;width:100%;text-align:left;color:#d9e9ff;background:transparent;border-radius:10px;padding:9px 10px;font-size:13px;font-weight:850;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px}
+/* The device list opened from the preview's top left icon. It is outside the preview,
+   which would cut it off; togglePageDropdown() places it. */
+.pageDropdown{position:fixed;min-width:220px;max-width:min(340px,calc(100vw - 16px));overflow-y:auto;overscroll-behavior:contain;border:1px solid rgba(47,140,255,.34);border-radius:14px;background:rgba(5,13,24,.97);box-shadow:0 16px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);padding:7px;display:none;z-index:80}
+.pageDropdown.open{display:grid;gap:3px}
+.pageDropItem{border:0;width:100%;text-align:left;color:#d9e9ff;background:transparent;border-radius:10px;padding:10px 12px;font-size:15px;font-weight:850;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .pageDropItem:hover{background:rgba(47,140,255,.18);color:#fff}
 .pageDropItem.active{background:linear-gradient(135deg,rgba(47,140,255,.34),rgba(77,215,255,.12));color:white}
 .pageDropItem.active:after{content:"✓";font-weight:950;color:#86c5ff}
+.pageDropdown .emptyDeviceHint{border:0;background:transparent;padding:10px 12px;font-size:14px;color:var(--muted)}
 .pageTitleButton[aria-expanded="true"] .pageArrow{transform:rotate(90deg)}
 .pageArrow{transition:transform .18s ease}
-.remoteLcd .pageDropdown{left:4px;top:17px;min-width:76px;border-radius:7px;padding:3px;gap:2px}
-.remoteLcd .pageDropItem{font-size:6px;border-radius:5px;padding:4px 5px;gap:4px}
-.remoteLcd .pageDropItem.active:after{font-size:6px}
 
 
 .iconsGrid{display:grid;grid-template-columns:1fr 1fr;gap:22px}
@@ -1234,35 +1234,9 @@
   font-weight:950!important;
   letter-spacing:-.02em;
 }
-.pageDropdown{
-  font-size:15px!important;
-}
-.pageDropdown button,
-.pageDropdown [role="button"],
-.pageDropdown .pageDropdownItem{
-  font-size:15px!important;
-  font-weight:900!important;
-  min-height:36px!important;
-  padding:9px 11px!important;
-}
-.remoteLcd .pageDropdown,
-.designerRemoteLcd .pageDropdown{
-  font-size:8px!important;
-}
-.remoteLcd .pageDropdown button,
-.remoteLcd .pageDropdown [role="button"],
-.remoteLcd .pageDropdown .pageDropdownItem,
-.designerRemoteLcd .pageDropdown button,
-.designerRemoteLcd .pageDropdown [role="button"],
-.designerRemoteLcd .pageDropdown .pageDropdownItem{
-  font-size:8px!important;
-  font-weight:900!important;
-  min-height:18px!important;
-  padding:4px 5px!important;
-}
 
 
-/* v1.68: page/screen title and dropdown made much bigger */
+/* v1.68: page/screen title made much bigger */
 .screenPageTitleBar .pageTitleButton{
   font-size:28px!important;
   font-weight:950!important;
@@ -1272,32 +1246,6 @@
   font-size:14px!important;
   font-weight:950!important;
   letter-spacing:-.03em;
-}
-.pageDropdown{
-  font-size:30px!important;
-}
-.pageDropdown button,
-.pageDropdown [role="button"],
-.pageDropdown .pageDropdownItem{
-  font-size:30px!important;
-  font-weight:950!important;
-  min-height:58px!important;
-  padding:14px 16px!important;
-}
-.remoteLcd .pageDropdown,
-.designerRemoteLcd .pageDropdown{
-  font-size:15px!important;
-}
-.remoteLcd .pageDropdown button,
-.remoteLcd .pageDropdown [role="button"],
-.remoteLcd .pageDropdown .pageDropdownItem,
-.designerRemoteLcd .pageDropdown button,
-.designerRemoteLcd .pageDropdown [role="button"],
-.designerRemoteLcd .pageDropdown .pageDropdownItem{
-  font-size:15px!important;
-  font-weight:950!important;
-  min-height:30px!important;
-  padding:7px 8px!important;
 }
 
 
@@ -1672,15 +1620,6 @@
 }
 .pageCog.brightnessCog{
   grid-column:3;
-}
-.deviceDropdown{
-  left:0!important;
-  right:auto!important;
-  min-width:150px!important;
-}
-.remoteLcd .deviceDropdown,
-.designerRemoteLcd .deviceDropdown{
-  min-width:82px!important;
 }
 .remoteSettingsPlaceholder{
   grid-column:1 / -1;
@@ -2849,7 +2788,6 @@
 }
 .screenUi.theme-burnt-orange .pageTitleCentre::after{content:"⌄";font-size:.62em;margin-left:.38em;color:rgba(255,255,255,.70);transform:translateY(-.08em)}
 .screenUi.theme-burnt-orange .pageCog.brightnessCog{display:none!important}
-.screenUi.theme-burnt-orange .pageDropdown{top:100%!important;left:0!important;background:rgba(28,13,6,.96)!important;border-color:rgba(255,170,92,.32)!important}
 .screenUi.theme-burnt-orange .screenBody{
   top:39%!important;bottom:9%!important;left:4%!important;right:4%!important;padding:0!important;
   border:0!important;background:transparent!important;box-shadow:none!important;
@@ -4336,7 +4274,6 @@
                 <button class="pageTitleButton deviceMenuButton" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Choose device">
                   <svg viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="13" rx="2" stroke="currentColor" stroke-width="2"/><path d="M8 21h8M12 18v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                 </button>
-                <div class="pageDropdown deviceDropdown" data-page-dropdown></div>
                 <div class="pageNameDisplay pageTitleCentre">Activities</div>
                 <button class="pageCog brightnessCog" type="button" aria-label="Brightness">
                   <svg viewBox="0 0 24 24" fill="none"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z" stroke="currentColor" stroke-width="2"/><path d="M4 12h2m12 0h2M12 4v2m0 12v2M6.6 6.6 8 8m8 8 1.4 1.4M17.4 6.6 16 8m-8 8-1.4 1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -4991,6 +4928,7 @@
         </div>
       </div>
     </div>
+    <div class="pageDropdown" id="deviceDropdown" data-page-dropdown></div>
     <div class="physicalButtonModal" id="physicalButtonModal" aria-hidden="true">
       <div class="physicalButtonDialog">
         <div class="learnTop">
@@ -8706,6 +8644,7 @@
 
   function applyRemoteStatus(status){
     remoteLiveStatus=status && typeof status==="object" ? Object.assign({},status) : null;
+    remotePoweredOn=status && Array.isArray(status.poweredOn) ? status.poweredOn : null;
     var state=document.getElementById("deviceConnectionState");
     if(state) state.textContent="Remote firmware "+(status.firmwareVersion || "unknown");
     var mayRefreshControls=hasUnsyncedChanges!==true && syncInProgress!==true;
@@ -9226,15 +9165,22 @@
   }
 
   function togglePageDropdown(btn){
-    var bar=btn.closest(".screenPageTitleBar");
-    if(!bar) return;
-    var menu=bar.querySelector("[data-page-dropdown]");
+    var menu=document.getElementById("deviceDropdown");
     if(!menu) return;
     var isOpen=menu.classList.contains("open");
     closePageDropdowns();
     if(!isOpen){
       menu.classList.add("open");
       btn.setAttribute("aria-expanded","true");
+      /* Below the icon, or higher if there is little room; a long list scrolls. */
+      menu.style.left="8px";
+      menu.style.maxHeight="none";
+      var icon=btn.getBoundingClientRect();
+      var top=Math.max(8,Math.min(icon.bottom+6,window.innerHeight-8-Math.min(menu.offsetHeight,320)));
+      menu.style.top=top+"px";
+      menu.style.left=Math.max(8,Math.min(icon.left,window.innerWidth-8-menu.offsetWidth))+"px";
+      menu.style.maxHeight=(window.innerHeight-8-top)+"px";
+      menu.scrollTop=0;
     }
   }
 
@@ -9825,6 +9771,10 @@
     },false);
   });
   document.addEventListener("click",function(){ closePageDropdowns(); },false);
+  window.addEventListener("resize",closePageDropdowns,false);
+  document.addEventListener("scroll",function(e){
+    if(!e.target.closest || !e.target.closest("[data-page-dropdown]")) closePageDropdowns();
+  },true);
   document.addEventListener("keydown",function(e){ if(e.key==="Escape") closePageDropdowns(); },false);
   document.querySelectorAll("[data-page-dropdown]").forEach(function(menu){
     menu.addEventListener("click",function(e){ e.stopPropagation(); },false);
@@ -10983,7 +10933,9 @@
   }
 
   /* ---------- Harmony-style smart power memory ---------- */
-  var devicePowerStates={};
+  /* Ids of the devices the remote remembers as on, from /api/status. Null until it
+     answers, and with firmware older than 7.1.0, which does not report them. */
+  var remotePoweredOn=null;
   var powerToastTimer=null;
 
   function normalisePowerCommandName(name){
@@ -11015,16 +10967,22 @@
     var validIds=(dev.commands || []).map(function(cmd){return cmd.id;});
     if(validIds.indexOf(dev.powerTracking.onCommandId)<0) dev.powerTracking.onCommandId="";
     if(validIds.indexOf(dev.powerTracking.offCommandId)<0) dev.powerTracking.offCommandId="";
-    if(!devicePowerStates[dev.id]) devicePowerStates[dev.id]="off";
     return dev.powerTracking;
   }
 
-  function getDevicePowerState(deviceId){
-    return devicePowerStates[deviceId] || "off";
+  function deviceRememberedOn(deviceId){
+    return !!remotePoweredOn && remotePoweredOn.indexOf(deviceId)>=0;
   }
 
-  function setDevicePowerState(deviceId,state){
-    devicePowerStates[deviceId]=(state==="on" ? "on" : "off");
+  /* Corrects what the remote remembers; the device itself gets no command. */
+  function correctDevicePower(dev,on,buttons){
+    buttons.forEach(function(button){ button.disabled=true; });
+    postRemoteJson("/api/devices/power",{deviceId:dev.id,on:on}).then(function(){
+      remotePoweredOn=(remotePoweredOn || []).filter(function(id){ return id!==dev.id; });
+      if(on) remotePoweredOn.push(dev.id);
+    }).catch(function(error){
+      alert("Could not mark "+dev.name+" as "+(on ? "on" : "off")+": "+error.message);
+    }).then(renderAddedDevices);
   }
 
   function trackedPowerRole(dev,commandId){
@@ -11087,7 +11045,7 @@
         only place where the same toggle is interpreted as "ensure OFF".
       */
       var desired=(role==="off" ? "off" : "on");
-      var current=getDevicePowerState(dev.id);
+      var current=report.poweredOn.indexOf(dev.id)>=0 ? "on" : "off";
       if(current===desired){
         report.skipped++;
         report.skippedLabels.push(dev.name+" already "+desired);
@@ -11097,7 +11055,8 @@
       report.sent++;
       report.powerSent++;
       report.sentLabels.push(dev.name+" · "+step.commandName);
-      setDevicePowerState(dev.id,desired);
+      report.poweredOn=report.poweredOn.filter(function(id){ return id!==dev.id; });
+      if(desired==="on") report.poweredOn.push(dev.id);
       if(desired==="on") report.poweredOnDeviceIds[dev.id]=true;
     });
   }
@@ -11112,6 +11071,8 @@
       delays:0,
       skippedDelays:0,
       poweredOnDeviceIds:{},
+      /* A copy: the preview sends nothing, so it must not change the real record. */
+      poweredOn:(remotePoweredOn || []).slice(),
       sentLabels:[],
       skippedLabels:[],
       errors:[]
@@ -11181,8 +11142,10 @@
     heading.innerHTML='<div class="powerMemoryTitle">Power memory</div><div class="settingHint">Skip unnecessary power commands when changing activities.</div>';
 
     var state=document.createElement("span");
-    state.className="powerStateBadge "+getDevicePowerState(dev.id);
-    state.textContent=getDevicePowerState(dev.id).toUpperCase();
+    var isOn=deviceRememberedOn(dev.id);
+    state.className="powerStateBadge "+(isOn ? "on" : "off");
+    state.textContent=remotePoweredOn ? (isOn ? "ON" : "OFF") : "--";
+    state.title=remotePoweredOn ? "What the remote remembers" : "Unknown: the remote is not connected, or its firmware is older than 7.1.0";
 
     var toggle=document.createElement("label");
     toggle.className="switch";
@@ -11214,19 +11177,19 @@
     markOn.className="deviceSmallBtn";
     markOn.type="button";
     markOn.textContent="Mark ON";
-    markOn.disabled=getDevicePowerState(dev.id)==="on";
+    markOn.disabled=!remotePoweredOn || isOn;
     var markOff=document.createElement("button");
     markOff.className="deviceSmallBtn";
     markOff.type="button";
     markOff.textContent="Mark OFF";
-    markOff.disabled=getDevicePowerState(dev.id)==="off";
+    markOff.disabled=!remotePoweredOn || !isOn;
     correction.appendChild(markOn);
     correction.appendChild(markOff);
     controls.appendChild(correction);
 
     var hint=document.createElement("div");
     hint.className="settingHint powerMemoryHint";
-    hint.textContent="For a normal toggle-only remote, choose the same Power command for ON and OFF.";
+    hint.textContent="For a normal toggle-only remote, choose the same Power command for ON and OFF. Mark ON and Mark OFF correct what the remote remembers, without sending a command.";
     controls.appendChild(hint);
     panel.appendChild(controls);
 
@@ -11244,12 +11207,10 @@
       if(typeof markSyncChanged==="function") markSyncChanged();
     });
     markOn.addEventListener("click",function(){
-      setDevicePowerState(dev.id,"on");
-      renderAddedDevices();
+      correctDevicePower(dev,true,[markOn,markOff]);
     });
     markOff.addEventListener("click",function(){
-      setDevicePowerState(dev.id,"off");
-      renderAddedDevices();
+      correctDevicePower(dev,false,[markOn,markOff]);
     });
 
     return panel;
@@ -12331,7 +12292,6 @@
         markSyncChanged();
 
         var removedId=device.id;
-        delete devicePowerStates[removedId];
         var liveIndex=addedDevices.findIndex(function(item){ return item.id===removedId; });
         if(liveIndex>=0) addedDevices.splice(liveIndex,1);
         pages=pages.filter(function(page){
@@ -18507,7 +18467,6 @@
     if(selectedRestoreCategories().indexOf("devices")>-1 && restoreStaging.devices!==null){
       addedDevices=uniqueById(JSON.parse(JSON.stringify(restoreStaging.devices)),"device");
       addedDevices.forEach(function(dev){ if(!dev.transport) dev.transport=inferredTransport(dev); });
-      devicePowerStates={};
     }
 
     if(selectedRestoreCategories().indexOf("learned")>-1 && restoreStaging.learned!==null){
@@ -19138,7 +19097,6 @@
     activities=[];
     savedMacros=[];
     customIcons=[];
-    devicePowerStates={};
     resetThemeSubsystemToFactory();
 
     nativeIrdbFileName="OpenRemote.irdb";
@@ -20595,6 +20553,7 @@
         device.pageItems=Array.isArray(page.items) ? page.items : [];
         device.physicalBindings=page.physicalBindings || {};
         device.smartBindingsApplied=page.smartBindingsApplied!==false;
+        if(page.powerTracking && typeof page.powerTracking==="object") device.powerTracking=page.powerTracking;
       });
       flushIrNameRepairs();
       addedDevices.forEach(function(device){

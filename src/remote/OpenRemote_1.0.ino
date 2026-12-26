@@ -3149,16 +3149,22 @@ bool rememberedDeviceOn(const Device &device) {
   return index >= 0 && powerMemory[index].on;
 }
 
-void rememberDevicePower(Device &device, bool on) {
+// Called from loop() and, for a correction made in WebConfig, from the web
+// server's task. False if there is no room for another device.
+bool rememberDevicePower(Device &device, bool on) {
+  portENTER_CRITICAL(&webControlMux);
   int8_t index = powerMemoryIndex(device.id);
-  if (index < 0) {
-    if (powerMemoryCount >= MAX_RUNTIME_DEVICES) return;
-    index = (int8_t)powerMemoryCount++;
+  if (index < 0 && powerMemoryCount < MAX_RUNTIME_DEVICES) {
+    index = (int8_t)powerMemoryCount;
     strlcpy(powerMemory[index].deviceId, device.id,
             sizeof(powerMemory[index].deviceId));
+    powerMemoryCount++;
   }
-  powerMemory[index].on = on;
+  if (index >= 0) powerMemory[index].on = on;
+  portEXIT_CRITICAL(&webControlMux);
+  if (index < 0) return false;
   Serial.printf("Power memory: %s is %s\n", device.name, on ? "on" : "off");
+  return true;
 }
 
 bool anyRememberedDeviceOn() {
@@ -7995,6 +8001,10 @@ String buildStatusJson() {
   doc["irdbDeviceCount"] = irdbDeviceCount;
   doc["deviceFileCount"] = cachedDeviceFileCount;
   doc["deviceCount"] = DEVICE_COUNT;
+  JsonArray poweredOn = doc["poweredOn"].to<JsonArray>();
+  for (uint8_t i = 0; i < DEVICE_COUNT; i++) {
+    if (rememberedDeviceOn(devices[i])) poweredOn.add(devices[i].id);
+  }
   doc["activityCount"] = ACTIVITY_COUNT;
   if (cachedSdFacts) doc["irdbSizeBytes"] = cachedIrdbSize;
   doc["backupBusy"] = sdBusyWithBackupJob();
@@ -19072,6 +19082,29 @@ void handleIrSendApi() {
   sendJson(200, "{\"ok\":true,\"sent\":true}");
 }
 
+// Corrects the power memory; sends nothing to the device.
+void handleDevicePowerApi() {
+  if (!requestAuthorized()) {
+    sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
+    return;
+  }
+  JsonDocument doc;
+  if (deserializeJson(doc, webServer.arg("plain")) || !doc["on"].is<bool>()) {
+    sendJson(400, "{\"ok\":false,\"error\":\"Invalid power request\"}");
+    return;
+  }
+  Device *device = findRuntimeDevice(doc["deviceId"] | "");
+  if (!device) {
+    sendJson(404, "{\"ok\":false,\"error\":\"The remote does not have this device yet. Sync first.\"}");
+    return;
+  }
+  if (!rememberDevicePower(*device, doc["on"].as<bool>())) {
+    sendJson(507, "{\"ok\":false,\"error\":\"The power memory is full. Restart the remote.\"}");
+    return;
+  }
+  sendJson(200, "{\"ok\":true}");
+}
+
 void handleCommandTest() {
   if (!requestAuthorized()) {
     sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
@@ -19914,6 +19947,7 @@ void configureWebServer() {
   webServer.on("/api/config", HTTP_POST, handleRuntimeConfigUpload,
                handleRuntimeConfigUploadData);
   webServer.on("/api/command/test", HTTP_POST, handleCommandTest);
+  webServer.on("/api/devices/power", HTTP_POST, handleDevicePowerApi);
   webServer.on("/api/ir/send", HTTP_POST, handleIrSendApi);
   webServer.on("/api/homeassistant/config", HTTP_POST, handleHomeAssistantConfigApi);
   webServer.on("/api/homeassistant/status", HTTP_GET, handleHomeAssistantStatusApi);

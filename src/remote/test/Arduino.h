@@ -1,4 +1,4 @@
-// The little of Arduino that the settings code and ArduinoJson use.
+// The little of Arduino that the tested code and ArduinoJson use.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -27,7 +27,10 @@ class String {
   }
   String &operator=(const char *value) { text = value ? value : ""; return *this; }
   String &operator+=(const char *value) { text += value; return *this; }
+  String &operator+=(char value) { text += value; return *this; }
+  char operator[](size_t index) const { return text[index]; }
   bool operator==(const char *value) const { return text == value; }
+  bool operator!=(const char *value) const { return text != value; }
   String operator+(const String &other) const { return String((text + other.text).c_str()); }
   int indexOf(const char *part) const { return (int)text.find(part); }
   int indexOf(char part) const { return (int)text.find(part); }

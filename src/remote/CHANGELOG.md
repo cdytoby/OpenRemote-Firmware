@@ -60,6 +60,8 @@ Newest first. The version itself is set in `version.ini`.
   with a command such as Power get it assigned automatically.
 - Fixed: a macro assigned to a physical button did nothing. WebConfig offered it, but the
   firmware ignored it.
+- WebConfig shows which devices the power memory has as on, and *Mark ON* and *Mark OFF*
+  correct it (poweredOn in /api/status, and POST /api/devices/power).
 - Holding Power for seven seconds still restarts the remote. Pressing it also sends
   what it is assigned to.
 - New USB command ORUSB BACKUP, and ORUSB READ of backups in larger blocks, for

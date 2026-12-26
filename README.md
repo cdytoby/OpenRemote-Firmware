@@ -151,6 +151,8 @@ This fork is based on these versions of the original:
 - Studio can save a backup of the remote to your computer
 - Backups include Bluetooth pairings and battery history, and a restore brings back
   the page layouts and button assignments too
+- *Power memory* in WebConfig keeps its settings, and shows and corrects what the remote
+  remembers as on. Before, its settings were lost when the page loaded
 - Macros work on physical buttons. WebConfig already offered them, but the remote ignored
   them
 

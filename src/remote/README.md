@@ -167,13 +167,18 @@ one.
 python src/remote/test/run.py
 ```
 
-This tests how settings, Bluetooth pairings and battery history are read from and written
-to the SD card, on the computer and without a remote. It compiles the functions out of
-`OpenRemote_1.0.ino` with a pretend SD card. It needs Python, a C++ compiler (g++, clang++
-or Visual Studio with C++), and one finished build, which downloads ArduinoJson.
+This tests parts of the firmware on the computer, without a remote. It compiles the
+functions out of `OpenRemote_1.0.ino` with a pretend remote. It needs Python, a C++ compiler
+(g++, clang++ or Visual Studio with C++), and one finished build, which downloads
+ArduinoJson.
 
-A new test is a `check(...)` in `test/settings_test.cpp`. If a tested function is renamed
-or moved, `run.py` says which marker to update.
+- `test/settings_test.cpp`: how settings, Bluetooth pairings, battery history and backups
+  are read from and written to the SD card
+- `test/buttons_test.cpp`: what the physical buttons send, macros and *All Off* on them,
+  automatic assignment, and the power memory
+
+The screen and touch are not tested. A new test is a `check(...)` in one of these files. If
+a tested function is renamed or moved, `run.py` says which marker to update.
 
 ### Project layout
 
