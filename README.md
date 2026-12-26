@@ -67,7 +67,7 @@ an individual versioned file.
 
 ### Firmware and configurator
 
-Studio and WebConfig ask for these files when they install them. To set up a new
+Studio asks for these files when it installs them. To set up a new
 remote, use the complete firmware image, whose name ends in `factory.bin`.
 
 | | Download |
@@ -306,15 +306,15 @@ infrared database. **WebConfig** does everything else, wirelessly. The
     src/webconfig/    single-file HTML configurator
     src/studio/       desktop app (Windows, Linux)
     docs/             pictures and notes
-    tools/            scripts that publish all components together
     releases/         finished builds, one folder per version (not in git)
 
 Each component's folder holds its own build script and instructions.
 
 The remote firmware and the sensor test need
 [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/) and
-[Git](https://git-scm.com/downloads). See [BUILDING.md](src/remote/BUILDING.md)
-and the [sensor test's README](src/sensor-test/README.md).
+[Git](https://git-scm.com/downloads). See the READMEs of the
+[remote](src/remote/README.md#building) and the
+[sensor test](src/sensor-test/README.md).
 
 The remote talks to the dock in an ESP-NOW wire format that the upstream dock
 firmware must match exactly. `static_assert` pins the size of the structs; do

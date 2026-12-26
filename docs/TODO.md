@@ -1,23 +1,10 @@
 # To do
 
-## Remove the firmware update from WebConfig
+## Rewrite the main README
 
-The remote's firmware should only be updated over USB, with Studio's
-*Recovery > Update Firmware*. Updating WebConfig's own `.html` from WebConfig
-stays.
-
-- **WebConfig**: remove the firmware card (`firmwareUpdateFile`,
-  `firmwareUpdateBtn`, `firmwareInstallBtn`) and its code. Raise its version.
-- **Remote**: remove `/api/firmware`, `/api/firmware/stage` and
-  `/api/firmware/install` with their handlers, and the `firmware` target of
-  `/api/upload/*`. Without this, an older WebConfig can still update the remote.
-  Also check the USB upload path that accepts `/firmware/*.bin`. Raise the
-  version.
-- **Texts**: "Updating" in `src/webconfig/README.md`, "Which firmware file" in
-  `src/studio/README.md`, the main `README.md`, and the release notes in
-  `tools/publish-release.sh`.
-- The dock's firmware update goes as well, with everything else about the dock:
-  see the next item.
+`README.md` at the top of the repository needs a rewrite. Also outdated there:
+the component versions, and the download links, which point to the original
+author's releases.
 
 ## Remove the dock from WebConfig
 
@@ -40,8 +27,8 @@ flash the dock's firmware (*Set Up a New Dock*) exactly as it is.
 ## Release only the factory file for the remote
 
 The remote's build scripts release a plain `.bin` and a `_factory.bin`. Only the
-factory one is needed once WebConfig no longer updates the firmware, which is the
-only thing that needs the plain one; do that first.
+factory one is needed: WebConfig's firmware update was the only thing that needed
+the plain one, and it is gone.
 
 Studio's *Update Firmware* already accepts the factory file: it takes out the
 application and writes only that, so settings are kept. Test this on a real
@@ -49,8 +36,7 @@ remote before dropping the plain file.
 
 - `build-windows.ps1` and `build-linux.sh` in `src/remote`: release only the
   factory file, and decide whether it keeps `_factory` in its name.
-- `tools/publish-bins.sh` and `tools/publish-release.sh`: publish only that file.
-  The download link in the main `README.md` points to the plain one.
+- The download link in the main `README.md` points to the plain file.
 - Studio: *Update Firmware* and the messages in `require_complete_image()` tell
   the two files apart; simplify them. Keep refusing application-only files in
   *Setup New Remote*, because older releases have them.
@@ -68,11 +54,9 @@ save everything to the computer and put it back.
   into one file, *Restore Settings* writes both back. Neither needs a firmware
   change; both were done by hand on 2026-12-26 with esptool and Studio's USB
   functions.
-- Offer a backup before *Clear settings* and *Restore Factory Settings*.
+- Offer a backup before *Setup New Remote* and *Restore Factory Settings*.
 - Check that a file belongs to a remote, and to this partition layout, before
   writing it.
-- Let *Clear settings* also delete `/config/runtime.previous.json`. The firmware
-  does not allow that over USB yet.
 - The file holds passwords in readable form. Decided: show a warning when saving
   it, no encryption.
 - **To decide**: restore on a different remote? Bluetooth pairings may not work
@@ -81,25 +65,38 @@ save everything to the computer and put it back.
 ## Keep settings in one place, the SD card
 
 The firmware loads its settings from `/config/runtime.json` on the SD card at
-every start, so erasing the copy in internal flash should lose nothing important.
-Then Studio can always write the complete image, and does not need to care about
-settings.
+every start. Studio relies on that: *Setup New Remote* and the sensor test write
+the complete image, which erases the copy in internal flash.
 
-- **Check first** what exists only in internal flash and would be lost. Known:
-  Bluetooth pairings and battery history. Compare the names in `loadSettings()`
-  with those in `persistSettingsToRuntimeConfig()`. Move what matters to the SD
-  card, or accept losing it.
+- **Only in internal flash**, so lost then (compared in the source, 2026-12-26):
+  Bluetooth pairings, battery history, and small things the remote finds out
+  again. Also four switches, unless WebConfig has synced since they were set:
+  Home Assistant and MQTT on or off, and *via dock* for each.
+- Saving a Wi-Fi network or a Homebridge, MQTT or Home Assistant login writes
+  internal flash at once, but the SD card only with the next change to another
+  setting.
+- **Wi-Fi networks can be on the card only**: seen on a remote on 2026-12-26.
+  `applySettingsJson()` reads them from the card but does not call
+  `saveWifiProfiles()`, so after a full flash the internal copy stays empty, and
+  formatting the card then loses them.
 - **Check** on a remote that everything works after erasing only the internal
   copy, and what happens without an SD card.
-- **Studio**: remove the *Clear settings* option and `clear_sd_settings()`, and
-  write the image in one piece, for the sensor test too. *Recovery → Restore
-  Factory Settings* remains for starting over; it also erases devices and
-  activities.
 - **Make it obvious where settings are**: say in Studio, WebConfig and on the
   remote that they are on the SD card and move with it, and that the card holds
   passwords in readable form. Perhaps give them their own file, such as
   `/config/settings.json`, instead of a part of `runtime.json`.
 - This also simplifies the backup item above: a copy of the card would be enough.
+
+## Formatting the SD card: what is not tested on a remote
+
+Tested on a remote with an 8 GB FAT32 card (2026-12-26, firmware 6.16, Studio
+2.91): *Setup New Remote* with **Format SD card** on. Formatting took 2 seconds,
+the remote restarted, Studio reconnected and installed everything. `ORUSB FORMATSD
+UNREADABLE` left the readable card alone.
+
+Only simulated: a card the remote cannot read (exFAT, or none), and the question
+Studio then asks. Not tried: a large card, where formatting takes longer, and
+whether a computer reads the formatted card.
 
 ## OMOTE Rev 4 support
 
