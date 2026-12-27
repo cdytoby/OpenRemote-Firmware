@@ -55,6 +55,7 @@ static constexpr char OPENREMOTE_FIRMWARE_MARKER[] =
 #include <BLE2902.h>
 #include <BLEHIDDevice.h>
 #include <BLESecurity.h>
+#include "pio_src/bluetooth_cleanup.h"
 #if defined(CONFIG_BLUEDROID_ENABLED)
 #include <esp_gap_ble_api.h>
 #endif
@@ -1727,6 +1728,7 @@ volatile bool webServerStopRequested = false;
 // internal RAM. The lock covers its decision to end and the requests to it.
 TaskHandle_t volatile webServerTaskHandle = nullptr;
 volatile bool webServerTaskEnding = false;
+bool webServerStartFailed = false;   // no memory for the task; shown on the QR page
 portMUX_TYPE webServerTaskMux = portMUX_INITIALIZER_UNLOCKED;
 TaskHandle_t atvvAudioTaskHandle = nullptr;
 SemaphoreHandle_t atvvNotifyMutex = nullptr;
@@ -7210,10 +7212,24 @@ void shutdownBluetoothStack(const char *reason) {
   delay(150);
   BLEDevice::stopAdvertising();  // the disconnect handler may have restarted it
 
+  // The voice worker on the other core may still be sending a frame through the
+  // objects deleted below. Once it has let go of the mutex it does not start
+  // another.
+  atvvAudioStarted = false;
+  if (atvvNotifyMutex) {
+    xSemaphoreTake(atvvNotifyMutex, portMAX_DELAY);
+    xSemaphoreGive(atvvNotifyMutex);
+  }
+  std::vector<BLEService *> services = bluetoothServicesOf(bleServer);
+
   // Host task first: nimble_port_stop() inside deinit() is what guarantees
   // nothing can call into any of this again, so everything below it is then
   // unambiguously safe to free.
   BLEDevice::deinit(false);
+  deleteBluetoothServices(services);
+  // NimBLE makes these descriptors itself, so the library does not list ours.
+  delete atvvRxCccd;
+  delete atvvCtlCccd;
 
   // Ours, not the library's: BLEDevice::deinit() never sees these. The HID
   // destructor is empty and BLESecurity owns nothing, so neither dereferences
@@ -20340,6 +20356,7 @@ void requestWebServerListen(bool rebind) {
   if (running) return;
 
   while (webServerTaskHandle) delay(1);   // a previous one is just ending
+  webServerStartFailed = false;
   configureWebServer();
   webServerRebindRequested = rebind;
   webServerStopRequested = false;
@@ -20348,7 +20365,11 @@ void requestWebServerListen(bool rebind) {
                               const_cast<TaskHandle_t *>(&webServerTaskHandle), 0) != pdPASS) {
     webServerTaskHandle = nullptr;
     webServerListenRequested = false;
-    Serial.println("WebConfig HTTP worker: could not start");
+    webServerStartFailed = true;
+    pendingUiRefresh = true;
+    Serial.printf("WebConfig HTTP worker: could not start (internal heap %u, largest block %u)\n",
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   }
 }
 
@@ -20370,6 +20391,15 @@ bool requestWebServerStopAndWait(uint32_t timeoutMs) {
     delay(2);
   }
   return !webServerStarted && !webServerStopRequested;
+}
+
+// Also waits until the task has given back its memory, about 27 KB. Bluetooth
+// starts when WebConfig is left, and switched Wi-Fi off if it was still in use.
+void endWebServer(uint32_t timeoutMs) {
+  requestWebServerStop();
+  unsigned long started = millis();
+  while (webServerTaskHandle && (uint32_t)(millis() - started) < timeoutMs) delay(2);
+  delay(20);   // the idle task frees the stack
 }
 
 void ensureSetupIdentity() {
@@ -23769,7 +23799,8 @@ void openSettingsView(SettingsView view) {
     stationFallbackToSetupAp = false;
     wifiConnectPending = false;
     webConfigPausedBle = false;
-    requestWebServerStop();
+    webServerStartFailed = false;
+    endWebServer(1000UL);
   }
   // Omote menu style only: flag a real navigation so renderCurrentPage() can
   // push/pop-slide instead of instantly swapping content. Going to the home
@@ -24475,6 +24506,18 @@ void renderWifiQrPageOmote() {
     lv_obj_set_style_text_opa(setupApStatusLabel, LV_OPA_60, 0);
     refreshSetupApStatusLabel();
     nextSetupApStatusRefreshMs = millis() + 1000UL;
+    return;
+  }
+  if (webServerStartFailed) {
+    // The address would only lead to a refused connection.
+    lv_obj_t *failed = makeLabel(content, "WebConfig could not start", 18, 112,
+                                 &lv_font_montserrat_12, textPrimary());
+    lv_obj_set_width(failed, LCD_W - 36);
+    lv_obj_t *advice = makeLabel(content, "Not enough memory. Restart the remote and try again.",
+                                 18, 140, &lv_font_montserrat_10, textPrimary());
+    lv_obj_set_width(advice, LCD_W - 36);
+    lv_label_set_long_mode(advice, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_opa(advice, LV_OPA_60, 0);
     return;
   }
   String payload = stationConnected
