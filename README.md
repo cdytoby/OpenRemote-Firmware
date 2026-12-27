@@ -12,6 +12,10 @@ This is a fork of the [original OpenRemote](https://github.com/LORDSn1per/OpenRe
 See [Compare to the original](#compare-to-the-original) before
 mixing files from both.
 
+This project is adjusted after my personal requirements. So it's not a 100% replacement or continuation to original firmware. 
+And I also know that I won't maintain it for long.
+Also, if you need dock feature, stay on the original.
+
 [Hardware](#hardware) · [Components](#components) · [Features](#features) ·
 [Getting started](#getting-started) · [Updating](#updating) ·
 [Compare to the original](#compare-to-the-original) · [Development](#development)
