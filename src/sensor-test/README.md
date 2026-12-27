@@ -81,7 +81,16 @@ If the wrong serial port is used, add `--upload-port` or `--port` with the right
 
 ### Project layout
 
-- `Sensor_Test.ino` is the source. `pio_src/` only wraps it for PlatformIO.
+- `pio_src/` is the source. `main.cpp` holds `setup()` and `loop()`; the rest is in
+  folders by subject, each file with one class or one job:
+
+| Folder | What is in it |
+|---|---|
+| `core` | The version |
+| `hardware`, `display`, `sensors`, `audio` | The board: pins, I2C and infrared LED, screen, sensors and touch, microphone |
+| `selftest` | The checks at every start, and their report |
+| `dashboard` | The live screen, one file per panel |
+
 - `platformio.ini` holds the settings for the hardware and pins the display library.
 - `partitions.csv` divides the flash. It is a copy of the remote's; keep the two the
   same.
