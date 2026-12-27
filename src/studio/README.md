@@ -172,10 +172,20 @@ connect the USB cable and press **Detect** in Studio 3.1.0 or newer, which resta
 
 ## For developers
 
-Studio is one Python program, the same on Windows and Linux:
+Studio is one Python program, the same on Windows and Linux. It runs a small web
+server, and its interface is a page in the browser:
 
-    app/openremote_studio.py     the application
-    app/studio.html              its interface
+    app/openremote_studio.py     starts Studio
+    app/studio/                  the program
+      server/                    answers the page; one routes file per group of tabs
+      jobs/                      long-running work, and the progress the page shows
+      setup/                     detects and flashes a board, sets up the SD card
+      recovery/                  backup, restore and the other repairs
+      irdb/                      builds, searches and exports the infrared database
+      firmware/                  checks firmware and WebConfig files
+      usb/                       talks to the remote over its serial port
+      dialogs/                   the file dialogs of Windows and Linux
+    app/web/                     the page: index.html, css/ and js/
     app/factory/                 flash settings, and what it puts on the SD card
     themes/                      makes the default themes in app/factory (needs Pillow)
     version.txt                  the version
@@ -227,13 +237,15 @@ Run the build script once; it creates `.venv`. Then, in `src/studio`:
 |---|---|
 | `.\.venv\Scripts\python app\openremote_studio.py` | `.venv/bin/python app/openremote_studio.py` |
 
-Changes to `studio.html` or the program show after restarting Studio.
+Changes to the program show after restarting Studio, and changes in `app/web` after
+reloading the page. The JavaScript files are modules that the browser loads as they
+are; there is no build step.
 
 ### Testing
 
-The tests check that Studio never leaves a remote in the ESP32's download mode, and saves
-and restores backups correctly. They need
-no remote. Run the build script once, then, from the top of the repository:
+The tests check that Studio never leaves a remote in the ESP32's download mode, saves
+and restores backups correctly, sets up the SD card, builds and reads the infrared
+database, and answers everything the page asks for. They need no remote. Run the build script once, then, from the top of the repository:
 
 | Windows | Linux |
 |---|---|

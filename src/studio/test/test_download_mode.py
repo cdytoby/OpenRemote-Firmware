@@ -5,20 +5,16 @@
 
 No remote is needed: a pretend serial port behaves like an ESP32 on one.
 """
-import os
-import sys
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
-# Studio makes its data folders when it loads. Keep them away from the real ones.
-FOLDER = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-for name in ("APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
-    os.environ[name] = FOLDER.name
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
-import openremote_studio as studio
+import studio_path  # noqa: F401
 import serial
+from studio.firmware.device_spec import DOCK, REMOTE
+from studio.setup import esptool_runner
+from studio.setup.board_detection import detect_board
+from studio.setup.board_flashing import write_complete_image
+from studio.usb import download_mode
 
 
 class Board:
@@ -50,7 +46,7 @@ def pretend_serial(board):
         def read(self, size=1): return self.reply
 
         def write(self, data):
-            answers = board.download and data == studio.DOWNLOAD_SYNC
+            answers = board.download and data == download_mode.DOWNLOAD_SYNC
             self.reply = b"\xc0\x01\x08\x04\x00\x07\x07\x12\x20\x00\x00\x00\x00\xc0" if answers else b""
             return len(data)
     return Port
@@ -63,43 +59,43 @@ class DownloadMode(unittest.TestCase):
             if error: raise RuntimeError(error)
             if arguments[arguments.index("--after") + 1] == "hard_reset": board.download = False
             return "Chip is " + chip + " (revision v0.2)"
-        studio.RUNNING_PORTS.clear()
+        download_mode.RUNNING_PORTS.clear()
         for patch in (mock.patch.object(serial, "Serial", pretend_serial(board)),
-                      mock.patch.object(studio, "run_esptool", esptool)):
+                      mock.patch.object(esptool_runner, "run_esptool", esptool)):
             patch.start()
             self.addCleanup(patch.stop)
         return board
 
     def test_detect_restarts_the_remote(self):
         board = self.use(Board())
-        self.assertEqual(studio.detect_factory_board("COM1")["device"], "remote")
+        self.assertIs(detect_board("COM1"), REMOTE)
         self.assertFalse(board.download)
 
     def test_failed_detect_restarts_the_remote(self):
         board = self.use(Board(), error="no answer")
-        with self.assertRaises(RuntimeError): studio.detect_factory_board("COM1")
+        with self.assertRaises(RuntimeError): detect_board("COM1")
         self.assertFalse(board.download)
 
     def test_detect_leaves_a_dock_as_it_is(self):
         board = self.use(Board(), chip="ESP32-C3")
-        self.assertEqual(studio.detect_factory_board("COM1")["device"], "dock")
+        self.assertIs(detect_board("COM1"), DOCK)
         self.assertEqual(board.resets, 0)
 
     def test_failed_installation_restarts_the_remote(self):
         board = self.use(Board(), error="cable pulled")
         with self.assertRaises(RuntimeError):
-            studio.write_complete_image("COM1", "x.bin", studio.DEVICE_SPECS["remote"], "80m", "16MB")
+            write_complete_image("COM1", "x.bin", REMOTE)
         self.assertFalse(board.download)
 
     def test_connecting_rescues_a_remote_in_download_mode(self):
         board = self.use(Board(download=True))
-        studio.wake_from_download_mode("COM1")
+        download_mode.wake_from_download_mode("COM1")
         self.assertEqual((board.download, board.resets), (False, 1))
 
     def test_connecting_does_not_restart_a_running_remote(self):
         board = self.use(Board())
-        studio.wake_from_download_mode("COM1")
-        studio.wake_from_download_mode("COM1")
+        download_mode.wake_from_download_mode("COM1")
+        download_mode.wake_from_download_mode("COM1")
         self.assertEqual(board.resets, 0)
 
 

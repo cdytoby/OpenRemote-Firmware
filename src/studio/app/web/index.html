@@ -1,0 +1,240 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenRemote Studio</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/remote.css">
+<link rel="stylesheet" href="css/controls.css">
+<link rel="stylesheet" href="css/setup.css">
+<link rel="stylesheet" href="css/cards.css">
+<link rel="stylesheet" href="css/irdb.css">
+<link rel="stylesheet" href="css/responsive.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div class="shell">
+  <div class="window">
+    <div class="main">
+      <aside class="sidebar">
+        <div class="brand"><div class="logo"></div><div class="brandName">OpenRemote</div><div class="brandSub">STUDIO</div><div class="sidebarVersion" id="sidebarVersion">v…</div></div>
+        <nav class="nav">
+          <button class="navBtn active" data-view="remote"><span class="navIcon">▣</span> Remote Config</button>
+          <button class="navBtn" data-view="builder"><span class="navIcon">◉</span> IRDB Builder</button>
+          <button class="navBtn" data-view="browser"><span class="navIcon">◎</span> IRDB Browser</button>
+          <button class="navBtn" data-view="setup"><span class="navIcon">↧</span> Setup New Remote</button>
+          <button class="navBtn" data-view="dock"><span class="navIcon">⊞</span> Set Up a New Dock</button>
+          <button class="navBtn" data-view="recovery"><span class="navIcon">✚</span> Recovery</button>
+        </nav>
+        <div class="sideStatus">
+          <div id="sideLoaded"><span class="statusDot redStatus"></span>No database loaded</div>
+          <div id="sideDbName" style="margin-top:10px">OpenRemote.irdb</div>
+          <div id="sideDbDate" style="margin-top:6px">Created: —</div>
+        </div>
+      </aside>
+
+      <main class="content">
+        <section id="remote" class="view active">
+          <div class="gridRemote">
+            <div class="hero">
+              <div class="heroContent">
+                <div class="productWrap"><img class="product" src="images/OpenRemote.png" alt="OpenRemote product"></div>
+                <div>
+                  <div class="bigLogo"><div class="mark"></div><div><h1>OpenRemote</h1><div class="tagline">CONTROL EVERYTHING</div></div></div>
+                  <div class="feature"><div class="featureIcon">◎</div><div><b>Open Source</b><p>Built for everyone</p></div></div>
+                  <div class="feature"><div class="featureIcon wifiIcon">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M8 24c13.5-12.5 34.5-12.5 48 0" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
+        <path d="M18 34c8-7 20-7 28 0" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
+        <path d="M28 45c2.4-2 5.6-2 8 0" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
+        <circle cx="32" cy="53" r="4" fill="currentColor"/>
+      </svg>
+    </div><div><b>Wi‑Fi Enabled</b><p>Local control</p></div></div>
+                  <div class="feature"><div class="featureIcon">▦</div><div><b>Customisable</b><p>Make it your own</p></div></div>
+                  <div class="feature"><div class="featureIcon">☁︎</div><div><b>No Cloud</b><p>100% private</p></div></div>
+                </div>
+              </div>
+              <div class="heroBottom"><h2>Open. Powerful. <span>Yours.</span></h2><p>The open source universal remote for everyone.</p></div>
+            </div>
+
+            <div class="panel connect">
+              <h2>Connect to Remote</h2>
+              <p>Enter the IP address of your OpenRemote. WebConfig opens directly from the ESP32 over Wi-Fi.</p>
+              <div class="ipRow">
+                <input id="remoteIp" placeholder="eg. 192.168.1.55" autocomplete="off">
+                <button class="primary" id="connectBtn">Connect</button>
+              </div>
+              <div class="rule"></div>
+              <h3>Recent Connections</h3>
+              <div id="recentList"></div>
+
+            </div>
+          </div>
+              <div class="setupProgress">
+                <div id="remoteStatus" class="setupStatus">Ready.</div>
+                <div class="progress"><div id="remoteBar" class="bar"></div></div>
+                <pre id="remoteLog" class="setupLog"></pre>
+              </div>
+        </section>
+
+        <section id="setup" class="view">
+          <div class="card">
+            <div class="setupIntro">
+              <div class="setupMark">↧</div>
+              <div><h3>Set Up or Update a Remote</h3><p>Turn a blank ESP32-S3 into a working OpenRemote, or install newer firmware and WebConfig on a remote already in use: its settings, devices and activities stay on the SD card. Leave the SD card in the remote.</p></div>
+            </div>
+            <div class="setupPortRow">
+              <select id="setupPort"><option value="">Scanning for USB boards…</option></select>
+              <button class="secondary" id="setupRefresh">Refresh USB</button>
+            </div>
+            <div class="setupSteps">
+              <div class="setupStep" id="setupStep1"><span class="stepNumber">1</span><div><b>Check the board</b><small>Confirm that the selected USB device is an ESP32-S3, then choose the files to install.</small></div><button class="secondary setupAction" id="setupDetect">Detect</button></div>
+              <div id="setupChoices" class="setupChoices" hidden>
+                <div class="setupChoice"><button class="secondary setupAction" id="setupChooseFirmware">Choose Firmware</button><span id="setupFirmwareChoice"></span></div>
+                <div class="setupChoice"><button class="secondary setupAction" id="setupChooseWebConfig">Choose WebConfig</button><span id="setupWebConfigChoice"></span></div>
+                <div class="setupChoice setupSensorChoice"><button id="setupSensorInstall" class="secondary setupAction" disabled>Install Sensor Test…</button><span>Choose a Sensor Test .bin and install that instead, to check the hardware. The SD card, with your settings, is not changed. To return to OpenRemote, install it below. If it ran firmware before 7.1, Bluetooth pairings and battery history are lost.</span></div>
+                <label class="setupChoice setupSensorChoice"><input type="checkbox" id="setupBackupFirst" class="setupAction"><span><strong>Make a backup of the remote first</strong>For a remote already in use: saves everything to a file on this computer before anything is installed. Put it back with Recovery, Restore Backup. If the backup fails, nothing is installed. The remote must already run firmware 7.1.0 or newer.</span></label>
+                <label class="setupChoice setupSensorChoice"><input type="checkbox" id="setupFormatCard" class="setupAction"><span><strong>Format SD card</strong>Erases everything on the card, backups included, and sets it up from scratch. Leave it off to keep what is on the card. Turns itself off after each installation. Needs firmware 6.16 or newer.</span></label>
+              </div>
+              <div class="setupStep locked" id="setupStep2"><span class="stepNumber">2</span><div><b>Install OpenRemote</b><small id="setupFirmwareText">Installs the firmware, waits for the remote to restart, then prepares the SD card inside it.</small></div><button id="setupInstall" class="primary setupAction" style="padding:12px 16px" disabled>Install</button></div>
+            </div>
+            <div class="setupProgress">
+              <div id="setupStatus" class="setupStatus">Ready to set up or update a remote.</div>
+              <div class="progress"><div id="setupBar" class="bar"></div></div>
+              <pre id="setupLog" class="setupLog"></pre>
+            </div>
+            <p class="formatNote"><b>The SD card stays inside the remote.</b> Files already on it are kept. If the remote cannot read the card, because it is new or not FAT32, Studio asks before formatting it. No firmware .bin is copied to the card; the remote runs from its internal flash.</p>
+          </div>
+        </section>
+        <section id="dock" class="view">
+          <div class="card">
+            <div class="setupIntro">
+              <div class="setupMark">⊞</div>
+              <div><h3>Set Up a New Dock</h3><p>Turn a blank ESP32-C3 Super Mini into an OpenRemote dock. The dock has no SD card and no WebConfig - it is firmware and nothing else. Only remotes with the original OpenRemote firmware can use a dock.</p></div>
+            </div>
+            <div class="setupPortRow">
+              <select id="dockPort"><option value="">Scanning for USB boards…</option></select>
+              <button class="secondary" id="dockRefresh">Refresh USB</button>
+            </div>
+            <div class="setupSteps">
+              <div class="setupStep" id="dockStep1"><span class="stepNumber">1</span><div><b>Check the board</b><small>Confirms the selected USB device is an ESP32-C3. A remote is an ESP32-S3 and will be reported as such rather than flashed by mistake.</small></div><button class="secondary setupAction" id="dockDetect">Detect</button></div>
+              <div id="dockChoices" class="setupChoices" hidden>
+                <div class="setupChoice"><button class="secondary setupAction" id="dockChooseFirmware">Choose Dock Firmware</button><span id="dockFirmwareChoice"></span></div>
+              </div>
+              <div class="setupStep locked" id="dockStep2"><span class="stepNumber">2</span><div><b>Install dock firmware</b><small id="dockFirmwareText">Writes the firmware to the dock and restarts it.</small></div><button id="dockInstall" class="primary setupAction" style="padding:12px 16px" disabled>Install</button></div>
+            </div>
+            <div class="setupProgress">
+              <div id="dockStatus" class="setupStatus">Ready to set up a new dock.</div>
+              <div class="progress"><div id="dockBar" class="bar"></div></div>
+              <pre id="dockLog" class="setupLog"></pre>
+            </div>
+            <p class="formatNote"><b>Choose the complete image.</b> A blank ESP32-C3 needs the bootloader and partition table as well as the firmware; PlatformIO builds a file with all three as <i>firmware.factory.bin</i>. To update a dock, install the newer complete image here in the same way, over USB, and pair it with the remote again.</p>
+          </div>
+        </section>
+        <section id="recovery" class="view">
+          <div class="card">
+            <div class="setupIntro">
+              <div class="setupMark">✚</div>
+              <div><h3>Recovery</h3><p>Repair a remote over USB when its WebConfig page cannot be reached. The SD card stays inside the remote.</p></div>
+            </div>
+            <div class="setupPortRow">
+              <select id="recoveryPort"><option value="">Scanning for USB boards…</option></select>
+              <button class="secondary" id="recoveryRefresh">Refresh USB</button>
+            </div>
+            <div class="setupSteps">
+              <div class="setupStep"><span class="stepNumber">1</span><div><b>Install WebConfig</b><small>Writes a WebConfig .html to the SD card as <b>www/index.html</b>. Use this when a WebConfig installed incompletely - the remote's own web page cannot replace itself once it is broken.</small></div><button id="recoveryWebConfigBtn" class="primary setupAction" style="padding:12px 16px">Choose WebConfig</button></div>
+              <div class="setupStep"><span class="stepNumber">2</span><div><b>Prepare SD Card</b><small><b>Erases the whole SD card</b>, backups included, and sets it up again: formats it, then installs WebConfig, Default icons and Default themes. Use it for a new card, one in the wrong format, or to start clean. Asks for the WebConfig .html file. The remote must already run firmware 6.16 or newer.</small></div><button id="recoveryPrepareSd" class="primary setupAction" style="padding:12px 16px">Prepare over USB</button></div>
+              <div class="setupStep"><span class="stepNumber">3</span><div><b>Backup</b><small>Saves everything to one file on this computer: devices, activities, macros, icons, themes, settings, Wi-Fi networks, logins, Bluetooth pairings and battery history. The remote keeps a copy in <b>/backups</b> on its card. Takes several minutes. The file holds your passwords in readable form, so keep it private. Needs firmware 7.1.0 or newer.</small></div><button id="recoveryBackupBtn" class="primary setupAction" style="padding:12px 16px">Backup…</button></div>
+              <div class="setupStep"><span class="stepNumber">4</span><div><b>Restore Backup</b><small>Copies an OpenRemote backup to <b>/backups</b> on the card and applies it straight away, while the remote shows its progress on screen. Full backups replace the configuration, settings and logins included; Bluetooth pairings and battery history are put back if the remote has none; single-category exports (devices, learned, activities, macros, icons, themes) and WebConfig's per-device learned <b>.ir</b> exports merge into it, leaving everything else alone. Anything unrecognised is rejected before sending.</small></div><button id="recoveryLoadBackupBtn" class="secondary setupAction">Choose Backup</button></div>
+              <input type="file" id="recoveryBackupFile" accept=".json,.ir,application/json" hidden>
+              <div class="setupStep"><span class="stepNumber">5</span><div><b>Load .IR File</b><small>Copies a Flipper-format <b>.ir</b> signals file straight into <b>/devices</b>, where the remote picks it up as a device. You are warned before overwriting a file of the same name. A WebConfig-exported learned device is OpenRemote JSON rather than a Flipper file, so it is sent to <b>/backups</b> and applied instead - either slot accepts either kind.</small></div><button id="recoveryLoadIrBtn" class="secondary setupAction">Choose .IR File</button></div>
+              <input type="file" id="recoveryIrFile" accept=".ir,.json,application/json" hidden>
+              <div class="setupStep"><span class="stepNumber">6</span><div><b>Restore Factory Settings</b><small>Erases devices, activities, macros, custom icons and themes, saved Wi-Fi, logins, Bluetooth pairings and settings from the SD card, then rebuilds the empty folders. WebConfig, firmware, SD backups and the Default libraries are kept. The remote restarts afterwards.</small></div><button id="recoveryResetBtn" class="secondary setupAction">Erase User Data</button></div>
+            </div>
+            <input type="file" id="recoveryWebConfigFile" accept=".html,.htm" hidden>
+            <div class="setupProgress">
+              <div id="recoveryStatus" class="setupStatus">Ready.</div>
+              <div class="progress"><div id="recoveryBar" class="bar"></div></div>
+              <pre id="recoveryLog" class="setupLog"></pre>
+            </div>
+            <p class="formatNote">Close the Arduino Serial Monitor before using these actions, or the USB port will be busy. Recovery talks to the remote over USB serial only - it does not need Wi-Fi.</p>
+          </div>
+        </section>
+        <section id="builder" class="view">
+          <h2 class="pageTitle">IRDB Builder</h2>
+          <p class="pageLead">Build a single <b>OpenRemote.irdb</b> file for the remote SD card. Activities, device setup and button layouts stay on the ESP32 web configurator.</p>
+          <div class="builderGrid">
+            <div class="card">
+              <button class="primary" id="buildBtn">Build OpenRemote.irdb</button>
+              <textarea id="buildLog" class="log" readonly>Ready.</textarea>
+              <div class="progress"><div id="buildBar" class="bar"></div></div>
+              <div class="metaRow"><span id="buildStatus">Ready.</span><span><b id="buildDownloadedMb">0.0</b> MB downloaded • <b id="buildPercent">0</b>%</span></div>
+              <div class="metaRow"><span>Devices: <b id="buildRecords">0</b></span><span>OpenRemote.irdb: <b id="buildSizeMb">0.0</b> MB</span></div>
+            </div>
+            <div class="card">
+              <h3>Sources</h3>
+              <label class="source"><input type="checkbox" class="src" value="Lucaslhm-Flipper-IRDB" checked><div><b>Flipper IRDB</b><br><small>Community Flipper .ir database.</small></div></label>
+              <label class="source"><input type="checkbox" class="src" value="Flipper-Firmware-Official" checked><div><b>Official Flipper Firmware IR</b><br><small>Official bundled Flipper IR files.</small></div></label>
+              <label class="source"><input type="checkbox" class="src" value="probonopd-irdb" checked><div><b>probonopd/irdb</b><br><small>Classic compact protocol/device/function database.</small></div></label>
+              <label class="source"><input type="checkbox" class="src" value="probonopd-lirc-remotes" checked><div><b>LIRC Remotes</b><br><small>Linux Infrared Remote Control database.</small></div></label>
+              <label class="source"><input type="checkbox" class="src" value="Logitech-Harmony-archive" checked><div><b>Logitech Harmony</b><br><small>About 257,000 devices from the Logitech Harmony IR archive (220 MB download). OpenRemote.irdb grows only from about 120 MB to 130 MB, because code sets are shared and compressed. Needs remote firmware 5.86 and WebConfig 3.45.</small></div></label>
+            </div>
+          </div>
+              <div class="setupProgress">
+                <div id="builderStatus" class="setupStatus">Ready.</div>
+                <div class="progress usbProgress"><div id="builderBar" class="bar"></div></div>
+                <pre id="builderLog" class="setupLog"></pre>
+              </div>
+        </section>
+
+        <section id="browser" class="view">
+          <h2 class="pageTitle">IRDB Browser</h2>
+          <p class="pageLead">Browse <b>OpenRemote.irdb</b>. Search filters live as you type.</p>
+          <div class="card">
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <input id="dbFile" type="file" accept=".irdb,.bin">
+              <button class="primary" id="loadDbBtn">Load OpenRemote.irdb</button>
+            </div>
+            <div id="dbInfo" class="detailKV">No database loaded yet.</div>
+          <div class="usbPanel" id="irdbInstallHint">
+            <b>Installing this database on the remote</b>
+            <div class="detailKV">Open WebConfig and use <b>Settings &gt; Update the onboard IR database</b>.
+            It writes <b>/irdb/OpenRemote.irdb</b> over Wi-Fi, shows progress and a time remaining, checks every
+            byte on arrival, and resumes rather than restarting if the connection drops.</div>
+            <div class="detailKV" style="margin-top:6px">Writing the SD card directly in a card reader works too,
+            and is quicker still for a first install.</div>
+          </div>
+      <div id="browserStatusCard" class="card">
+        <div id="browserStatusLine"><span class="statusDot redStatus"></span>No database loaded</div>
+        <div id="browserDbName" class="detailKV">OpenRemote.irdb</div>
+        <div id="browserDbDate" class="detailKV">Created: —</div>
+      </div>
+            <div id="stats" class="stats"></div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <input id="searchBox" placeholder="Search e.g. Hisense 85S8, Sony STR, Fetch, volume">
+              <select id="searchDbSelect" style="margin-top:14px">
+                <option value="all">All sources</option>
+                <option value="openremote">Without Logitech Harmony</option>
+                <option value="logitech">Logitech Harmony only</option>
+              </select>
+            </div>
+            <div id="countLine" class="countLine"></div>
+          </div>
+          <div class="resultsLayout">
+            <div id="results"></div>
+            <div class="card" id="details"><div class="detailTitle">Device details</div><p class="detailKV">Select a device to preview its buttons and IR data.</p></div>
+          </div>
+              <div class="setupProgress">
+                <div id="browserStatus" class="setupStatus">Ready.</div>
+                <div class="progress"><div id="browserBar" class="bar"></div></div>
+                <pre id="browserLog" class="setupLog"></pre>
+              </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</div>
+</body>
+</html>

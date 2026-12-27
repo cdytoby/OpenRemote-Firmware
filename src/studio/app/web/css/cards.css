@@ -1,0 +1,27 @@
+.card {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));
+  padding: 22px;
+}
+
+.card h3 {
+  margin: 0 0 14px;
+  color: var(--blue);
+}
+
+.progress {
+  height: 22px;
+  background: rgba(0,0,0,.32);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 14px;
+}
+
+.bar {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg,#148bff,#30d158);
+  transition: width .2s;
+}
