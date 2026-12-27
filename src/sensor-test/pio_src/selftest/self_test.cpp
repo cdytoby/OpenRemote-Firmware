@@ -59,8 +59,7 @@ void runSelfTest() {
   Serial.println("-----------------------------------------------------------");
   printScreenVerdict(screenFailures);
   Serial.printf("  SD CARD  : %s\n", sdPassed ? "PASS" : "FAIL (see above)");
-  Serial.printf("  MICROPHONE: %s\n", microphonePassed
-                ? "PASS" : "FAIL - unpowered by design on Rev 6, see above");
+  Serial.printf("  MICROPHONE: %s\n", microphonePassed ? "PASS" : "FAIL (see above)");
   Serial.println("-----------------------------------------------------------");
   Serial.println();
 }

@@ -2,6 +2,12 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 3.0.1 - 2026-12-27
+
+- Fixed: when the microphone check failed, the result said the microphone is
+  "unpowered by design on Rev 6". It does have power, so a failure is a real
+  fault. The result now points to the details above it.
+
 ## 3.0.0 - 2026-12-26
 
 - Versions now have three numbers (major.minor.patch), following semantic
