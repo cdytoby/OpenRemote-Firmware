@@ -4,7 +4,7 @@
 
     src/remote/tools/widget_preview/build.sh  -> PNGs in its out/ folder
 
-  The power graph comes from power_widget.h unchanged. The history is
+  The power graph comes from power_widget.cpp unchanged. The history is
   synthetic: a night in deep sleep, a day of use with BLE idle between, a
   charge, and a busy last few minutes. The battery face mirrors
   buildWidgetBatteryFace(); the battery column beside power in a custom
@@ -17,7 +17,7 @@
 #include <math.h>
 #include <vector>
 
-#include "../../power_widget.h"
+#include "widgets/power_widget.h"
 
 static const int W = 240;
 static const int H = 320;
