@@ -18,8 +18,8 @@ Download `OpenRemote_SensorTest_<version>.bin` from the
 Remote*, press **Detect**, then **Install Sensor Test**, and choose the file.
 
 **To go back**, [install the remote firmware](../studio/README.md#setting-up-a-brand-new-remote)
-again. The settings on the SD card are kept; Bluetooth pairings and battery history are
-lost.
+again. The settings on the SD card are kept, with firmware 7.1 or newer also Bluetooth
+pairings and battery history.
 
 ## Features
 

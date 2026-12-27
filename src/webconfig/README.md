@@ -5,6 +5,7 @@ It is a single HTML file on the remote's SD card, served by the remote over your
 Wi-Fi. It works in any browser, on a computer or phone, without an app or account.
 
 [Install](#install) · [Features](#features) ·
+[Automatic button assignment](#automatic-button-assignment) ·
 [Supported firmware](#supported-firmware) · [For developers](#for-developers) ·
 [Credits](#credits)
 
@@ -27,9 +28,13 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
 
 - **Device buttons:** place a button on an activity's page that hands all physical
   buttons to one device
+- **Power button:** assign it like the other physical buttons
+- **All Off:** an action for any physical button, under *Remote*, that turns off the
+  devices and leaves the activity
 
 Updating the firmware and *Format SD Card* were removed; both are now in
-[Studio](../studio/README.md#recovery).
+[Studio](../studio/README.md#how-to-use).
+Everything about the dock was removed too.
 
 **All features**
 
@@ -38,27 +43,76 @@ Updating the firmware and *Format SD Card* were removed; both are now in
 - Devices: learn commands from an existing remote, or find them in the infrared
   database and test them first
 - Home Assistant, MQTT and Homebridge
-- Own icons, themes and widgets
+- Own icons, themes and widgets. The Media widget
+  [does not work at the moment](../remote/README.md#media-widget)
 - Export and import of single devices
-- Backup and restore. A backup contains your Wi-Fi passwords and logins in readable
-  form, so keep it private
+- Backup and restore of everything, settings included. A backup contains your Wi-Fi
+  passwords and logins in readable form, so keep it private. Use remote firmware 7.1.0
+  or newer to restore: older firmware loses the layout of device pages
 - SD card file manager, and update of the infrared database
 - Wi-Fi, Bluetooth, display, sleep and clock settings
 
 WebConfig needs only your own network, with one exception: searching for a city, for the
 clock or the weather, asks OpenStreetMap and timeapi.io on the internet.
 
+## Automatic button assignment
+
+When you add a device, its commands are put on the physical buttons by name. For each
+button, the first name in its row that the device has is used:
+
+| Button | Command names, best match first |
+|---|---|
+| Stop | stop, mediastop |
+| Rewind | rewind, fastback, fastbackward, fastreverse, reverse, skipback, skipprevious, previous, prevtrack |
+| Play | playpause, mediaplaypause, play, pause |
+| Forward | fastforward, fastfo, forward, skipforward, skipnext, next, nexttrack |
+| Menu | menu, home, homemenu, options, option, settings |
+| Info | info, display, details |
+| D-pad Up | up, dpadup, arrowup, cursorup, navigationup, navup |
+| D-pad Down | down, dpaddown, arrowdown, cursordown, navigationdown, navdown |
+| D-pad Left | left, dpadleft, arrowleft, cursorleft, navigationleft, navleft |
+| D-pad Right | right, dpadright, arrowright, cursorright, navigationright, navright |
+| OK | ok, okay, select, enter, confirm |
+| Back | back, menuback, goback |
+| Return | return, exit |
+| Volume Up | volumeup, volup, volumeplus, volplus, audioup |
+| Volume Down | volumedown, voldown, volumedn, voldn, volumeminus, volminus, audiodown |
+| Mute | mute, audiomute, volumemute |
+| Channel Up | channelup, chup, channelnext, chnext, channelplus, chanup |
+| Channel Down | channeldown, chdown, channelprev, chprev, channelminus, chandown |
+| Record | record, rec |
+| Red | red, redbutton |
+| Green | green, greenbutton |
+| Yellow | yellow, yellowbutton |
+| Blue | blue, bluebutton |
+| Power | power, powertoggle, poweronoff, onoff |
+
+- Upper and lower case, spaces and most symbols are ignored, `+` is read as "plus" and
+  `-` as "minus": "Vol +" is `volplus`, "On/Off" is `onoff`.
+- The whole name must match. "TV Volume Up" and "Play-Pause" (`playminuspause`) match
+  nothing.
+- "Power On" and "Power Off" are not put on the Power button, as each does only half of
+  what it is for.
+
+This happens once per device and never replaces a button you assigned yourself. Change
+the buttons on the device's page. The buttons of an activity are never assigned
+automatically.
+
 ## Supported firmware
 
 | Firmware | Works? |
 |---|---|
-| This fork's | Yes |
-| The original's 6.12 | Yes, except device buttons, which need 6.14 |
+| This fork's | Yes. Assigning the Power button, *All Off*, and the ON/OFF state under *Power memory* need 7.1.0 |
+| The original's 6.12 | Yes, except device buttons, which need 6.14, and assigning the Power button, *All Off* and the ON/OFF state under *Power memory*, which need 7.1.0 |
 
 The infrared database needs firmware 5.86 or newer. More in
 [Compare to the original](../../README.md#compare-to-the-original).
 
 ## For developers
+
+The table under [Automatic button assignment](#automatic-button-assignment) is in the
+code twice: `smartPhysicalBindingRules` in `WebConfig.html` and `SMART_BINDING_ALIASES`
+in the firmware. Change both, and the table.
 
 WebConfig is one HTML file with no external libraries. Markup, styles, scripts and
 images are together because the remote serves it from an SD card over a small web
@@ -69,6 +123,8 @@ server, where every extra request is slow.
     release-webconfig.ps1        makes a release on Windows
     release-webconfig.sh         makes a release on Linux
     test-webconfig-upload.cjs    tests the upload code, with Node.js
+    test-webconfig-sync.cjs      tests which settings a sync sends, with Node.js
+    test-webconfig-browser.cjs   clicks through WebConfig in a hidden browser
 
 ### Making a release
 
@@ -85,11 +141,27 @@ look for it.
 
 ### Testing
 
-After changing the upload code, run from the repository root:
+| You need | Windows | Linux |
+|---|---|---|
+| Node.js 22 or newer, no extra packages | [nodejs.org](https://nodejs.org) | [nodejs.org](https://nodejs.org); the version in `apt` can be too old |
+| A browser, only for the last test | Edge, which Windows has, or Chrome | Chrome, Chromium or Edge |
+
+Then run from the repository root, with the same commands on both:
 
 ```sh
 node src/webconfig/test-webconfig-upload.cjs src/webconfig/WebConfig.html
+node src/webconfig/test-webconfig-sync.cjs src/webconfig/WebConfig.html
+node src/webconfig/test-webconfig-browser.cjs src/webconfig/WebConfig.html
 ```
+
+The last one opens WebConfig in a hidden browser against a pretend remote, and never
+contacts a real one. It tests opening an activity, assigning buttons, the device list and
+*Power memory*, and that the table for automatic button assignment is the same in the
+firmware. A new test is an entry in `tests` in that file.
+
+If it finds no browser, put the path of one in the environment variable `BROWSER`. It has
+not been run on Linux yet. There, Chrome does not start as root, and a Chromium installed
+as a snap may not be able to use the test's temporary folder.
 
 ### Editing with scripts
 

@@ -15,13 +15,32 @@ It runs on OpenRemote Rev 6, and should run on OMOTE Rev 5 without voice search.
 1. Download `OpenRemote_<version>.bin` from the [releases page](../../../../releases).
 2. Connect the remote to your computer over USB and start
    [Studio](../studio/README.md).
-3. Install the file:
-   - **New remote:** *Setup New Remote*. It also asks for the WebConfig file and
-     prepares the SD card.
-   - **Update:** *Recovery → Update Firmware*. All settings are kept.
+3. Install the file with *Setup New Remote*, both on a new remote and to update one. It also
+   asks for the WebConfig file and prepares the SD card. Settings already on the card are
+   kept.
 
 If the remote runs the original project's firmware, do not install this file over
 Wi-Fi with the original WebConfig. It would be written to the wrong place.
+
+## Settings on the SD card
+
+All settings are on the SD card, in the folder `/config`, and move with it to another
+remote. Internal flash only has a copy, for the moment before the card is read and for a
+start without a card.
+
+| File | Holds |
+|---|---|
+| `settings.json` | Display, clock, sleep, buttons and all other settings |
+| `credentials.json` | Wi-Fi networks and the Homebridge, MQTT and Home Assistant logins |
+| `bluetooth.json` | Bluetooth pairings, per remote: they only work with the remote that made them |
+| `runtime.json` | Not settings: devices, activities, macros and pages |
+
+`credentials.json` and `bluetooth.json` are readable for anyone who has the card. If a
+file is damaged, the remote uses the version before, `….previous.json`.
+
+Battery history is not a setting: it is kept in internal flash. The remote copies it to
+`/logs/battery-history.json` when a charger or USB cable is connected, once a day and
+before deep sleep, and reads that copy only when its flash has been erased.
 
 ## Features
 
@@ -29,6 +48,9 @@ Wi-Fi with the original WebConfig. It would be written to the wrong place.
 
 - **Device buttons**: a button on an activity's page that hands all physical buttons
   to one device; tap it again to hand them back
+- **Tap to activate**: an activity starts with a tap instead of a slide
+- **Power button**: assignable like the other buttons, instead of always turning
+  everything off and leaving the activity
 - **Stay connected**: an option in *Settings → Wi-Fi* that keeps Wi-Fi on all the
   time, at the cost of battery life
 - **Wi-Fi symbol** in the status bar while connected
@@ -45,7 +67,8 @@ Wi-Fi with the original WebConfig. It would be written to the wrong place.
 **Screen**
 
 - Swipeable pages, designed in WebConfig, with your own icons and themes
-- Widgets for time, weather, battery, power use and media
+- Widgets for time, weather, battery and power use; [Media](#media-widget) does not work
+  at the moment
 - Brightness panel: tap the status bar on any page
 - Settings for Adafruit and BuyDisplay screens
 
@@ -53,8 +76,9 @@ Wi-Fi with the original WebConfig. It would be written to the wrong place.
 
 - Wakes when picked up, sleeps to save the battery
 - Clock set over the network
-- Backup and restore on the SD card. A backup contains your Wi-Fi passwords and
-  logins in readable form, so keep it private
+- Backup and restore of everything, settings and Bluetooth pairings included, on the
+  SD card. A backup contains your Wi-Fi passwords and logins in readable form, so keep
+  it private
 
 **Button shortcuts**, from any page:
 
@@ -64,6 +88,13 @@ Wi-Fi with the original WebConfig. It would be written to the wrong place.
 | Red + Blue for 7 seconds | Resets the display settings and restarts, without asking. For a screen you cannot read; nothing else is changed |
 
 Both also send the buttons' normal commands.
+
+### Media widget
+
+The Media widget always shows *Nothing playing*. Only the dock could tell the remote what is
+playing, and support for the dock was removed. Controlling a Chromecast over Bluetooth still
+works. Making the widget work with Chromecast directly is on the
+[to-do list](../../docs/TODO.md#make-the-media-widget-work-with-chromecast).
 
 ## Integrations
 
@@ -129,6 +160,34 @@ in it:
 
 If the wrong serial port is used, add `--upload-port` or `--port` with the right
 one.
+
+### Testing
+
+This tests parts of the firmware on the computer, without a remote. It compiles the
+functions out of `OpenRemote_1.0.ino` with a pretend remote.
+
+| You need | Windows | Linux |
+|---|---|---|
+| Python 3.10 or newer, no extra packages | [python.org](https://www.python.org) | usually installed, as `python3` |
+| A C++ compiler | Visual Studio or its Build Tools, with *Desktop development with C++*; or g++ or clang++ | g++ or clang++, such as `sudo apt install g++` |
+| One finished build, which downloads ArduinoJson | `.\src\remote\build-windows.ps1` | `./src/remote/build-linux.sh` |
+
+Then run from the repository root. Only the name of Python differs, because many Linux
+systems have no `python`:
+
+| Windows | Linux |
+|---|---|
+| `python src/remote/test/run.py` | `python3 src/remote/test/run.py` |
+
+It tests:
+
+- `test/settings_test.cpp`: how settings, Bluetooth pairings, battery history and backups
+  are read from and written to the SD card
+- `test/buttons_test.cpp`: what the physical buttons send, macros and *All Off* on them,
+  automatic assignment, and the power memory
+
+The screen and touch are not tested. A new test is a `check(...)` in one of these files. If
+a tested function is renamed or moved, `run.py` says which marker to update.
 
 ### Project layout
 

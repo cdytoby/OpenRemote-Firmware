@@ -7,7 +7,7 @@
 # Results go to releases/webconfig/<version>/ at the top of the repository:
 #
 #   OpenRemote_WebConfig_<version>.html   the file to install on the remote
-#   build-info.txt                        when, from which commit, size and SHA-256
+#   build-info.txt                        when, size and SHA-256
 #
 # The version comes from src/webconfig/version.txt. The source page says "dev"
 # instead of a version; this script writes the real one into the released copy,
@@ -45,15 +45,9 @@ mkdir -p "$release"
 [ ! -e "$target" ] || echo "Replaced the earlier release of $version"
 cat "$temp" > "$target"
 
-if commit=$(git -C "$root" rev-parse --short HEAD 2>/dev/null); then
-    [ -z "$(git -C "$root" status --porcelain -- src/webconfig)" ] || commit="$commit + uncommitted changes"
-else
-    commit=unknown
-fi
 cat > "$release/build-info.txt" <<INFO
 Version:  $version
 Built:    $(date '+%Y-%m-%d %H:%M:%S')
-Commit:   $commit
 Size:     $(stat -c %s "$target") bytes
 SHA-256:  $(sha256sum "$target" | cut -d' ' -f1 | tr a-f A-F)
 INFO

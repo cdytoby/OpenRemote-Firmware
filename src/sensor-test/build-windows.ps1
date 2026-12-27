@@ -6,7 +6,7 @@ Builds the Sensor Test firmware on Windows. Needs PlatformIO Core and Git, no ID
 Results go to releases\sensor-test\<version>\ at the top of the repository:
 
   OpenRemote_SensorTest_<version>.bin   the file to choose in Studio
-  build-info.txt                        when, from which commit, size and SHA-256
+  build-info.txt                        when, size and SHA-256
 
 The version comes from src\sensor-test\version.ini. Building the same version
 again replaces these files.
@@ -24,6 +24,7 @@ $ErrorActionPreference = 'Stop'
 
 $project = $PSScriptRoot
 $root    = Split-Path -Parent (Split-Path -Parent $project)
+$tools   = Join-Path $project '.platformio'
 
 $match = Select-String -LiteralPath (Join-Path $project 'version.ini') -Pattern '^version\s*=\s*(\d+\.\d+\.\d+)\s*$'
 if (-not $match) { throw 'src\sensor-test\version.ini must hold a line such as: version = 3.0.0' }
@@ -34,8 +35,16 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         'Install Git from https://git-scm.com/downloads/win, open a new terminal, and run this script again.')
 }
 
-$command = Get-Command pio.exe -ErrorAction SilentlyContinue
-$pio = if ($command) { $command.Source } else { Join-Path $env:USERPROFILE '.platformio\penv\Scripts\pio.exe' }
+# The build itself always runs the PlatformIO inside the tools folder. Starting it
+# with another version makes the two undo each other's work, with a warning about
+# an "Obsolete PIO Core". So start it with that one too; the first time, any other
+# has to install the tools.
+$ownPio = Join-Path $tools 'penv\Scripts\pio.exe'
+$pio = $ownPio
+if (-not (Test-Path -LiteralPath $pio)) {
+    $command = Get-Command pio.exe -ErrorAction SilentlyContinue
+    $pio = if ($command) { $command.Source } else { Join-Path $env:USERPROFILE '.platformio\penv\Scripts\pio.exe' }
+}
 if (-not (Test-Path -LiteralPath $pio)) {
     throw 'PlatformIO Core is not installed. See https://docs.platformio.org/en/latest/core/installation/'
 }
@@ -50,7 +59,19 @@ $saved = @{}
 foreach ($key in $settings.Keys) { $saved[$key] = [Environment]::GetEnvironmentVariable($key) }
 try {
     foreach ($key in $settings.Keys) { [Environment]::SetEnvironmentVariable($key, $settings[$key]) }
-    & $pio run -d $project -e sensor_test_rev5
+    if ($pio -ne $ownPio) {
+        & $pio pkg install -d $project -e sensor_test_rev5
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $ownPio)) { throw 'Installing the ESP32 tools failed' }
+    }
+
+    # Make the platform ask for the SCons version that PlatformIO 6.2 runs on. The
+    # remote's build-windows.ps1 explains why; build-linux.sh does the same.
+    $manifest = Join-Path $tools 'platforms\espressif32\platform.json'
+    $json  = [IO.File]::ReadAllText($manifest)
+    $fixed = $json.Replace('"4.40801.0"', '"4.41101.0"').Replace('/scons-4.8.1.zip', '/scons-4.11.1.zip')
+    if ($fixed -ne $json) { [IO.File]::WriteAllText($manifest, $fixed, (New-Object Text.UTF8Encoding($false))) }
+
+    & $ownPio run -d $project -e sensor_test_rev5
     $exitCode = $LASTEXITCODE
 }
 finally {
@@ -76,13 +97,9 @@ New-Item -ItemType Directory -Force -Path $release | Out-Null
 Copy-Item -LiteralPath $built -Destination $target -Force
 $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
 
-$commit = git -C $root rev-parse --short HEAD
-if (-not $commit) { $commit = 'unknown' }
-elseif (git -C $root status --porcelain -- src/sensor-test) { $commit += ' + uncommitted changes' }
 @(
     "Version:  $version"
     "Built:    $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
-    "Commit:   $commit"
     "Size:     $($bytes.Length) bytes"
     "SHA-256:  $hash"
 ) | Set-Content -LiteralPath (Join-Path $release 'build-info.txt') -Encoding ascii

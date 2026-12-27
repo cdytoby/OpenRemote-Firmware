@@ -11,7 +11,7 @@
 #   OpenRemote_<version>.bin   the file to choose in Studio: bootloader,
 #                              partition table and firmware
 #   OpenRemote_<version>.elf   decodes this version's crash logs
-#   build-info.txt             when, from which commit, size and SHA-256
+#   build-info.txt             when, size and SHA-256
 #
 # The version comes from src/remote/version.ini. Building the same version again
 # replaces these files.
@@ -91,16 +91,10 @@ mkdir -p "$release"
 cp "$complete" "$target"
 cp "$output/firmware.elf" "$release/OpenRemote_$version.elf"
 
-if commit=$(git -C "$root" rev-parse --short HEAD 2>/dev/null); then
-    [ -z "$(git -C "$root" status --porcelain -- src/remote)" ] || commit="$commit + uncommitted changes"
-else
-    commit=unknown
-fi
 sha() { sha256sum "$1" | cut -d' ' -f1 | tr a-f A-F; }
 cat > "$release/build-info.txt" <<INFO
 Version:  $version
 Built:    $(date '+%Y-%m-%d %H:%M:%S')
-Commit:   $commit
 Size:     $(stat -c %s "$target") bytes
 Firmware: $size of $slot_size bytes
 SHA-256:  $(sha "$target")
