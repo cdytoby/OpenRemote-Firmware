@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 import studio_path  # noqa: F401
-from studio import application
+from app import application
 
 
 class Start(unittest.TestCase):

@@ -10,9 +10,9 @@ from unittest import mock
 
 import studio_path  # noqa: F401
 from pretend_remote import BACKUP, PretendRemote
-from studio.jobs.factory_job import factory_job
-from studio.recovery.remote_backup import restore_backup, save_backup
-from studio.usb import remote_connection
+from app.jobs.factory_job import factory_job
+from app.recovery.remote_backup import restore_backup, save_backup
+from app.usb import remote_connection
 
 
 def connected(remote):

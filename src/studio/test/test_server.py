@@ -7,9 +7,9 @@ import urllib.error
 import urllib.request
 
 import studio_path  # noqa: F401
-from studio.environment import APP_VERSION, WEB_DIR
-from studio.server.request_handler import RequestHandler
-from studio.server.studio_server import StudioServer
+from app.environment import APP_VERSION, WEB_DIR
+from app.server.request_handler import RequestHandler
+from app.server.studio_server import StudioServer
 
 SCRIPTS = "\n".join(file.read_text(encoding="utf-8") for file in WEB_DIR.glob("js/*.js"))
 

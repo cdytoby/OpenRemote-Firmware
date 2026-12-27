@@ -8,4 +8,4 @@ from pathlib import Path
 FOLDER = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 for name in ("APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
     os.environ[name] = FOLDER.name
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

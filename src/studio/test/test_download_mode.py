@@ -10,11 +10,11 @@ from unittest import mock
 
 import studio_path  # noqa: F401
 import serial
-from studio.firmware.device_spec import DOCK, REMOTE
-from studio.setup import esptool_runner
-from studio.setup.board_detection import detect_board
-from studio.setup.board_flashing import write_complete_image
-from studio.usb import download_mode
+from app.firmware.device_spec import DOCK, REMOTE
+from app.setup import esptool_runner
+from app.setup.board_detection import detect_board
+from app.setup.board_flashing import write_complete_image
+from app.usb import download_mode
 
 
 class Board:

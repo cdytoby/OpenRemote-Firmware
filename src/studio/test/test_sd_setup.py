@@ -6,12 +6,12 @@ from unittest import mock
 
 import studio_path  # noqa: F401
 from pretend_remote import PretendRemote
-from studio.environment import FACTORY_SD_TEMPLATE
-from studio.jobs.factory_job import factory_job
-from studio.setup import remote_sd_setup
-from studio.setup.remote_sd_setup import FORMAT_ANY_CARD, FORMAT_UNREADABLE_CARD, KEEP_CARD, RemoteSdSetup
-from studio.setup.setup_selection import setup_selection
-from studio.usb import remote_connection
+from app.environment import FACTORY_SD_TEMPLATE
+from app.jobs.factory_job import factory_job
+from app.setup import remote_sd_setup
+from app.setup.remote_sd_setup import FORMAT_ANY_CARD, FORMAT_UNREADABLE_CARD, KEEP_CARD, RemoteSdSetup
+from app.setup.setup_selection import setup_selection
+from app.usb import remote_connection
 
 WEBCONFIG = b'<html><meta name="openremote-webconfig-version" content="4.2.0">' + b" " * 300 + b"</html>"
 THEMES = (FACTORY_SD_TEMPLATE / "themes/Default/themes.json").read_bytes()

@@ -9,11 +9,11 @@ from pathlib import Path
 from unittest import mock
 
 import studio_path  # noqa: F401
-from studio.environment import prepare_environment
-from studio.irdb import database_builder
-from studio.irdb.database_reader import database_info, device_detail, search_devices
-from studio.irdb.database_upload import replace_active_database
-from studio.irdb.ir_file_export import export_ir_file
+from app.environment import prepare_environment
+from app.irdb import database_builder
+from app.irdb.database_reader import database_info, device_detail, search_devices
+from app.irdb.database_upload import replace_active_database
+from app.irdb.ir_file_export import export_ir_file
 
 PRONTO = "0000 006D 0002 0000 0010 0020 0010 0020"
 SOURCES = {

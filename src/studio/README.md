@@ -175,8 +175,8 @@ connect the USB cable and press **Detect** in Studio 3.1.0 or newer, which resta
 Studio is one Python program, the same on Windows and Linux. It runs a small web
 server, and its interface is a page in the browser:
 
-    app/openremote_studio.py     starts Studio
-    app/studio/                  the program
+    openremote_studio.py         starts Studio
+    app/                         the program
       server/                    answers the page; one routes file per group of tabs
       jobs/                      long-running work, and the progress the page shows
       setup/                     detects and flashes a board, sets up the SD card
@@ -185,8 +185,8 @@ server, and its interface is a page in the browser:
       firmware/                  checks firmware and WebConfig files
       usb/                       talks to the remote over its serial port
       dialogs/                   the file dialogs of Windows and Linux
-    app/web/                     the page: index.html, css/ and js/
-    app/factory/                 flash settings, and what it puts on the SD card
+      web/                       the page: index.html, css/ and js/
+      factory/                   flash settings, and what it puts on the SD card
     themes/                      makes the default themes in app/factory (needs Pillow)
     version.txt                  the version
     requirements.txt             the libraries it uses
@@ -235,7 +235,7 @@ Run the build script once; it creates `.venv`. Then, in `src/studio`:
 
 | Windows | Linux |
 |---|---|
-| `.\.venv\Scripts\python app\openremote_studio.py` | `.venv/bin/python app/openremote_studio.py` |
+| `.\.venv\Scripts\python openremote_studio.py` | `.venv/bin/python openremote_studio.py` |
 
 Changes to the program show after restarting Studio, and changes in `app/web` after
 reloading the page. The JavaScript files are modules that the browser loads as they

@@ -6,7 +6,7 @@ from PyInstaller.utils.hooks import collect_data_files
 app = Path(SPECPATH) / "app"
 
 a = Analysis(
-    [str(app / "openremote_studio.py")],
+    [str(Path(SPECPATH) / "openremote_studio.py")],
     datas=[
         (str(Path(SPECPATH) / "version.txt"), "."),
         (str(app / "web"), "web"),
