@@ -150,7 +150,7 @@ This fork is based on these versions of the original:
   one device, and back
 - *Stay connected* in the remote's Wi-Fi settings keeps Wi-Fi on all the time, at
   the cost of battery life
-- Wi-Fi symbol in the remote's status bar
+- Wi-Fi and Bluetooth symbols in the remote's status bar
 - Studio can format the SD card inside the remote
 - Studio can save a backup of the remote to your computer
 - Backups include Bluetooth pairings and battery history, and a restore brings back

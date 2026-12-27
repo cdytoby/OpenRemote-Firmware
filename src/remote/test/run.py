@@ -7,7 +7,8 @@ Takes the functions to test out of OpenRemote_1.0.ino and compiles them with a
 pretend remote and the tests, so the tests always run the real code:
 
     settings_test.cpp   the files on the SD card, and backups
-    buttons_test.cpp    physical buttons, macros on them, All Off, power memory
+    buttons_test.cpp    physical buttons, macros on them, All Off, power memory,
+                        which activities need Bluetooth, the device limit
 
 Needs a C++ compiler (g++, clang++ or Visual Studio) and one finished firmware
 build, which downloads the ArduinoJson library.
@@ -46,15 +47,18 @@ CREDENTIALS = ('  JsonObjectConst credentials = settings["credentials"].as<JsonO
 STRUCTS = [
     ("struct PhysicalBinding {", "static const uint8_t MAX_DEVICE_WIDGETS"),
     ("struct Activity {", "struct Tile {"),
+    ("struct Tile {", "/* ---"),
     ("struct PowerMemoryEntry {", "struct DeepSleepRuntimeState {"),
 ]
 BUTTONS = [
     ("Device *findRuntimeDevice(const char *id) {", "int8_t findPowerCommandIndex("),
     ("int8_t findRuntimeMacroIndex(const char *macroId) {", "void activateMacro("),
-    ("static const char *PHYSICAL_BUTTON_NAMES[", "bool beginBleHidKeyHold("),
+    ("static const char *PHYSICAL_BUTTON_NAMES[", "// Starts or resumes Bluetooth if it is not running"),
     ("void serviceActivitySequence(unsigned long now) {", "void serviceHardwarePowerHold("),
     ("void activateMacro(uint8_t index) {", "void makeNestedActivityCard("),
     ("PhysicalBinding *activePhysicalBinding(", "uint32_t currentLcdOnDuty("),
+    ("bool stepsNeedBluetooth(", "bool bluetoothActivitySessionRequired() {"),
+    ("uint8_t irFileDeviceLimit(", "void loadIrDeviceFilesIntoRuntime("),
     ("void handleDevicePowerApi() {", "void handleCommandTest() {"),
     ("void reportPoweredOn(JsonDocument &doc)",
      '  JsonArray poweredOn = doc["poweredOn"]', '  doc["activityCount"]'),

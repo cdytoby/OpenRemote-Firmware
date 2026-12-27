@@ -806,10 +806,12 @@ static lv_indev_drv_t touchDrv;
 // SD-backed runtime data model
 // ---------------------------------------------------------------------------
 
-static const uint8_t MAX_RUNTIME_DEVICES = 12;
+// Each takes about 66 KB of PSRAM. The device masks have 32 bits.
+static const uint8_t MAX_RUNTIME_DEVICES = 24;
+static_assert(MAX_RUNTIME_DEVICES <= 32, "the device masks have 32 bits");
 // Raised from 50 in 3.26. This is a fixed array inside Device, and devices
 // live in PSRAM (ps_malloc, 8MB available), so the cost of a larger ceiling
-// is ~12 devices * (N-50) * sizeof(DeviceCommand) - a few hundred KB at
+// is MAX_RUNTIME_DEVICES * (N-50) * sizeof(DeviceCommand) - a few hundred KB at
 // most, against 8MB. 50 was turning real remotes away: a full AV receiver
 // map hits it exactly, which is what surfaced this. uint16_t because 200
 // no longer fits the uint8_t counters this used to share a type with.
@@ -862,8 +864,8 @@ struct DeviceCommand {
   bool repeatDefault;
   /*
     Heap strings rather than fixed arrays. MAX_RUNTIME_DEVICES *
-    MAX_DEVICE_COMMANDS is 2400 commands, so a 96-byte topic and a 48-byte
-    payload inline would cost roughly 300KB of PSRAM to hold nothing at all
+    MAX_DEVICE_COMMANDS is 4800 commands, so a 96-byte topic and a 48-byte
+    payload inline would cost roughly 600KB of PSRAM to hold nothing at all
     for every IR button. duplicateRuntimeString() returns nullptr for an
     empty value, so only real MQTT commands allocate; clearRuntimeCommands()
     frees them beside iconPath and rawTimings.
@@ -935,7 +937,8 @@ struct Activity {
   char *iconPath;
   char themePath[72];
   uint16_t accent;
-  uint16_t deviceMask;
+  uint32_t deviceMask;
+  bool needsBluetooth;   // see findActivitiesUsingBluetooth()
   uint8_t boxMode;
   ActivityStep steps[MAX_ACTIVITY_STEPS];
   uint8_t stepCount;
@@ -1179,6 +1182,8 @@ Macro *macros = nullptr;
 Tile (*activityTiles)[MAX_ACTIVITY_TILES] = nullptr;
 uint8_t *activityTileCounts = nullptr;
 uint8_t DEVICE_COUNT = 0;
+// Devices left out because the remote was full; the Devices list says so.
+uint16_t devicesNotLoaded = 0;
 uint8_t ACTIVITY_COUNT = 0;
 uint8_t MACRO_COUNT = 0;
 UiCommandBinding *uiCommandBindings = nullptr;
@@ -1197,7 +1202,7 @@ uint8_t activitySequenceActivity = 0;
 int8_t activitySequenceMacro = -1;
 uint8_t activitySequenceStep = 0;
 unsigned long activitySequenceNextMs = 0;
-uint16_t activitySequencePoweredOnMask = 0;
+uint32_t activitySequencePoweredOnMask = 0;
 bool hardwarePowerHeld = false;
 bool hardwarePowerLongTriggered = false;
 unsigned long hardwarePowerPressedMs = 0;
@@ -1702,14 +1707,27 @@ bool physicalNavFocusedWantsLeftRight() {
   return focused && lv_obj_check_type(focused, &lv_slider_class);
 }
 Preferences preferences;
-WebServer webServer(80);
+class RemoteWebServer : public WebServer {
+public:
+  using WebServer::WebServer;
+  // Frees every address set up by configureWebServer().
+  void forgetRoutes() {
+    while (_firstHandler) removeHandler(_firstHandler);
+    _currentHandler = nullptr;
+  }
+};
+RemoteWebServer webServer(80);
 DNSServer dnsServer;
 bool webServerConfigured = false;
 volatile bool webServerStarted = false;
 volatile bool webServerListenRequested = false;
 volatile bool webServerRebindRequested = false;
 volatile bool webServerStopRequested = false;
-TaskHandle_t webServerTaskHandle = nullptr;
+// The HTTP task only exists while WebConfig is open: its stack alone is 12 KB of
+// internal RAM. The lock covers its decision to end and the requests to it.
+TaskHandle_t volatile webServerTaskHandle = nullptr;
+volatile bool webServerTaskEnding = false;
+portMUX_TYPE webServerTaskMux = portMUX_INITIALIZER_UNLOCKED;
 TaskHandle_t atvvAudioTaskHandle = nullptr;
 SemaphoreHandle_t atvvNotifyMutex = nullptr;
 SemaphoreHandle_t microphoneMutex = nullptr;
@@ -2466,6 +2484,7 @@ unsigned long lastTouchDiagnosticLogMs = 0;  // Diagnostic only (3.24)
 unsigned long touchDiagnosticHoldUntilMs = 0;
 lv_obj_t *clockLabel = nullptr;
 lv_obj_t *statusWifiIcon = nullptr;
+lv_obj_t *statusBluetoothIcon = nullptr;
 lv_obj_t *batteryFill = nullptr;
 lv_obj_t *statusPill = nullptr;
 lv_obj_t *statusBattery = nullptr;
@@ -2738,6 +2757,8 @@ void rebuildDisplayColourLut();
 void applyDisplayControllerSettings();
 bool bluetoothRuntimeRequired();
 bool bluetoothActivitySessionRequired();
+bool bluetoothSettingsPageActive();
+void shutdownBluetoothStack(const char *reason);
 void applyBluetoothState();
 void startBluetoothPairing();
 void forgetBluetoothPairing();
@@ -3231,6 +3252,18 @@ RuntimeCommandResult transmitRuntimeCommand(DeviceCommand *command,
   return RUNTIME_COMMAND_SENT;
 }
 
+// Starts or resumes Bluetooth if it is not running, and says why a key press
+// cannot be sent. These presses used to disappear without a trace.
+bool bluetoothReadyToSend() {
+  if (!bleReady || bleSuspended) applyBluetoothState();
+  if (bleReady && !bleSuspended && bleConnected) return true;
+  Serial.printf("BLE HID: key not sent - %s\n",
+                !bluetoothOn ? "Bluetooth is off" :
+                !bleBonded ? "no TV is paired" :
+                !bleReady || bleSuspended ? "Bluetooth is not running" : "the TV is not connected");
+  return false;
+}
+
 bool beginBleHidKeyHold(DeviceCommand *command) {
   if (!command || command->kind != DeviceCommand::BLE_HID ||
       isVoiceSearchCommand(command)) return false;
@@ -3239,8 +3272,8 @@ bool beginBleHidKeyHold(DeviceCommand *command) {
     sendBleHidState(*heldBleHidCommand, false);
     heldBleHidCommand = nullptr;
   }
-  if (!bleReady) applyBluetoothState();
-  if (!bleReady || bleSuspended || !bleConnected || !command->hidUsage) return false;
+  if (!bluetoothReadyToSend()) return false;
+  if (!command->hidUsage) return false;
   bleKeepAliveUntilMs = millis() + BLE_POST_CONNECT_GRACE_MS;
   if (!sendBleHidState(*command, true)) return false;
   heldBleHidCommand = command;
@@ -3365,8 +3398,8 @@ void serviceActivitySequence(unsigned long now) {
   ActivityStep &step = steps[activitySequenceStep++];
   if (step.kind == ActivityStep::DELAY) {
     bool shouldWait = !step.delayWhenDevicePoweredOn ||
-      (step.deviceIndex < DEVICE_COUNT && step.deviceIndex < 16 &&
-       (activitySequencePoweredOnMask & (uint16_t)(1U << step.deviceIndex)) != 0);
+      (step.deviceIndex < DEVICE_COUNT &&
+       (activitySequencePoweredOnMask & (1UL << step.deviceIndex)) != 0);
     if (shouldWait) {
       Serial.printf("Activity delay: %u ms%s\n", step.delayMs,
                     step.delayWhenDevicePoweredOn ? " after device power-on" : "");
@@ -3385,8 +3418,8 @@ void serviceActivitySequence(unsigned long now) {
       ? activityPowerTarget(device, step.commandIndex) : -1;
     RuntimeCommandResult result =
       transmitRuntimeCommand(&device.commands[step.commandIndex], desiredPower);
-    if (result == RUNTIME_COMMAND_SENT && desiredPower == 1 && step.deviceIndex < 16) {
-      activitySequencePoweredOnMask |= (uint16_t)(1U << step.deviceIndex);
+    if (result == RUNTIME_COMMAND_SENT && desiredPower == 1 && step.deviceIndex < DEVICE_COUNT) {
+      activitySequencePoweredOnMask |= (1UL << step.deviceIndex);
     }
   }
   activitySequenceNextMs = millis() + 120UL;
@@ -3589,20 +3622,20 @@ void handleHardwareAllOff() {
   endHeldIrCommand();
   activitySequenceActive = false;
 
-  uint16_t deviceMask = 0;
+  uint32_t deviceMask = 0;
   if (activeActivity >= 0 && activeActivity < ACTIVITY_COUNT) {
     deviceMask = activities[activeActivity].deviceMask;
   }
   if (activeDevice >= 0 && activeDevice < DEVICE_COUNT) {
-    deviceMask |= (uint16_t)(1U << activeDevice);
+    deviceMask |= (1UL << activeDevice);
   }
   for (uint8_t i = 0; i < DEVICE_COUNT; i++) {
-    if (rememberedDeviceOn(devices[i])) deviceMask |= (uint16_t)(1U << i);
+    if (rememberedDeviceOn(devices[i])) deviceMask |= (1UL << i);
   }
 
   uint8_t sentCount = 0;
   for (uint8_t i = 0; i < DEVICE_COUNT; i++) {
-    if (!(deviceMask & (uint16_t)(1U << i))) continue;
+    if (!(deviceMask & (1UL << i))) continue;
     if (devices[i].powerTrackingEnabled && !rememberedDeviceOn(devices[i])) continue;
     int8_t commandIndex = devices[i].powerOffCommandIndex;
     if (commandIndex < 0 || commandIndex >= devices[i].commandCount) continue;
@@ -7078,6 +7111,36 @@ class OpenRemoteBleSecurityCallbacks : public BLESecurityCallbacks {
 #endif
 };
 
+extern volatile bool bleKeySent;
+
+// Whether the TV takes key presses. It subscribes to them after pairing; a TV
+// that is connected but has not done so ignores every button.
+class OpenRemoteKeyCallbacks : public BLECharacteristicCallbacks {
+#if defined(CONFIG_NIMBLE_ENABLED)
+  void onSubscribe(BLECharacteristic *characteristic, ble_gap_conn_desc *desc,
+                   uint16_t subValue) override {
+    (void)characteristic;
+    (void)desc;
+    Serial.printf("BLE HID: the TV %s key presses\n",
+                  (subValue & 0x0001) ? "accepts" : "no longer accepts");
+  }
+#endif
+
+  void onStatus(BLECharacteristic *characteristic, Status status,
+                uint32_t code) override {
+    (void)characteristic;
+    if (status == SUCCESS_NOTIFY || status == SUCCESS_INDICATE) {
+      bleKeySent = true;
+      return;
+    }
+    Serial.printf("BLE HID: key not sent - %s (status=%d code=%u)\n",
+                  status == ERROR_NO_SUBSCRIBER ? "the TV has not subscribed to the keys"
+                                                : "Bluetooth refused it",
+                  (int)status, (unsigned)code);
+  }
+};
+
+static OpenRemoteKeyCallbacks bleKeyCallbacks;
 static OpenRemoteBleServerCallbacks bleServerCallbacks;
 static OpenRemoteBleSecurityCallbacks bleSecurityCallbacks;
 
@@ -7199,6 +7262,49 @@ bool runtimeDeviceNeedsBluetooth(uint8_t index) {
   return false;
 }
 
+bool stepsNeedBluetooth(const ActivityStep *steps, uint8_t stepCount) {
+  for (uint8_t i = 0; i < stepCount; i++) {
+    if (steps[i].kind == ActivityStep::COMMAND &&
+        runtimeDeviceNeedsBluetooth(steps[i].deviceIndex)) return true;
+  }
+  return false;
+}
+
+bool bindingsNeedBluetooth(const PhysicalBinding *bindings) {
+  for (uint8_t i = 0; i < PHYSICAL_BUTTON_COUNT; i++) {
+    if (runtimeDeviceNeedsBluetooth(bindings[i].deviceIndex)) return true;
+    uint8_t macro = bindings[i].macroIndex;
+    if (macro < MACRO_COUNT &&
+        stepsNeedBluetooth(macros[macro].steps, macros[macro].stepCount)) return true;
+  }
+  return false;
+}
+
+// Everything on an activity that can send a Bluetooth command. deviceMask alone
+// misses macros, and the devices that a device button's own buttons control;
+// the link was then dropped while the activity was open. Runs once the devices,
+// macros, activities and device pages are all loaded.
+void findActivitiesUsingBluetooth() {
+  for (uint8_t index = 0; index < ACTIVITY_COUNT; index++) {
+    Activity &activity = activities[index];
+    bool needed = bindingsNeedBluetooth(activity.physicalBindings) ||
+                  stepsNeedBluetooth(activity.steps, activity.stepCount);
+    for (uint8_t i = 0; i < DEVICE_COUNT && !needed; i++) {
+      needed = (activity.deviceMask & (1UL << i)) && runtimeDeviceNeedsBluetooth(i);
+    }
+    for (uint8_t i = 0; i < activityTileCounts[index] && !needed; i++) {
+      const Tile &tile = activityTiles[index][i];
+      if (tile.kind == Tile::DEVICE && tile.deviceIndex < DEVICE_COUNT) {
+        needed = bindingsNeedBluetooth(devices[tile.deviceIndex].physicalBindings);
+      } else if (tile.kind == Tile::MACRO) {
+        int8_t macro = findRuntimeMacroIndex(tile.targetMacroId);
+        needed = macro >= 0 && stepsNeedBluetooth(macros[macro].steps, macros[macro].stepCount);
+      }
+    }
+    activity.needsBluetooth = needed;
+  }
+}
+
 bool bluetoothActivitySessionRequired() {
   // A released session is treated as "no BLE activity" so every existing
   // sleep guard that consults this - light sleep, deep sleep, BLE connected
@@ -7208,15 +7314,8 @@ bool bluetoothActivitySessionRequired() {
   if (activeDevice >= 0 && runtimeDeviceNeedsBluetooth((uint8_t)activeDevice)) {
     return true;
   }
-  if (activeActivity >= 0 && activeActivity < ACTIVITY_COUNT) {
-    uint16_t mask = activities[activeActivity].deviceMask;
-    for (uint8_t i = 0; i < DEVICE_COUNT && i < 16; i++) {
-      if ((mask & (uint16_t)(1U << i)) && runtimeDeviceNeedsBluetooth(i)) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return activeActivity >= 0 && activeActivity < ACTIVITY_COUNT &&
+         activities[activeActivity].needsBluetooth;
 }
 
 // A radio link has to survive the screen being off, so the remote idles with
@@ -7250,6 +7349,8 @@ bool bluetoothPairingWindowOpen() {
 bool bluetoothRuntimeRequired() {
   if (blePairingMode) return true;
   if (bleConnected && (int32_t)(bleKeepAliveUntilMs - millis()) > 0) return true;
+  // The page says "waiting to reconnect", so the remote has to be findable.
+  if (bluetoothSettingsPageActive()) return true;
   return bluetoothActivitySessionRequired();
 }
 
@@ -7263,8 +7364,16 @@ bool bluetoothRuntimeRequired() {
   (it is usually a few seconds; abandoning it leaves the clock untrusted
   until 3am) and then stops Wi-Fi before starting. Returns false while
   waiting; loop() retries through serviceDeferredBleStart().
+
+  Since 7.2 the host's buffers are in PSRAM (custom_sdkconfig in
+  platformio.ini), at least 20 KB of those 72, so the limit is lower too: it
+  still leaves about 28 KB. A pairing the user is waiting for does not wait
+  for the clock.
 */
-static const size_t BLE_START_MIN_INTERNAL_HEAP = 105UL * 1024UL;
+#if !defined(CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL)
+#error "NimBLE must use PSRAM: see custom_sdkconfig in platformio.ini"
+#endif
+static const size_t BLE_START_MIN_INTERNAL_HEAP = 80UL * 1024UL;
 static const uint32_t BLE_START_NTP_WAIT_MS = 10000UL;
 bool bleStartDeferred = false;
 
@@ -7276,7 +7385,8 @@ bool makeInternalRamForBle() {
     bleStartDeferred = false;
     return true;
   }
-  if (ntpSyncPending && (uint32_t)(millis() - ntpSyncStartedMs) < BLE_START_NTP_WAIT_MS) {
+  if (ntpSyncPending && !blePairingMode &&
+      (uint32_t)(millis() - ntpSyncStartedMs) < BLE_START_NTP_WAIT_MS) {
     if (!bleStartDeferred) {
       Serial.printf("BLE HID: waiting for the clock sync before starting (internal heap %u)\n",
                     (unsigned)internalFree);
@@ -7320,13 +7430,16 @@ void applyBluetoothState() {
       !makeInternalRamForBle()) return;
   if (shouldRun && !bleReady && !setupApActive && !setupApPausedBle) {
     unsigned long initStart = millis();
-    Serial.println("BLE HID: initialising stack...");
+    // Before Bluetooth joins it on the radio, Wi-Fi has to leave it gaps.
+    if (WiFi.getMode() != WIFI_OFF) WiFi.setSleep(true);
+    Serial.printf("BLE HID: initialising stack (internal heap %u)...\n",
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     if (!BLEDevice::init(BLE_HID_NAME)) {
       Serial.println("BLE HID: init failed");
       return;
     }
-    Serial.printf("BLE HID: stack init took %lu ms (heap=%u)\n",
-                  millis() - initStart, (unsigned)ESP.getFreeHeap());
+    Serial.printf("BLE HID: stack init took %lu ms (internal heap %u)\n", millis() - initStart,
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     // ATVV's preferred framing is a 160-byte audio notification, which needs
     // an ATT MTU of at least 163. The default is 23 (20 bytes of payload), and
     // nothing here ever asked for more - so a 160-byte frame could never have
@@ -7352,6 +7465,7 @@ void applyBluetoothState() {
     // One combined keyboard/consumer report provides both command families
     // without recreating the duplicate characteristic that caused the panic.
     bleKeyboardInput = bleHid->inputReport(1);
+    bleKeyboardInput->setCallbacks(&bleKeyCallbacks);
     bleConsumerInput = bleKeyboardInput;
     bool atvvReady = setupAtvvService(bleServer);
     float batteryPercent = readBatteryPercent();
@@ -9035,18 +9149,33 @@ bool loadIrDeviceFileIntoRuntime(const String &rawPath) {
   return true;
 }
 
-void loadIrDeviceFilesIntoRuntime() {
+/*
+  How many of the remote's places the .ir files may take. They are loaded first,
+  and used to take every place: the devices in runtime.json (Bluetooth, learned,
+  Homebridge, MQTT) were then missing on the remote, although WebConfig listed
+  them.
+*/
+uint8_t irFileDeviceLimit(JsonArrayConst configured) {
+  uint8_t reserved = 0;
+  for (JsonObjectConst device : configured) {
+    if (!(device["fileBacked"] | false) && reserved < MAX_RUNTIME_DEVICES) reserved++;
+  }
+  return MAX_RUNTIME_DEVICES - reserved;
+}
+
+void loadIrDeviceFilesIntoRuntime(uint8_t limit) {
   uint8_t loaded = 0;
   if (SD.exists(DEVICE_INDEX_PATH)) {
     File index = SD.open(DEVICE_INDEX_PATH, FILE_READ);
-    while (index && index.available() && DEVICE_COUNT < MAX_RUNTIME_DEVICES) {
+    while (index && index.available()) {
       String path = index.readStringUntil('\n');
       path.trim();
-      if (path.length() && loadIrDeviceFileIntoRuntime(path)) loaded++;
+      if (path.length() && DEVICE_COUNT >= limit) devicesNotLoaded++;
+      else if (path.length() && loadIrDeviceFileIntoRuntime(path)) loaded++;
     }
     if (index) index.close();
   }
-  if (loaded) return;
+  if (loaded || devicesNotLoaded) return;
 
   File root = SD.open("/devices");
   if (!root || !root.isDirectory()) {
@@ -9054,13 +9183,16 @@ void loadIrDeviceFilesIntoRuntime() {
     return;
   }
   File entry = root.openNextFile();
-  while (entry && DEVICE_COUNT < MAX_RUNTIME_DEVICES) {
+  while (entry) {
     String name = entry.name();
     bool isFile = !entry.isDirectory();
     entry.close();
     String lower = name;
     lower.toLowerCase();
-    if (isFile && lower.endsWith(".ir")) loadIrDeviceFileIntoRuntime(name);
+    if (isFile && lower.endsWith(".ir")) {
+      if (DEVICE_COUNT >= limit) devicesNotLoaded++;
+      else loadIrDeviceFileIntoRuntime(name);
+    }
     entry = root.openNextFile();
   }
   root.close();
@@ -9178,8 +9310,10 @@ void applyCommandFeedbackStyle(bool active) {
   if (clockLabel && lv_obj_is_valid(clockLabel)) {
     lv_obj_set_style_text_color(clockLabel, active ? red : lv_color_white(), 0);
   }
-  if (statusWifiIcon && lv_obj_is_valid(statusWifiIcon)) {
-    lv_obj_set_style_text_color(statusWifiIcon, active ? red : lv_color_white(), 0);
+  for (lv_obj_t *icon : {statusWifiIcon, statusBluetoothIcon}) {
+    if (icon && lv_obj_is_valid(icon)) {
+      lv_obj_set_style_text_color(icon, active ? red : lv_color_white(), 0);
+    }
   }
   if (statusBattery && lv_obj_is_valid(statusBattery)) {
     lv_obj_set_style_border_color(statusBattery, active ? red : idle, 0);
@@ -9260,8 +9394,10 @@ void applyButtonTestFeedbackStyle(bool active) {
   if (clockLabel && lv_obj_is_valid(clockLabel)) {
     lv_obj_set_style_text_color(clockLabel, active ? green : lv_color_white(), 0);
   }
-  if (statusWifiIcon && lv_obj_is_valid(statusWifiIcon)) {
-    lv_obj_set_style_text_color(statusWifiIcon, active ? green : lv_color_white(), 0);
+  for (lv_obj_t *icon : {statusWifiIcon, statusBluetoothIcon}) {
+    if (icon && lv_obj_is_valid(icon)) {
+      lv_obj_set_style_text_color(icon, active ? green : lv_color_white(), 0);
+    }
   }
   if (statusBattery && lv_obj_is_valid(statusBattery)) {
     lv_obj_set_style_border_color(statusBattery, active ? green : idle, 0);
@@ -10022,6 +10158,9 @@ bool isVoiceSearchCommand(const DeviceCommand *command) {
      (command->hidReport == 2 && command->hidUsage == 0x0221));
 }
 
+// Set by OpenRemoteKeyCallbacks for the key report that is being sent.
+volatile bool bleKeySent = false;
+
 bool sendBleHidState(const DeviceCommand &command, bool pressed) {
   if (!bleConsumerInput ||
       (command.hidReport != 1 && command.hidReport != 2)) return false;
@@ -10043,16 +10182,17 @@ bool sendBleHidState(const DeviceCommand &command, bool pressed) {
     }
   }
   bleConsumerInput->setValue(report, sizeof(report));
-  bleConsumerInput->notify();
-  return true;
+  bleKeySent = false;
+  bleConsumerInput->notify();   // calls onStatus() before it returns
+  return bleKeySent;
 }
 
 bool beginVoiceSearchHold(const DeviceCommand *command, bool fromTouch) {
   if (!isVoiceSearchCommand(command)) return false;
   if (heldVoiceSearchCommand == command) return true;
   if (heldVoiceSearchCommand) endVoiceSearchHold();
-  if (!bleReady) applyBluetoothState();
-  if (!bleReady || bleSuspended || !bleConnected || !command->hidUsage) return false;
+  if (!bluetoothReadyToSend()) return false;
+  if (!command->hidUsage) return false;
 
   if (atvvMicOpenPending || atvvMicClosePending) serviceAtvvVoice(millis());
   if (atvvAudioStarted) atvvStopAudio(ATVV_AUDIO_STOP_NEW_STREAM);
@@ -10171,8 +10311,8 @@ bool transmitIrCommand(const DeviceCommand &command) {
     return transmitHomeAssistantCommand(command);
   }
   if (command.kind == DeviceCommand::BLE_HID) {
-    if (!bleReady) applyBluetoothState();
-    if (!bleReady || bleSuspended || !bleConnected || !command.hidUsage) return false;
+    if (!bluetoothReadyToSend()) return false;
+    if (!command.hidUsage) return false;
     bleKeepAliveUntilMs = millis() + BLE_POST_CONNECT_GRACE_MS;
     if (isVoiceSearchCommand(&command)) {
       if (!beginVoiceSearchHold(&command)) return false;
@@ -10563,7 +10703,7 @@ RuntimeThemeStyle *findRuntimeThemeStyle(const char *path) {
 }
 
 void appendRuntimeSequenceStep(ActivityStep *steps, uint8_t &stepCount,
-                               uint16_t *deviceMask, JsonObjectConst step,
+                               uint32_t *deviceMask, JsonObjectConst step,
                                JsonDocument &doc, uint8_t depth = 0) {
   if (stepCount >= MAX_ACTIVITY_STEPS || depth > 3) return;
   const char *type = step["type"] | "";
@@ -10577,8 +10717,8 @@ void appendRuntimeSequenceStep(ActivityStep *steps, uint8_t &stepCount,
     runtimeStep.commandIndex = (uint8_t)(command - device->commands);
     runtimeStep.delayMs = 0;
     runtimeStep.delayWhenDevicePoweredOn = false;
-    if (deviceMask && runtimeStep.deviceIndex < 16) {
-      *deviceMask |= (uint16_t)(1U << runtimeStep.deviceIndex);
+    if (deviceMask) {
+      *deviceMask |= (1UL << runtimeStep.deviceIndex);
     }
     return;
   }
@@ -10624,6 +10764,7 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
   bool smartBindingsApplied[MAX_RUNTIME_DEVICES] = {};
   clearRuntimeCommands();
   DEVICE_COUNT = 0;
+  devicesNotLoaded = 0;
   weatherWidgetPlaced = false;
   activitiesWidgetCount = 0;
   // Before the pages, which name custom widgets by id.
@@ -10689,13 +10830,16 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
   // so the map is read straight from the document rather than waiting for it.
   loadIrDeviceNameOverrides(settings["irDeviceNames"].as<JsonObjectConst>());
   uint32_t irFilesStartMs = millis();
-  loadIrDeviceFilesIntoRuntime();
+  loadIrDeviceFilesIntoRuntime(irFileDeviceLimit(doc["devices"].as<JsonArrayConst>()));
   uint32_t irFilesMs = millis() - irFilesStartMs;
 
   for (JsonObjectConst source : doc["devices"].as<JsonArrayConst>()) {
-    if (DEVICE_COUNT >= MAX_RUNTIME_DEVICES) break;
     const char *sourceId = source["id"] | "";
     if (sourceId[0] && findRuntimeDevice(sourceId)) continue;
+    if (DEVICE_COUNT >= MAX_RUNTIME_DEVICES) {
+      devicesNotLoaded++;
+      continue;
+    }
     String bluetoothProfile = source["bluetoothProfile"] | "";
     String sourceName = source["name"] | "";
     bluetoothProfile.toLowerCase();
@@ -10855,6 +10999,8 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
       device.commandCount++;
     }
   }
+  Serial.printf("Devices: %u loaded, %u left out (limit %u)\n", (unsigned)DEVICE_COUNT,
+                (unsigned)devicesNotLoaded, (unsigned)MAX_RUNTIME_DEVICES);
 
   for (JsonObjectConst source : doc["macros"].as<JsonArrayConst>()) {
     if (MACRO_COUNT >= MAX_RUNTIME_MACROS) break;
@@ -10956,14 +11102,14 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
       if (tile.kind == Tile::DEVICE) {
         tile.deviceIndex = device ? (uint8_t)(device - devices) : 0xFF;
         tile.commandIndex = 0xFF;
-        if (device) activity.deviceMask |= (uint16_t)(1U << tile.deviceIndex);
+        if (device) activity.deviceMask |= (1UL << tile.deviceIndex);
         continue;
       }
       DeviceCommand *command = findRuntimeCommand(device, item["commandId"] | "");
       if (device && command) {
         tile.deviceIndex = (uint8_t)(device - devices);
         tile.commandIndex = (uint8_t)(command - device->commands);
-        activity.deviceMask |= (uint16_t)(1U << tile.deviceIndex);
+        activity.deviceMask |= (1UL << tile.deviceIndex);
         if (!item.containsKey("repeat")) tile.repeat = command->repeatDefault;
       } else {
         tile.deviceIndex = 0xFF;
@@ -10993,7 +11139,7 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
       runtimeBinding.deviceIndex = (uint8_t)(device - devices);
       runtimeBinding.commandIndex = (uint8_t)(command - device->commands);
       runtimeBinding.repeat = binding["repeat"] | command->repeatDefault;
-      activity.deviceMask |= (uint16_t)(1U << runtimeBinding.deviceIndex);
+      activity.deviceMask |= (1UL << runtimeBinding.deviceIndex);
     }
 
     for (JsonObjectConst step : source["steps"].as<JsonArrayConst>()) {
@@ -11165,6 +11311,7 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
     }
   }
 
+  findActivitiesUsingBluetooth();
   applySettingsJson(settings);
   applyWidgetSettingsJson(doc["widgets"], doc["widgetWallpapers"].as<JsonArrayConst>());
   applyRuntimeThemeRowCalibration();
@@ -12074,6 +12221,7 @@ bool ensureBluetoothRuntimeDevice() {
     {"Rewind", 9, true}, {"Forward", 10, true},
     {"Volume Up", 13, true}, {"Volume Down", 14, true}, {"Mute", 15, false}
   };
+  bool bindingsAdded = false;
   JsonObject bindings = devicePage["physicalBindings"].as<JsonObject>();
   if (bindings.isNull()) bindings = devicePage["physicalBindings"].to<JsonObject>();
   for (const BluetoothBindingDefault &mapping : bindingDefaults) {
@@ -12086,6 +12234,7 @@ bool ensureBluetoothRuntimeDevice() {
     binding["label"] = String((const char *)(bluetoothDevice["name"] | "Chromecast")) +
       " - " + definition.name;
     binding["repeat"] = mapping.repeat;
+    bindingsAdded = true;
     changed = true;
   }
 
@@ -12111,7 +12260,17 @@ bool ensureBluetoothRuntimeDevice() {
                                 definition.report, definition.usage);
     }
   }
-  Serial.println("BLE HID: Chromecast commands migrated without runtime reload");
+  if (runtimeDevice && !bindingsAdded) {
+    Serial.println("BLE HID: Chromecast commands migrated without runtime reload");
+    return true;
+  }
+  // A new device or new button assignments cannot be patched in, and without
+  // them the TV was paired but had no buttons until the next restart. loop()
+  // reloads where that is safe, as after a WebConfig sync, once the pairing
+  // messages are over.
+  pendingRuntimeReload = true;
+  runtimeReloadAfterMs = millis() + 2500UL;
+  Serial.println("BLE HID: TV added to the configuration, reloading it");
   return true;
 }
 
@@ -20147,53 +20306,60 @@ void webServerTask(void *parameter) {
                       (int)sdReady);
       }
       vTaskDelay(1);
-    } else {
-      // Consume no scheduler time or battery while WebConfig is unavailable.
-      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      continue;
     }
-  }
-}
 
-void ensureWebServerTask() {
-  if (webServerTaskHandle) return;
-  BaseType_t created = xTaskCreatePinnedToCore(
-    webServerTask, "openremote_http", 12288, nullptr, 1,
-    &webServerTaskHandle, 0);
-  if (created != pdPASS) {
+    portENTER_CRITICAL(&webServerTaskMux);
+    bool ending = !webServerListenRequested && !webServerStopRequested;
+    webServerTaskEnding = ending;
+    portEXIT_CRITICAL(&webServerTaskMux);
+    if (!ending) {
+      vTaskDelay(1);
+      continue;
+    }
+    webServer.forgetRoutes();
+    webServerConfigured = false;
+    Serial.println("WebConfig HTTP worker: ended");
+    portENTER_CRITICAL(&webServerTaskMux);
     webServerTaskHandle = nullptr;
-    Serial.println("WebConfig HTTP worker: could not start");
+    webServerTaskEnding = false;
+    portEXIT_CRITICAL(&webServerTaskMux);
+    vTaskDelete(nullptr);
   }
 }
 
 void requestWebServerListen(bool rebind) {
+  portENTER_CRITICAL(&webServerTaskMux);
+  bool running = webServerTaskHandle && !webServerTaskEnding;
+  if (running) {
+    webServerRebindRequested = webServerRebindRequested || rebind;
+    webServerStopRequested = false;
+    webServerListenRequested = true;
+  }
+  portEXIT_CRITICAL(&webServerTaskMux);
+  if (running) return;
+
+  while (webServerTaskHandle) delay(1);   // a previous one is just ending
   configureWebServer();
-  ensureWebServerTask();
-  if (!webServerTaskHandle) return;
-  webServerRebindRequested = webServerRebindRequested || rebind;
+  webServerRebindRequested = rebind;
   webServerStopRequested = false;
   webServerListenRequested = true;
-  xTaskNotifyGive(webServerTaskHandle);
+  if (xTaskCreatePinnedToCore(webServerTask, "openremote_http", 12288, nullptr, 1,
+                              const_cast<TaskHandle_t *>(&webServerTaskHandle), 0) != pdPASS) {
+    webServerTaskHandle = nullptr;
+    webServerListenRequested = false;
+    Serial.println("WebConfig HTTP worker: could not start");
+  }
 }
 
 void requestWebServerStop() {
   webConfigTransferCancelRequested = true;
+  portENTER_CRITICAL(&webServerTaskMux);
   webServerListenRequested = false;
-  if (!webServerTaskHandle) {
-    // The HTTP worker task is only ever created lazily, by
-    // requestWebServerListen() - if WebConfig has never been opened yet
-    // this boot (e.g. the very first "Open WebConfig" with no saved Wi-Fi
-    // network), it doesn't exist yet. webServerStopRequested is only ever
-    // cleared by that task's own loop, so setting it here with no task to
-    // read it left it permanently stuck true - every later
-    // requestWebServerStopAndWait() call (from startSetupAccessPoint(),
-    // recoverWifiRadio(), etc.) then timed out immediately and for good,
-    // since nothing could ever un-stick it without a reboot.
-    webServerStopRequested = false;
-    webServerStarted = false;
-    return;
-  }
-  webServerStopRequested = true;
-  xTaskNotifyGive(webServerTaskHandle);
+  // Only the task clears the stop request, so without one it would stay set.
+  webServerStopRequested = webServerTaskHandle && !webServerTaskEnding;
+  if (!webServerStopRequested) webServerStarted = false;
+  portEXIT_CRITICAL(&webServerTaskMux);
 }
 
 bool requestWebServerStopAndWait(uint32_t timeoutMs) {
@@ -20213,6 +20379,28 @@ void ensureSetupIdentity() {
   snprintf(suffix, sizeof(suffix), "%04X", (uint16_t)(chipId & 0xFFFF));
   setupApSsid = String("OpenRemote-") + suffix;
   setupToken = String((uint32_t)(chipId >> 16), HEX) + String((uint32_t)chipId, HEX);
+}
+
+// Wi-Fi and Bluetooth share one radio. Without modem sleep Wi-Fi never lets go
+// of it, and neither can hold a connection. Alone, Wi-Fi is faster without it.
+void setWifiSleepForBluetooth() {
+  WiFi.setSleep(bleReady);
+}
+
+// Wi-Fi takes about 40 KB of internal RAM. Starting it beside Bluetooth with
+// less than this free would leave too little for either to work.
+static const size_t WIFI_BESIDE_BLE_MIN_INTERNAL_HEAP = 52UL * 1024UL;
+
+// Bluetooth that was only suspended keeps its memory, and Wi-Fi then could not
+// start. Unless something is using it, it is given back;
+// applyBluetoothState() starts it again.
+void makeInternalRamForWifi() {
+  if (!bleReady || WiFi.getMode() != WIFI_OFF) return;
+  size_t internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (internalFree >= WIFI_BESIDE_BLE_MIN_INTERNAL_HEAP) return;
+  Serial.printf("Wi-Fi: internal heap %u with Bluetooth %s\n", (unsigned)internalFree,
+                bluetoothRuntimeRequired() ? "in use" : "suspended");
+  if (!bluetoothRuntimeRequired()) shutdownBluetoothStack("Wi-Fi needs its memory");
 }
 
 bool recoverWifiRadio(wifi_mode_t targetMode, const char *reason) {
@@ -20235,13 +20423,13 @@ bool recoverWifiRadio(wifi_mode_t targetMode, const char *reason) {
   WiFi.mode(WIFI_OFF);
   networkStackActive = false;
   delay(180);
+  makeInternalRamForWifi();
 
   for (uint8_t attempt = 1; attempt <= 3; attempt++) {
     if (WiFi.mode(targetMode)) {
       delay(120);
       if (WiFi.getMode() == targetMode) {
-        // Wi-Fi and Bluetooth sharing the radio need modem sleep on.
-        WiFi.setSleep(keepWifiConnected && bleReady);
+        setWifiSleepForBluetooth();
         Serial.printf("Wi-Fi: radio recovered for %s on attempt %u\n",
                       reason ? reason : "operation", (unsigned)attempt);
         return true;
@@ -20261,7 +20449,7 @@ void startNetworkStack() {
 
   networkShutdownAtMs = 0;
   WiFi.persistent(false);
-  WiFi.setSleep(keepWifiConnected && bleReady);
+  setWifiSleepForBluetooth();
   WiFi.setAutoReconnect(true);
 
   wifi_mode_t actualMode = WiFi.getMode();
@@ -20395,9 +20583,6 @@ void stopNetworkStack() {
 static const uint32_t KEEP_WIFI_ATTEMPT_MS = 20000UL;
 static const uint32_t KEEP_WIFI_RETRY_MIN_MS = 15000UL;
 static const uint32_t KEEP_WIFI_RETRY_MAX_MS = 120000UL;
-// Wi-Fi takes about 40 KB of internal RAM. Starting it beside Bluetooth with
-// less than this free would leave too little for either to work.
-static const size_t KEEP_WIFI_MIN_INTERNAL_HEAP = 52UL * 1024UL;
 bool keepWifiAttempting = false;
 unsigned long keepWifiAttemptStartedMs = 0;
 unsigned long keepWifiNextAttemptMs = 0;   // 0 = now
@@ -20465,9 +20650,9 @@ void serviceKeepWifiConnected(unsigned long now) {
   if (keepWifiNextAttemptMs && (int32_t)(now - keepWifiNextAttemptMs) < 0) return;
   // Starting the radio blocks for about 300 ms: never under a finger.
   if (touchWasDown || lvTouchDown) return;
-  if (bleReady) {
+  if (bleReady && bluetoothRuntimeRequired()) {
     size_t internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (internalFree < KEEP_WIFI_MIN_INTERNAL_HEAP) {
+    if (internalFree < WIFI_BESIDE_BLE_MIN_INTERNAL_HEAP) {
       Serial.printf("Wi-Fi: stay connected - waiting, internal heap %u with Bluetooth on\n",
                     (unsigned)internalFree);
       delayKeepWifiRetry(now);
@@ -22476,17 +22661,25 @@ void initialiseChargingState() {
 void repositionStatusPill();
 void layoutTopBarTitle();
 bool statusWifiShown = false;
+// Bright: a TV is connected. Dimmed: Bluetooth is on and waits for one.
+enum StatusBluetooth : uint8_t { STATUS_BLE_OFF, STATUS_BLE_WAITING, STATUS_BLE_CONNECTED };
+StatusBluetooth statusBluetoothShown = STATUS_BLE_OFF;
 
-// The extra pill width the Wi-Fi symbol needs. A 24-hour time leaves room for
-// it inside the clock's own 54 px; "11:45 PM" fills them.
+// The extra pill width the Wi-Fi and Bluetooth symbols need. A 24-hour time
+// leaves room for one inside the clock's own 54 px; "11:45 PM" fills them.
 int statusPillExtraWidth() {
-  return statusWifiShown && !(clockEnabled && clock24Hour) ? 16 : 0;
+  int symbols = (statusWifiShown ? 16 : 0) +
+                (statusBluetoothShown != STATUS_BLE_OFF ? 12 : 0);
+  return clockEnabled && clock24Hour ? max(0, symbols - 16) : symbols;
 }
 
 void refreshStatusPill() {
   bool wifiConnected = WiFi.status() == WL_CONNECTED;
-  if (statusPill && wifiConnected != statusWifiShown) {
+  StatusBluetooth bluetooth = !bleReady || bleSuspended ? STATUS_BLE_OFF
+    : (bleConnected ? STATUS_BLE_CONNECTED : STATUS_BLE_WAITING);
+  if (statusPill && (wifiConnected != statusWifiShown || bluetooth != statusBluetoothShown)) {
     statusWifiShown = wifiConnected;
+    statusBluetoothShown = bluetooth;
     repositionStatusPill();
     layoutTopBarTitle();
   }
@@ -22659,6 +22852,8 @@ void ensureStatusPill() {
   lv_obj_set_width(clockLabel, 54);
   lv_obj_set_style_text_align(clockLabel, LV_TEXT_ALIGN_RIGHT, 0);
   statusWifiIcon = makeLabel(pill, LV_SYMBOL_WIFI, 5, 8, &lv_font_montserrat_12, textPrimary());
+  statusBluetoothIcon = makeLabel(pill, LV_SYMBOL_BLUETOOTH, 5, 8, &lv_font_montserrat_12,
+                                  textPrimary());
 
   lv_obj_t *battery = lv_obj_create(pill);
   statusBattery = battery;
@@ -22698,13 +22893,23 @@ void ensureStatusPill() {
 // applies the change the moment the setting's own page re-renders itself.
 void repositionStatusPill() {
   if (!statusPill) return;
-  // The right edge stays put; the Wi-Fi symbol grows the pill to the left.
+  // The right edge stays put; the symbols grow the pill to the left.
   const int extra = statusPillExtraWidth();
   lv_obj_set_pos(statusPill, (clockEnabled ? 138 : 196) - extra, 5);
   lv_obj_set_size(statusPill, (clockEnabled ? 96 : 38) + extra, 31);
   if (statusWifiIcon) {
     if (statusWifiShown) lv_obj_clear_flag(statusWifiIcon, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(statusWifiIcon, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (statusBluetoothIcon) {
+    lv_obj_set_x(statusBluetoothIcon, statusWifiShown ? 22 : 6);
+    lv_obj_set_style_text_opa(statusBluetoothIcon,
+      statusBluetoothShown == STATUS_BLE_CONNECTED ? LV_OPA_COVER : LV_OPA_40, 0);
+    if (statusBluetoothShown != STATUS_BLE_OFF) {
+      lv_obj_clear_flag(statusBluetoothIcon, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(statusBluetoothIcon, LV_OBJ_FLAG_HIDDEN);
+    }
   }
   if (clockLabel) lv_obj_set_x(clockLabel, 4 + extra);
   if (clockLabel) lv_obj_add_flag(clockLabel, LV_OBJ_FLAG_HIDDEN);
@@ -22719,7 +22924,7 @@ void repositionStatusPill() {
 }
 
 // The title and its hint end where the pill begins, which moves with the
-// Wi-Fi symbol.
+// Wi-Fi and Bluetooth symbols.
 void layoutTopBarTitle() {
   if (!topBarTitleLabel) return;
   const int extra = statusPillExtraWidth();
@@ -23549,6 +23754,7 @@ void openSettingsView(SettingsView view) {
   bool leavingQrPage = settingsView == SETTINGS_WIFI_QR && view != SETTINGS_WIFI_QR;
   bool enteringQrPage = settingsView != SETTINGS_WIFI_QR && view == SETTINGS_WIFI_QR;
   bool enteringWifiPage = settingsView != SETTINGS_WIFI && view == SETTINGS_WIFI;
+  bool bluetoothPageChange = (settingsView == SETTINGS_BLUETOOTH) != (view == SETTINGS_BLUETOOTH);
   if (view == SETTINGS_WIFI_QR) {
     Serial.printf("openSettingsView: -> WIFI_QR, was=%d enteringQrPage=%d wifiOn=%d hasSelectedWifiProfile=%d\n",
                   (int)settingsView, (int)enteringQrPage, (int)wifiOn, (int)hasSelectedWifiProfile());
@@ -23574,7 +23780,7 @@ void openSettingsView(SettingsView view) {
   }
   settingsView = view;
   if (leavingQrPage && !keepingStationForWifi) scheduleNetworkShutdown(50UL);
-  if (leavingQrPage) applyBluetoothState();
+  if (leavingQrPage || (bluetoothPageChange && !enteringQrPage)) applyBluetoothState();
   if (enteringWifiPage && wifiOn && hasSelectedWifiProfile()) {
     networkShutdownAtMs = 0;
     startNetworkStack();
@@ -23673,7 +23879,8 @@ void renderBluetoothPageOmote() {
   // y=44, not 4 - the back button occupies (8,6)-(50,36) in this same
   // content object, and starting a card at y=4 drew over it and hid it.
   lv_obj_t *statusCard = makeOmoteCard(content, 44, 120);
-  const char *state = bleConnected ? "Connected to streamer" :
+  const char *state = !bluetoothOn ? "Bluetooth is off" :
+    bleConnected ? "Connected to streamer" :
     (blePairingMode ? "Ready to pair" : (bleBonded ? "Paired - waiting to reconnect" : "Not paired"));
   lv_obj_t *stateLabel = makeLabel(statusCard, state, 14, 10, &lv_font_montserrat_16,
             bleConnected ? lvRgb(0x21, 0x96, 0xF3) : textPrimary());
@@ -23726,7 +23933,7 @@ void beginWifiScan(lv_event_t *e) {
   WiFi.scanDelete();
   networkShutdownAtMs = 0;
   startNetworkStack();
-  WiFi.setSleep(false);
+  setWifiSleepForBluetooth();
   WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);
   networkStackActive = true;
@@ -23901,7 +24108,8 @@ void connectSelectedWifi(const String &password, bool saveCredential) {
   networkShutdownAtMs = 0;
   stopSetupAccessPoint(false);
   WiFi.disconnect(false, false);
-  WiFi.setSleep(false);
+  makeInternalRamForWifi();
+  setWifiSleepForBluetooth();
   WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);
   WiFi.begin(selectedWifiSsid.c_str(), password.c_str());
@@ -23955,7 +24163,7 @@ void serviceWebControlRequests(unsigned long now) {
     WiFi.scanDelete();
     wifiScanKeepSetupAp = setupApActive;
     WiFi.persistent(false);
-    WiFi.setSleep(false);
+    setWifiSleepForBluetooth();
     WiFi.setAutoReconnect(true);
     if (setupApActive) {
       WiFi.mode(WIFI_AP_STA);
@@ -24019,7 +24227,7 @@ void serviceWebControlRequests(unsigned long now) {
   wifiScanStartPending = false;
   WiFi.scanDelete();
   WiFi.persistent(false);
-  WiFi.setSleep(false);
+  setWifiSleepForBluetooth();
   WiFi.setAutoReconnect(true);
   if (setupApActive) {
     WiFi.mode(WIFI_AP_STA);
@@ -26852,6 +27060,9 @@ void toggleDeviceButton(uint8_t deviceIndex) {
   }
   pageSnapshotsMarkStale();
   lastWakeMs = millis();
+  if (activeDeviceButton >= 0 && bluetoothActivitySessionRequired() && !bleConnected) {
+    applyBluetoothState();
+  }
 }
 
 void tileEvent(lv_event_t *e) {
@@ -27352,10 +27563,10 @@ Device *widgetMediaDevice() {
     return &devices[activeDevice];
   }
   if (pages[currentPage].kind == PAGE_ACTIVITY && activeActivity >= 0) {
-    uint16_t mask = activities[activeActivity].deviceMask;
+    uint32_t mask = activities[activeActivity].deviceMask;
     Device *fallback = nullptr;
-    for (uint8_t i = 0; i < DEVICE_COUNT && i < 16; i++) {
-      if (!(mask & (uint16_t)(1U << i))) continue;
+    for (uint8_t i = 0; i < DEVICE_COUNT; i++) {
+      if (!(mask & (1UL << i))) continue;
       if (!fallback) fallback = &devices[i];
       // BLE is how this remote drives an Android TV / Chromecast, so it is
       // the strongest hint available that a device plays something.
@@ -30288,8 +30499,13 @@ void showDevicePicker() {
 
   makeLabel(card, "Devices", 14, 11, &lv_font_montserrat_16, textPrimary());
   char countText[16];
-  snprintf(countText, sizeof(countText), "%u device%s", (unsigned)DEVICE_COUNT,
-           DEVICE_COUNT == 1 ? "" : "s");
+  if (devicesNotLoaded) {
+    snprintf(countText, sizeof(countText), "%u of %u fit", (unsigned)DEVICE_COUNT,
+             (unsigned)(DEVICE_COUNT + devicesNotLoaded));
+  } else {
+    snprintf(countText, sizeof(countText), "%u device%s", (unsigned)DEVICE_COUNT,
+             DEVICE_COUNT == 1 ? "" : "s");
+  }
   lv_obj_t *count = makeLabel(card, countText, cardW - 14 - 90, 15, &lv_font_montserrat_10,
                               openRemoteStyle ? lvRgb(142, 155, 180) : lvRgb(0xAC, 0xAC, 0xAC));
   lv_obj_set_width(count, 90);
@@ -31862,6 +32078,11 @@ void loop() {
     pendingBluetoothApply = false;
     applyBluetoothState();
   }
+  // All Off, for one, opens another page without closing WebConfig, which would
+  // keep running and hold Bluetooth off.
+  if (settingsView == SETTINGS_WIFI_QR && !webConfigQrPageActive()) {
+    openSettingsView(SETTINGS_HOME);
+  }
   LOOP_TIMED("serviceUsbWebConfigRequest", serviceUsbWebConfigRequest());
   LOOP_TIMED("serviceQueuedBackup", serviceQueuedBackup());
   now = millis();
@@ -31889,7 +32110,7 @@ void loop() {
     if (!networkStackActive) startNetworkStack();
     else {
       String password = savedWifiPassword(selectedWifiSsid);
-      WiFi.setSleep(false);
+      setWifiSleepForBluetooth();
       WiFi.setAutoReconnect(true);
       WiFi.mode(WIFI_STA);
       WiFi.begin(selectedWifiSsid.c_str(), password.c_str());
