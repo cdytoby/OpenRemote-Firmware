@@ -101,8 +101,8 @@ works. Making the widget work with Chromecast directly is on the
 Each is optional and works on its own. Set them up in WebConfig.
 
 - **Home Assistant**: choose lights, switches, scenes and more from your server's
-  list. Buttons show the live state. Needs a long-lived access token from your Home
-  Assistant profile page.
+  list, as commands of one device or as a device each. Buttons show the
+  live state. Needs a long-lived access token from your Home Assistant profile page.
 - **MQTT**: a button publishes a message to a topic on your broker, and can show the
   last value of a state topic.
 - **Homebridge**: choose accessories from your Homebridge server and control them.

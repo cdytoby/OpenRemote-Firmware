@@ -5,6 +5,7 @@ It is a single HTML file on the remote's SD card, served by the remote over your
 Wi-Fi. It works in any browser, on a computer or phone, without an app or account.
 
 [Install](#install) · [Features](#features) ·
+[Home Assistant](#home-assistant) ·
 [Automatic button assignment](#automatic-button-assignment) ·
 [Supported firmware](#supported-firmware) · [For developers](#for-developers) ·
 [Credits](#credits)
@@ -29,6 +30,10 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
 - **Device buttons:** place a button on an activity's page that hands all physical
   buttons to one device
 - **Power button:** assign it like the other physical buttons
+- **Home Assistant commands:** put scripts, scenes and other entities on one device, as
+  [its commands](#home-assistant)
+- **Add command** keeps the device's other commands, and can add learned infrared commands
+  to a Bluetooth, MQTT or Homebridge device
 - **All Off:** an action for any physical button, under *Remote*, that turns off the
   devices and leaves the activity
 
@@ -54,6 +59,32 @@ Everything about the dock was removed too.
 
 WebConfig needs only your own network, with one exception: searching for a city, for the
 clock or the weather, asks OpenStreetMap and timeapi.io on the internet.
+
+## Home Assistant
+
+*Add device → Home Assistant → Connect & discover* lists the entities of your server.
+Filter the list by name or type, such as `script kitchen`, tick what you want, and choose
+what it becomes:
+
+- **Commands of one new device**, best for scripts and scenes
+- **Commands of** a Home Assistant device you already have. *Add command* on that device
+  opens the same list
+- **A separate device for each**
+
+The remote loads 24 devices, with up to 200 commands each. It shows the first 27
+characters of a name; rename commands with *Edit commands*.
+
+| Entity | Commands |
+|---|---|
+| Script, scene, button | One, which runs it |
+| Cover | On opens, Off closes |
+| Lock | On unlocks, Off locks |
+| Automation | On enables it, Off disables it. Neither runs it |
+| Everything else, such as lights, switches, fans, media players and climate | On and Off, if Home Assistant can turn it on and off |
+
+Sensors and other entities that cannot be controlled are not listed. For anything beyond
+on and off, such as brightness, temperature, volume or running an automation, make a script
+in Home Assistant and add that.
 
 ## Automatic button assignment
 

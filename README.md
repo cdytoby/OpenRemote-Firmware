@@ -148,6 +148,8 @@ This fork is based on these versions of the original:
 
 - Device buttons: a button on an activity's page that hands all physical buttons to
   one device, and back
+- Home Assistant scripts, scenes and other entities can be the commands of one device.
+  Before, each became a device of its own
 - *Stay connected* in the remote's Wi-Fi settings keeps Wi-Fi on all the time, at
   the cost of battery life
 - Wi-Fi and Bluetooth symbols in the remote's status bar
@@ -159,6 +161,8 @@ This fork is based on these versions of the original:
   remembers as on. Before, its settings were lost when the page loaded
 - Macros work on physical buttons. WebConfig already offered them, but the remote ignored
   them
+- *Add command* keeps the device's other commands. Before, it made MQTT, Homebridge,
+  Bluetooth and Home Assistant commands useless
 
 **Different**
 
