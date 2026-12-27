@@ -18319,7 +18319,7 @@
             useful for display/export but was never actually reaching the
             remote, because none of it is the ir object the sync payload
             looks for. rawMicroseconds is an array; the remote's raw-timing
-            parser (loadRawTimings(), OpenRemote_1.0.ino) expects a single
+            parser (loadRawTimings(), ir_signal_parser.cpp) expects a single
             space-separated string, hence the join(" ").
           */
           ir:{type:"raw",data:parsed.rawMicroseconds.join(" "),frequency:parsed.frequency}
@@ -18434,7 +18434,7 @@
     Pronto Hex: a space-separated list of 4-digit hex words. Only validated
     structurally here (header shape, word count, hex digits) - the actual
     carrier-cycle-to-microsecond conversion happens once, on the remote, in
-    loadProntoTimings() (OpenRemote_1.0.ino), which a .ir file containing
+    loadProntoTimings() (ir_signal_parser.cpp), which a .ir file containing
     "type: pronto" also goes through when Studio copies one to the SD card.
     Duplicating that conversion here would mean two implementations of the
     same math to keep in sync forever, for zero benefit - the pasted text is
@@ -18464,7 +18464,7 @@
       throw new Error("Pronto Hex code has an invalid (zero) carrier frequency divisor.");
     }
     /* Math.floor, not Math.round: matches the remote's own integer division
-       (4145146UL / header[1] in loadProntoTimings(), OpenRemote_1.0.ino)
+       (4145146UL / header[1] in loadProntoTimings(), ir_signal_parser.cpp)
        exactly, so this preview never disagrees with what actually gets
        decoded. The difference is at most 1 Hz - inconsequential for IR
        reception either way - but there is no reason for the two to differ

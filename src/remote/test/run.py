@@ -3,7 +3,7 @@
 
     python src/remote/test/run.py
 
-Takes the functions to test out of OpenRemote_1.0.ino and compiles them with a
+Takes the functions to test out of pio_src and compiles them with a
 pretend remote and the tests, so the tests always run the real code:
 
     settings_test.cpp   the files on the SD card, and backups
@@ -14,6 +14,7 @@ Needs a C++ compiler (g++, clang++ or Visual Studio) and one finished firmware
 build, which downloads the ArduinoJson library.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,71 +23,124 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REMOTE = HERE.parent
+SOURCE = REMOTE / "pio_src"
 ARDUINOJSON = REMOTE / ".pio/libdeps/openremote_rev5/ArduinoJson/src"
 
-# (from, up to but not including), in the order settings_test.cpp needs them.
-SECTIONS = [
-    ("struct BatteryHistorySample {", "static const uint32_t BATTERY_HISTORY_MAGIC"),
-    ("struct ConfigFileLock {", "// Leaves an empty object when neither"),
-    ("bool readConfigFile(", "// Uploading an .ir file reloads"),
-    ("// Leaves an empty object when neither", "/*\n  Writes the whole configuration to a temporary file"),
-    ("void describeCredentials(JsonDocument &credentials) {", "// runtime.json as Studio expects it over USB"),
-    ("static const char *BLUETOOTH_BOND_NAMESPACE", "void serviceSettingsSave("),
-    ("String runtimeAssetPath(", "// A full backup previously only ever recorded"),
-    ("// Rebuilds everything in runtime.json that is *derived*", "// Backups need *some* date"),
-    ("struct BackupProgressWriter", "bool restoreNativeBackupAssets("),
-    ("bool restoreLcdFullBackup(const char *name, String &error, bool reloadNow) {", "void formatBackupDisplayDate("),
+# (file, the definitions to take from it), in the order settings_test.cpp needs them.
+BATTERY = [("power/battery_history.h", ["BatteryHistorySample", "BatteryHistoryStore"])]
+SETTINGS = [
+    ("settings/config_file_lock.h", ["ConfigFileLock"]),
+    ("settings/config_file.cpp", ["readConfigFile", "previousConfigPath", "loadConfigFile", "saveConfigFile"]),
+    ("settings/settings_store.cpp", ["loadCardSettings", "mergeIncomingSettings"]),
+    ("model/runtime_config.cpp", ["loadRuntimeConfig"]),
+    ("settings/settings_store.cpp", ["describeCredentials", "saveSettingsToCard", "composeSettings"]),
+    ("bluetooth/bluetooth_records.cpp", [
+        "BLUETOOTH_BOND_NAMESPACE", "remoteBoardId", "readBluetoothRecords", "sameBluetoothRecords",
+        "writeBluetoothRecords", "loadBluetoothPairingsFromCard", "saveBluetoothPairingsToCard"]),
+    ("power/battery_history.cpp", [
+        "batteryHistoryEmpty", "loadBatteryHistoryFromCard", "saveBatteryHistoryToCard"]),
+    ("backup/remote_records.cpp", ["addRemoteRecordsToBackup", "hasBluetoothPairing", "restoreRemoteRecords"]),
+    ("settings/settings_scheduler.cpp", [
+        "scheduleBatteryHistorySave", "savePendingBatteryHistory", "scheduleSettingsSave",
+        "scheduleBluetoothPairingsSave", "savePendingSettings", "savePendingPairings", "flushSettingsToCard"]),
+    ("backup/backup_conversion.cpp", [
+        "runtimeAssetPath", "runtimeThemePathForId", "normaliseRuntimeItemIcons",
+        "rebuildRuntimeDerivedPages", "convertWebBackupToRuntime"]),
+    ("backup/backup_restore.cpp", [
+        "backupCategoryIsRestorable", "mergeRuntimeItemsById", "restoreCategoryBackup"]),
+    ("backup/backup_progress_writer.h", ["BackupProgressWriter"]),
+    ("backup/backup_create.cpp", ["createLcdFullBackup"]),
+    ("backup/backup_restore.cpp", ["restoreLcdFullBackup"]),
 ]
-# Only the part of applySettingsJson() that handles logins; the rest needs the
-# whole remote.
-CREDENTIALS = ('  JsonObjectConst credentials = settings["credentials"].as<JsonObjectConst>();\n'
-               '  if (!credentials.isNull()) {', '  const char *configuredName = settings["remoteName"]')
 
-# The same for buttons_test.cpp. With a name in front: only a part of a function,
-# which becomes a function of its own.
+# The same for buttons_test.cpp.
 STRUCTS = [
-    ("struct PhysicalBinding {", "static const uint8_t MAX_DEVICE_WIDGETS"),
-    ("struct Activity {", "struct Tile {"),
-    ("struct Tile {", "/* ---"),
-    ("struct PowerMemoryEntry {", "struct DeepSleepRuntimeState {"),
+    ("model/physical_binding.h", ["PhysicalBinding"]),
+    ("model/activity.h", ["ActivityStep", "Activity"]),
+    ("model/macro.h", ["Macro"]),
+    ("model/tile.h", ["Tile"]),
+    ("control/power_memory.h", ["PowerMemoryEntry"]),
+    ("control/power_memory.cpp", ["powerMemory", "powerMemoryCount"]),
 ]
 BUTTONS = [
-    ("Device *findRuntimeDevice(const char *id) {", "int8_t findPowerCommandIndex("),
-    ("int8_t findRuntimeMacroIndex(const char *macroId) {", "void activateMacro("),
-    ("static const char *PHYSICAL_BUTTON_NAMES[", "// Starts or resumes Bluetooth if it is not running"),
-    ("void serviceActivitySequence(unsigned long now) {", "void serviceHardwarePowerHold("),
-    ("void activateMacro(uint8_t index) {", "void makeNestedActivityCard("),
-    ("PhysicalBinding *activePhysicalBinding(", "uint32_t currentLcdOnDuty("),
-    ("bool stepsNeedBluetooth(", "bool bluetoothActivitySessionRequired() {"),
-    ("uint8_t irFileDeviceLimit(", "void loadIrDeviceFilesIntoRuntime("),
-    ("void handleDevicePowerApi() {", "void handleCommandTest() {"),
-    ("void reportPoweredOn(JsonDocument &doc)",
+    ("model/device_lookup.cpp", ["findRuntimeDevice", "findRuntimeCommand"]),
+    ("model/activity_lookup.cpp", ["findRuntimeMacroIndex"]),
+    ("input/physical_buttons.cpp", [
+        "PHYSICAL_BUTTON_NAMES", "PHYSICAL_SWITCH_NUMBERS", "physicalButtonIndex", "physicalButtonIndexForSwitch"]),
+    ("input/smart_bindings.cpp", [
+        "SmartBindingAlias", "SMART_BINDING_ALIASES", "normaliseSmartCommandName", "smartBindingRepeats",
+        "applySmartRuntimeBindings"]),
+    ("control/command_dispatch.h", ["RuntimePowerRole", "RuntimeCommandResult", "transmitRuntimeCommand"]),
+    ("control/power_memory.cpp", [
+        "powerMemoryIndex", "rememberedDeviceOn", "rememberDevicePower", "anyRememberedDeviceOn"]),
+    ("control/command_dispatch.cpp", [
+        "locateRuntimeCommand", "runtimePowerRole", "activityPowerTarget", "transmitRuntimeCommand"]),
+    ("control/activity_sequence.cpp", ["serviceActivitySequence", "activateMacro"]),
+    ("input/keypad.cpp", ["POWER_SWITCH_NUMBER", "activePhysicalBinding", "serviceKeypad"]),
+    ("control/all_off.cpp", ["handleHardwareAllOff"]),
+    ("bluetooth/bluetooth_demand.cpp", [
+        "stepsNeedBluetooth", "bindingsNeedBluetooth", "findActivitiesUsingBluetooth"]),
+    ("infrared/ir_device_files.cpp", ["irFileDeviceLimit"]),
+    ("web/command_api.cpp", ["handleDevicePowerApi"]),
+    ("model/page_loader.cpp", ["loadPowerTracking", "loadDeviceBindings"]),
+    ("model/activity_loader.cpp", ["loadActivityBindings"]),
+]
+
+# Parts of a function whose rest needs the whole remote. Each becomes a function
+# of its own: (its signature, file, from, up to but not including).
+CREDENTIALS = [
+    ("void applyCredentials(JsonVariantConst settings)", "settings/settings_json.cpp",
+     '  JsonObjectConst credentials = settings["credentials"].as<JsonObjectConst>();\n'
+     '  if (!credentials.isNull()) {', '  const char *configuredName = settings["remoteName"]'),
+]
+BUTTON_PARTS = [
+    ("void reportPoweredOn(JsonDocument &doc)", "web/status_api.cpp",
      '  JsonArray poweredOn = doc["poweredOn"]', '  doc["activityCount"]'),
-    ("void loadPowerTracking(Device *device, JsonObjectConst page)",
-     '    JsonObjectConst powerTracking = page["powerTracking"]', "    /*\n      A designed page shows"),
-    ("void loadDeviceBindings(Device *device, JsonObjectConst page)",
-     '    JsonObjectConst bindings = page["physicalBindings"]', "  }\n\n  for (uint8_t deviceIndex"),
-    ("void loadActivityBindings(Activity &activity, JsonObjectConst source)",
-     '    JsonObjectConst bindings = source["physicalBindings"]', '    for (JsonObjectConst step : source["steps"]'),
 ]
 
 
-def cut(source, start, end):
+def read(file):
+    path = SOURCE / file
+    if not path.is_file():
+        sys.exit(f"The firmware changed: there is no {file}. Update run.py.")
+    return path.read_text(encoding="utf-8")
+
+
+def definition(file, name):
+    """A function, type or variable at the top level of a file."""
+    lines = read(file).split("\n")
+    for first, line in enumerate(lines):
+        if not re.match(rf"(?!//|/?\*|#)\S.*\b{name}\b(?!\.)", line):
+            continue
+        last = first
+        while not lines[last].endswith((";", "{", "}")):
+            last += 1
+        if lines[last].endswith("{"):
+            while not lines[last].startswith("}"):
+                last += 1
+        elif file.endswith(".cpp") and lines[last].endswith(");") and "=" not in line:
+            continue   # only a declaration
+        return "\n".join(lines[first:last + 1]) + "\n"
+    sys.exit(f"The firmware changed: {name} is not in {file}. Update run.py.")
+
+
+def take(sections):
+    return "\n".join(definition(file, name) for file, names in sections for name in names)
+
+
+def cut(signature, file, start, end):
+    source = read(file)
     if source.count(start) != 1:
-        sys.exit(f"The firmware changed: {start!r} occurs {source.count(start)} times. Update run.py.")
+        sys.exit(f"The firmware changed: {start!r} occurs {source.count(start)} times in {file}. Update run.py.")
     begin = source.index(start)
     stop = source.find(end, begin + len(start))
     if stop < 0:
-        sys.exit(f"The firmware changed: {end!r} not found. Update run.py.")
-    return source[begin:stop]
+        sys.exit(f"The firmware changed: {end!r} not found in {file}. Update run.py.")
+    return f"{signature} {{\n{source[begin:stop]}}}\n"
 
 
-def extract(source, sections):
-    code = ""
-    for *function, start, end in sections:
-        part = cut(source, start, end)
-        code += f"{function[0]} {{\n{part}}}\n" if function else part
-    return code
+def take_parts(parts):
+    return "".join(cut(*part) for part in parts)
 
 
 def compile_command(test, program):
@@ -126,13 +180,12 @@ def run(test, includes):
 def main():
     if not ARDUINOJSON.is_dir():
         sys.exit("ArduinoJson is missing. Build the firmware once first.")
-    source = (REMOTE / "OpenRemote_1.0.ino").read_text(encoding="utf-8")
-    login = "void applyCredentials(JsonVariantConst settings) {\n" + cut(source, *CREDENTIALS) + "}\n"
     results = [
-        run("settings_test.cpp", {"battery.inc": extract(source, SECTIONS[:1]),
-                                  "firmware.inc": login + extract(source, SECTIONS[1:])}),
-        run("buttons_test.cpp", {"structs.inc": extract(source, STRUCTS),
-                                 "buttons.inc": "void handleHardwareAllOff();\n" + extract(source, BUTTONS)}),
+        run("settings_test.cpp", {"battery.inc": take(BATTERY),
+                                  "firmware.inc": take_parts(CREDENTIALS) + take(SETTINGS)}),
+        run("buttons_test.cpp", {"structs.inc": take(STRUCTS),
+                                 "buttons.inc": "void handleHardwareAllOff();\n" + take(BUTTONS) +
+                                                take_parts(BUTTON_PARTS)}),
     ]
     return 1 if any(results) else 0
 

@@ -196,13 +196,17 @@ in it:
 | Right arrow | `pio run --target upload` | Compiles and uploads over USB |
 | Plug | `pio device monitor` | Opens the serial monitor, with timestamps and decoded crashes |
 
+If both the pioarduino and the PlatformIO IDE extension are installed, Visual Studio
+Code asks which one to keep active when you open this folder. Choose one: they do not
+work together.
+
 If the wrong serial port is used, add `--upload-port` or `--port` with the right
 one.
 
 ### Testing
 
 This tests parts of the firmware on the computer, without a remote. It compiles the
-functions out of `OpenRemote_1.0.ino` with a pretend remote.
+functions out of `pio_src/` with a pretend remote.
 
 | You need | Windows | Linux |
 |---|---|---|
@@ -225,12 +229,28 @@ It tests:
   automatic assignment, and the power memory
 
 The screen and touch are not tested. A new test is a `check(...)` in one of these files. If
-a tested function is renamed or moved, `run.py` says which marker to update.
+a tested function is renamed or moved, `run.py` says which one to update.
 
 ### Project layout
 
-- `OpenRemote_1.0.ino` is the firmware source. `pio_src/` wraps it for PlatformIO, and
-  holds `bluetooth_cleanup.cpp`, which frees what the Bluetooth library leaves behind.
+- `pio_src/` is the firmware source. `main.cpp` holds `setup()` and `loop()`; the rest is
+  in folders by subject, each file with one class or one job:
+
+| Folder | What is in it |
+|---|---|
+| `core` | The version |
+| `hardware`, `display`, `sensors`, `audio`, `power` | The board: pins and I2C, screen and backlight, motion, microphone, battery and sleep |
+| `input` | Touch, the physical buttons and what they are assigned to |
+| `infrared`, `irdb` | Sending and learning infrared, and searching the code database |
+| `bluetooth` | Keyboard and voice remote over Bluetooth, and pairings |
+| `network`, `integrations`, `weather`, `clock` | Wi-Fi, devices controlled over the network, weather and time |
+| `model` | Devices, activities, macros and tiles, and loading them from the SD card |
+| `control` | Sending commands, running activities, *All Off* and the power memory |
+| `storage`, `settings`, `backup` | The SD card, the settings files, and backups |
+| `ui`, `ui/settings`, `widgets` | Pages, settings pages and tiles on the screen |
+| `web`, `usb` | The API for WebConfig, over Wi-Fi and USB |
+| `util` | Small helpers |
+
 - `platformio.ini` holds the settings for the hardware (ESP32-S3 N16R8: 16 MB
   flash, 8 MB OPI PSRAM) and pins the libraries, which PlatformIO installs into
   the project. The Arduino IDE's library folder is not used.

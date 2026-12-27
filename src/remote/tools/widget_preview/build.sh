@@ -13,6 +13,6 @@ if [ ! -f .build/liblvgl.a ]; then
   ar rcs .build/liblvgl.a .build/*.o
 fi
 c++ -std=c++17 -O1 -DLV_CONF_INCLUDE_SIMPLE -I. -I"$LVGL" -I"$LVGL/src" \
-  preview.cpp .build/liblvgl.a -o .build/preview
+  -I../../pio_src preview.cpp ../../pio_src/widgets/power_widget.cpp .build/liblvgl.a -o .build/preview
 ./.build/preview
 ls out

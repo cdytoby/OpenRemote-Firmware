@@ -538,7 +538,8 @@ function testButtonTables() {
   const source = html.toString().replaceAll('\r\n', '\n');
   const start = source.indexOf('var smartPhysicalBindingRules=[');
   const rules = new Function(source.slice(start, source.indexOf('];', start) + 2) + 'return smartPhysicalBindingRules;')();
-  const firmware = fs.readFileSync(path.join(__dirname, '../remote/OpenRemote_1.0.ino'), 'utf8');
+  const firmware = ['physical_buttons', 'smart_bindings'].map(name =>
+    fs.readFileSync(path.join(__dirname, `../remote/pio_src/input/${name}.cpp`), 'utf8')).join('\n');
   const part = (from, to) => firmware.slice(firmware.indexOf(from), firmware.indexOf(to, firmware.indexOf(from)));
   const buttons = [...part('*PHYSICAL_BUTTON_NAMES[', '};').matchAll(/"([^"]+)"/g)].map(match => match[1]);
   const aliases = [...part('SMART_BINDING_ALIASES[] = {', '\n};').matchAll(/\{(\d+), "(\w+)", (\d+)\}/g)];
