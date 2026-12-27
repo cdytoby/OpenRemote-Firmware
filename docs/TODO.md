@@ -66,6 +66,15 @@ can damage an image.
 remove the workaround under "Visual Studio Code and the command line" in
 `src/sensor-test/README.md`.
 
+## Studio: refuse a file that is not an infrared database
+
+*IRDB Browser* accepts any file as `OpenRemote.irdb` and replaces the loaded database
+with it, so choosing the wrong file loses that one. Only Studio's copy on the computer is
+affected, not the remote. `replace_active_database()` in
+`src/studio/app/irdb/database_upload.py` checks the new file before replacing the old one,
+but refuses only the old `Logitech.irdb`. It should also refuse a file it cannot read as
+an OpenRemote database, and say so. Add a test to `src/studio/test/test_irdb.py`.
+
 ## Formatting the SD card: what is not tested on a remote
 
 Tested on a remote with an 8 GB FAT32 card (2026-12-26, firmware 6.16, Studio
