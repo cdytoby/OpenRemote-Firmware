@@ -196,6 +196,10 @@ in it:
 | Right arrow | `pio run --target upload` | Compiles and uploads over USB |
 | Plug | `pio device monitor` | Opens the serial monitor, with timestamps and decoded crashes |
 
+If both the pioarduino and the PlatformIO IDE extension are installed, Visual Studio
+Code asks which one to keep active when you open this folder. Choose one: they do not
+work together.
+
 If the wrong serial port is used, add `--upload-port` or `--port` with the right
 one.
 
