@@ -18,6 +18,32 @@ dock supplied these, so since the dock was removed in firmware 7.1.0 it always s
 - Texts: remove the notes that the widget does not work, in the main `README.md`,
   `src/remote/README.md`, `src/webconfig/README.md` and on WebConfig's Widgets page.
 
+## Keep Bluetooth on while WebConfig is open
+
+Opening WebConfig switches Bluetooth off, because internal RAM is short. The TV
+disconnects, and reconnects 1 to 7 seconds after WebConfig is closed. Measured with
+firmware 7.2.1: about 51 KB is free with Wi-Fi and Bluetooth on, and the web server needs
+27 KB of it. The 24 KB left would do for the page, but uploads, backups and updates need
+more while they run; at about 10 KB free, WebConfig could not serve a page.
+
+Two ways:
+
+- **Get the memory from elsewhere**, so that both fit on the remote.
+  - Candidates: the web server's 27 KB, 12 KB of it the task's stack, and the 30 KB of
+    fixed screen buffers. The stack cannot simply move to PSRAM: a task running from
+    there can crash when it writes to internal flash, such as when saving settings.
+  - Keep Bluetooth on only if enough is free, and pause it for large uploads, backups,
+    restores and firmware updates.
+  - Wi-Fi and Bluetooth share one antenna. The page already takes 8 to 10 seconds to
+    load without Bluetooth; measure it with both.
+- **Serve WebConfig from Studio** instead of from the remote. The remote then no longer
+  sends the 1.9 MB page.
+  - Decide how Studio reaches the remote: over USB nothing on the remote needs Wi-Fi or
+    a web server; over Wi-Fi the remote still needs its server for the `/api` commands,
+    so this alone saves little memory.
+  - Without Studio, such as on a phone with the QR code, WebConfig would not be
+    available. Decide whether the remote keeps its own copy for that.
+
 ## Split the embedded images out of WebConfig.html
 
 `src/webconfig/WebConfig.html` holds 11 images as base64 text, 0.9 of its 1.9 MB. That

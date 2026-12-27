@@ -2,6 +2,16 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 7.2.1 - 2026-12-27
+
+- Fixed: every restart of Bluetooth, for example by opening WebConfig, lost about
+  10 KB of internal RAM. After a few hours the WebConfig page did not open, Wi-Fi
+  did not come back after leaving it, and the remote could crash.
+- Leaving WebConfig no longer switches Wi-Fi off for a moment. Bluetooth started
+  before the web server had given its memory back.
+- If WebConfig cannot start for lack of memory, the remote says so instead of
+  showing an address that does not answer.
+
 ## 7.2.0 - 2026-12-27
 
 - Wi-Fi and Bluetooth can stay on together. They did not fit into internal RAM:

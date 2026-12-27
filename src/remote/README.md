@@ -8,6 +8,7 @@ It runs on OpenRemote Rev 6, and should run on OMOTE Rev 5 without voice search.
 [Hardware compatibility](../../docs/HARDWARE.md).
 
 [Install](#install) · [Features](#features) · [Integrations](#integrations) ·
+[Save a log](#save-a-log-over-usb) ·
 [For developers](#for-developers) · [Credits](#credits)
 
 ## Install
@@ -113,6 +114,40 @@ Each is optional and works on its own. Set them up in WebConfig.
 Commands need Wi-Fi. If it is asleep, the first one takes a few seconds; *Stay
 connected* avoids that.
 
+## Save a log over USB
+
+If something goes wrong, the log usually shows why. The remote does not store it: it only
+sends it over USB, so what happened before you connect is not in it.
+
+1. Do not restart the remote. Some problems only appear after hours, and a restart hides
+   them.
+2. Connect it over USB and close Studio, which uses the same port.
+3. Find the port. On Windows it is the *USB-SERIAL CH340* entry in the Device Manager
+   under *Ports*, such as `COM3`; on Linux usually `/dev/ttyUSB0`.
+4. Start the log from the top of the repository, with your port. This needs one finished
+   [build](#build-scripts), which installs the tool.
+
+   Windows:
+
+   ```powershell
+   .\src\remote\.platformio\penv\Scripts\pio.exe device monitor -d src\remote -p COM3 --dtr 0 --rts 0 -f time -f esp32_exception_decoder -f log2file
+   ```
+
+   Linux:
+
+   ```sh
+   src/remote/.platformio/penv/bin/pio device monitor -d src/remote -p /dev/ttyUSB0 --dtr 0 --rts 0 -f time -f esp32_exception_decoder -f log2file
+   ```
+
+5. Do on the remote what goes wrong, then press Ctrl+C.
+
+The log is in `src/remote/logs/`. `--dtr 0 --rts 0` keep the remote from restarting when
+the port is opened. Crashes are decoded with the last build on this computer, so that has
+to be the version on the remote.
+
+A log can contain the name of your Wi-Fi network and your devices. Look through it before
+you share it.
+
 ## For developers
 
 ### What you need
@@ -194,8 +229,8 @@ a tested function is renamed or moved, `run.py` says which marker to update.
 
 ### Project layout
 
-- `OpenRemote_1.0.ino` is the firmware source. `pio_src/` only wraps it for
-  PlatformIO.
+- `OpenRemote_1.0.ino` is the firmware source. `pio_src/` wraps it for PlatformIO, and
+  holds `bluetooth_cleanup.cpp`, which frees what the Bluetooth library leaves behind.
 - `platformio.ini` holds the settings for the hardware (ESP32-S3 N16R8: 16 MB
   flash, 8 MB OPI PSRAM) and pins the libraries, which PlatformIO installs into
   the project. The Arduino IDE's library folder is not used.
