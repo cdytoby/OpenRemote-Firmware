@@ -4,3 +4,5 @@
 
 extern volatile bool restartPending;
 extern volatile bool hardRestartPending;
+
+void serviceRestartRequests(unsigned long now);

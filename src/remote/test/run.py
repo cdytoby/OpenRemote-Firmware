@@ -82,6 +82,8 @@ BUTTONS = [
         "stepsNeedBluetooth", "bindingsNeedBluetooth", "findActivitiesUsingBluetooth"]),
     ("infrared/ir_device_files.cpp", ["irFileDeviceLimit"]),
     ("web/command_api.cpp", ["handleDevicePowerApi"]),
+    ("model/page_loader.cpp", ["loadPowerTracking", "loadDeviceBindings"]),
+    ("model/activity_loader.cpp", ["loadActivityBindings"]),
 ]
 
 # Parts of a function whose rest needs the whole remote. Each becomes a function
@@ -94,12 +96,6 @@ CREDENTIALS = [
 BUTTON_PARTS = [
     ("void reportPoweredOn(JsonDocument &doc)", "web/status_api.cpp",
      '  JsonArray poweredOn = doc["poweredOn"]', '  doc["activityCount"]'),
-    ("void loadPowerTracking(Device *device, JsonObjectConst page)", "model/runtime_loader.cpp",
-     '    JsonObjectConst powerTracking = page["powerTracking"]', "    /*\n      A designed page shows"),
-    ("void loadDeviceBindings(Device *device, JsonObjectConst page)", "model/runtime_loader.cpp",
-     '    JsonObjectConst bindings = page["physicalBindings"]', "  }\n\n  for (uint8_t deviceIndex"),
-    ("void loadActivityBindings(Activity &activity, JsonObjectConst source)", "model/runtime_loader.cpp",
-     '    JsonObjectConst bindings = source["physicalBindings"]', '    for (JsonObjectConst step : source["steps"]'),
 ]
 
 
