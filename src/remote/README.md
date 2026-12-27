@@ -80,14 +80,17 @@ before deep sleep, and reads that copy only when its flash has been erased.
   SD card. A backup contains your Wi-Fi passwords and logins in readable form, so keep
   it private
 
-**Button shortcuts**, from any page:
+### Button shortcuts
+
+These work from any page:
 
 | Hold | Does |
 |---|---|
+| Power for 7 seconds | Restarts the remote |
 | Stop + Forward | Opens Settings and turns touch off, to navigate with the buttons. Back leaves it |
 | Red + Blue for 7 seconds | Resets the display settings and restarts, without asking. For a screen you cannot read; nothing else is changed |
 
-Both also send the buttons' normal commands.
+All three also send the buttons' normal commands, except while Settings is open.
 
 ### Media widget
 

@@ -59,6 +59,8 @@ The remote also needs a microSD card. More in [Hardware compatibility](docs/HARD
 - Home Assistant, MQTT and Homebridge, with live state on the buttons
 - Widgets for time, weather, battery and power use. The Media widget
   [does not work at the moment](src/remote/README.md#media-widget)
+- [Button shortcuts](src/remote/README.md#button-shortcuts) to restart the remote, open
+  Settings, or rescue an unreadable screen
 - Backup and restore on the SD card
 - Wakes when picked up, sleeps to save the battery
 
