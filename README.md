@@ -59,6 +59,8 @@ The remote also needs a microSD card. More in [Hardware compatibility](docs/HARD
 - Home Assistant, MQTT and Homebridge, with live state on the buttons
 - Widgets for time, weather, battery and power use. The Media widget
   [does not work at the moment](src/remote/README.md#media-widget)
+- [Button shortcuts](src/remote/README.md#button-shortcuts) to restart the remote, open
+  Settings, or rescue an unreadable screen
 - Backup and restore on the SD card
 - Wakes when picked up, sleeps to save the battery
 
@@ -148,9 +150,11 @@ This fork is based on these versions of the original:
 
 - Device buttons: a button on an activity's page that hands all physical buttons to
   one device, and back
+- Home Assistant scripts, scenes and other entities can be the commands of one device.
+  Before, each became a device of its own
 - *Stay connected* in the remote's Wi-Fi settings keeps Wi-Fi on all the time, at
   the cost of battery life
-- Wi-Fi symbol in the remote's status bar
+- Wi-Fi and Bluetooth symbols in the remote's status bar
 - Studio can format the SD card inside the remote
 - Studio can save a backup of the remote to your computer
 - Backups include Bluetooth pairings and battery history, and a restore brings back
@@ -159,6 +163,8 @@ This fork is based on these versions of the original:
   remembers as on. Before, its settings were lost when the page loaded
 - Macros work on physical buttons. WebConfig already offered them, but the remote ignored
   them
+- *Add command* keeps the device's other commands. Before, it made MQTT, Homebridge,
+  Bluetooth and Home Assistant commands useless
 
 **Different**
 

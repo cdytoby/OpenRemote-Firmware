@@ -80,14 +80,17 @@ before deep sleep, and reads that copy only when its flash has been erased.
   SD card. A backup contains your Wi-Fi passwords and logins in readable form, so keep
   it private
 
-**Button shortcuts**, from any page:
+### Button shortcuts
+
+These work from any page:
 
 | Hold | Does |
 |---|---|
+| Power for 7 seconds | Restarts the remote |
 | Stop + Forward | Opens Settings and turns touch off, to navigate with the buttons. Back leaves it |
 | Red + Blue for 7 seconds | Resets the display settings and restarts, without asking. For a screen you cannot read; nothing else is changed |
 
-Both also send the buttons' normal commands.
+All three also send the buttons' normal commands, except while Settings is open.
 
 ### Media widget
 
@@ -101,8 +104,8 @@ works. Making the widget work with Chromecast directly is on the
 Each is optional and works on its own. Set them up in WebConfig.
 
 - **Home Assistant**: choose lights, switches, scenes and more from your server's
-  list. Buttons show the live state. Needs a long-lived access token from your Home
-  Assistant profile page.
+  list, as commands of one device or as a device each. Buttons show the
+  live state. Needs a long-lived access token from your Home Assistant profile page.
 - **MQTT**: a button publishes a message to a topic on your broker, and can show the
   last value of a state topic.
 - **Homebridge**: choose accessories from your Homebridge server and control them.

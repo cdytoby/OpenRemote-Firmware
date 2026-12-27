@@ -58,6 +58,15 @@ const server = http.createServer((request, response) => {
       return answer({ok: true});
     }
     if (url === '/api/config') return answer(remote.config);
+    if (url === '/api/ir/learn/status') return answer({ok: true, state: 'captured', ir: {type: 'raw', frequency: 38000, data: '9000 4500 560'}});
+    if (url === '/api/homeassistant/status') return answer({ok: true, configured: true, enabled: true, connected: true});
+    if (url === '/api/homeassistant/discover') {
+      const entity = (entityId, name, onService, offService) => ({entityId, name, state: 'off', onService, offService});
+      return answer({ok: true, total: 9, entities: [
+        entity('script.movie', 'Movie night', 'script.turn_on', 'homeassistant.turn_off'),
+        entity('script.off', 'Power Off', 'script.turn_on', 'homeassistant.turn_off'),
+        entity('light.desk', 'Desk', 'homeassistant.turn_on', 'homeassistant.turn_off')]});
+    }
     if (url === '/api/devices/power') {
       const {deviceId, on} = JSON.parse(body);
       if (deviceId === 'extra1') return answer({ok: false, error: 'Sync first.'}, 404);
@@ -147,10 +156,10 @@ async function open(width = 1280, height = 900) {
   await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
   await send('Page.navigate', {url: 'about:blank'});
   await send('Page.navigate', {url: address});
-  await waitFor('WebConfig to load', () => inPage(() =>
-    document.querySelectorAll('.powerMemoryPanel').length === 15 &&
+  await waitFor('WebConfig to load', () => inPage(count =>
+    document.querySelectorAll('.addedDeviceItem').length === count &&
     !!document.querySelector('[data-open-activity]') &&
-    document.getElementById('syncStatusText').textContent === 'Synchronised'));
+    document.getElementById('syncStatusText').textContent === 'Synchronised', remote.config.devices.length));
   await sleep(300);   // the status, which arrives separately
 }
 // Clicks with the mouse, so it fails if something else is in front.
@@ -194,6 +203,41 @@ async function showDeviceCommands(index) {
   await showTab('devices');
   await click('#tab-devices ~ * .irdbExpand', index);
 }
+async function discoverEntities(...ticked) {
+  await waitFor('the saved connection', () => inPage(() =>
+    !/Checking/.test(document.getElementById('haWizardStatus').textContent)));
+  await click('#haDiscoverBtn');
+  await waitFor('the entities', () => inPage(() => document.querySelectorAll('#haEntityList input').length === 3));
+  for (const index of ticked) await click('#haEntityList input', index);
+}
+async function openHaWizard(...ticked) {
+  await showTab('devices');
+  await click('#addDeviceBtn');
+  await click('[data-device-wizard-choice="homeassistant"]');
+  await discoverEntities(...ticked);
+}
+async function addCommandTo(name) {
+  await showTab('devices');
+  await click('.addedDeviceItem .sdDots', await inPage(name =>
+    [...document.querySelectorAll('.addedDeviceName')].findIndex(item => item.textContent === name), name));
+  await inPage(() => [...document.querySelectorAll('button')].filter(button =>
+    button.offsetWidth && button.textContent.trim() === 'Add command').at(-1).click());
+}
+const typeInto = (selector, value) => inPage((selector, value) => {
+  const input = document.querySelector(selector);
+  input.value = value;
+  input.dispatchEvent(new Event('input', {bubbles: true}));
+}, selector, value);
+async function learn(name) {
+  const before = await inPage(() => document.querySelectorAll('.learnedCodeItem').length);
+  await typeInto('#learnButtonName', name);
+  await click('#learnButtonBtn');
+  await waitFor('the learned button', () => inPage(before =>
+    document.querySelectorAll('.learnedCodeItem').length === before + 1, before));
+}
+const haDevices = () => remote.config.devices.filter(device => device.transport === 'homeassistant').map(device =>
+  [device.name, ...device.commands.map(({name, homeAssistant}) =>
+    `${name}: ${homeAssistant.service} ${homeAssistant.entityId}`)]);
 const powerButton = '[data-physical-button="Power"]';
 
 // ---- The tests.
@@ -310,6 +354,176 @@ const tests = {
     await waitFor('the message', () => inPage(() => document.getElementById('powerMemoryToast').classList.contains('show')));
     assert.deepEqual(await badges(), ['OFF / Mark ON', 'ON / Mark OFF', 'OFF / Mark ON']);
     assert(!remote.posts.includes('/api/devices/power'));
+  },
+
+  async 'Home Assistant entities can be the commands of one device'() {
+    await open();
+    await openHaWizard(0, 1);
+    await inPage(() => { document.getElementById('haTargetName').value = 'Scripts'; });
+    await click('#deviceWizardPrimaryBtn');
+    await sync();
+    const scripts = ['Movie night: script.turn_on script.movie', 'Power Off: script.turn_on script.off'];
+    assert.deepEqual(haDevices(), [['Scripts', ...scripts]]);
+    const {id, commands} = remote.config.devices.at(-1);
+    const page = () => remote.config.devicePages.find(page => page.deviceId === id);
+    assert.equal(page().powerTracking.enabled, false);
+
+    // "Add command" on that device adds more, also to a page that was arranged before.
+    page().items = [{type: 'button', name: 'Movie night', deviceId: id, commandId: commands[0].id, slot: 0}];
+    remote.posts = [];
+    await open();
+    await addCommandTo('Scripts');
+    await discoverEntities(0, 2);
+    assert.equal(await inPage(() => document.getElementById('haTargetSelect').value), id);
+    await click('#deviceWizardPrimaryBtn');
+    await sync();
+    assert.deepEqual(haDevices(), [['Scripts', ...scripts, 'Desk On: homeassistant.turn_on light.desk',
+      'Desk Off: homeassistant.turn_off light.desk']]);
+    assert.deepEqual(page().items.map(item => item.name), ['Movie night', 'Desk On', 'Desk Off']);
+  },
+
+  async 'or a device each'() {
+    await open();
+    await openHaWizard(0, 2);
+    await choose('#haTargetSelect', 'each');
+    await click('#deviceWizardPrimaryBtn');
+    await sync();
+    assert.deepEqual(haDevices(), [['Movie night', 'Activate: script.turn_on script.movie'],
+      ['Desk', 'On: homeassistant.turn_on light.desk', 'Off: homeassistant.turn_off light.desk']]);
+  },
+
+  async 'the Home Assistant list can be filtered'() {
+    await open();
+    await openHaWizard(2);
+    const shown = () => inPage(() => [...document.querySelectorAll('#haEntityList label')]
+      .filter(row => row.offsetWidth).map(row => row.querySelector('strong').textContent));
+    const button = () => inPage(() => document.getElementById('deviceWizardPrimaryBtn').textContent);
+    const empty = () => inPage(() => !!document.getElementById('haFilterEmpty').offsetWidth);
+    await typeInto('#haFilter', 'SCRIPT');
+    assert.deepEqual(await shown(), ['Movie night', 'Power Off']);
+    await typeInto('#haFilter', 'night script');
+    assert.deepEqual(await shown(), ['Movie night']);
+    await typeInto('#haFilter', 'nothing');
+    assert.deepEqual([await shown(), await empty()], [[], true]);
+    await typeInto('#haFilter', 'movie');
+    assert.equal(await empty(), false);
+    await click('#haEntityList input', 0);
+    assert.equal(await button(), 'Add 2 entities');   // with the hidden one
+    await click('#deviceWizardPrimaryBtn');
+    await sync();
+    assert.deepEqual(haDevices().map(device => device.map(text => text.split(':')[0])),
+      [['Home Assistant', 'Movie night', 'Desk On', 'Desk Off']]);
+    await openHaWizard();
+    assert.deepEqual([await shown(), await button()], [['Movie night', 'Power Off', 'Desk'], 'Add selected entities']);
+  },
+
+  async 'the same Home Assistant entity is not added twice'() {
+    await open();
+    await openHaWizard(0);
+    await click('#deviceWizardPrimaryBtn');
+    const status = () => inPage(() => document.getElementById('haWizardStatus').textContent);
+    await addCommandTo('Home Assistant');
+    await discoverEntities(0);
+    await click('#deviceWizardPrimaryBtn');
+    assert.match(await status(), /already has those commands/);
+    await choose('#haTargetSelect', 'each');
+    await click('#deviceWizardPrimaryBtn');
+    assert.match(await status(), /already been added/);
+    await click('#deviceWizardCancelBtn');
+    await sync();
+    assert.deepEqual(haDevices(), [['Home Assistant', 'Movie night: script.turn_on script.movie']]);
+  },
+
+  async 'a device holds no more than 200 commands'() {
+    remote.config.devices.push({id: 'full', name: 'Full', transport: 'homeassistant', type: 'Home Assistant',
+      protocol: 'Home Assistant API', commands: Array.from({length: 199}, (_, index) => ({id: 'c' + index, name: 'C' + index,
+        homeAssistant: {entityId: 'script.c' + index, service: 'script.turn_on'}}))});
+    await open();
+    await addCommandTo('Full');
+    await discoverEntities(2);
+    await click('#deviceWizardPrimaryBtn');
+    assert.match(await inPage(() => document.getElementById('haWizardStatus').textContent), /200 commands/);
+    await click('#haEntityList input', 2);
+    await click('#haEntityList input', 0);
+    await click('#deviceWizardPrimaryBtn');
+    await sync();
+    assert.equal(remote.config.devices.at(-1).commands.length, 200);
+  },
+
+  async 'Add command keeps the commands of every kind of device'() {
+    const kinds = {
+      mqtt: {mqtt: {topic: 'shed/light', payload: 'ON', stateTopic: 'shed/state', onValue: 'ON', qos: 0, retain: true}},
+      homebridge: {homebridge: {accessoryId: 'x1', characteristicType: 'On', operation: 'toggle'}},
+      bluetooth: {hid: {report: 'consumer', usage: 233}},
+      ir: {ir: {type: 'parsed', protocol: 'NEC', address: '04', command: '08'}}
+    };
+    const activity = remote.config.activities[0];
+    for (const [kind, command] of Object.entries(kinds)) {
+      const id = 'my_' + kind;
+      remote.config.devices.push({id, name: 'My ' + kind, transport: kind, type: 'Test', protocol: kind, source: 'Test',
+        commands: [{id: id + '1', name: 'First', ...command}, {id: id + '2', name: 'Second', ...command}]});
+      remote.config.devicePages.push({deviceId: id, name: 'My ' + kind, smartBindingsApplied: true,
+        powerTracking: {enabled: true, onCommandId: id + '1', offCommandId: id + '2'},
+        physicalBindings: {OK: {type: 'command', deviceId: id, commandId: id + '1', label: 'First'}},
+        items: [{type: 'button', name: 'First', deviceId: id, commandId: id + '1', slot: 0}]});
+      activity.steps.push({type: 'command', deviceId: id, commandId: id + '1', commandName: 'First'});
+    }
+    const before = structuredClone(remote.config);
+    await open();
+    for (const kind of Object.keys(kinds)) {
+      await addCommandTo('My ' + kind);
+      await click('#cancelLearnDeviceBtn');
+    }
+    assert.equal(await syncText(), 'Synchronised');   // Cancel changes nothing
+    for (const kind of Object.keys(kinds)) {
+      await addCommandTo('My ' + kind);
+      await learn('Extra');
+      await click('#finishLearnDeviceBtn');
+    }
+    await sync();
+    for (const [kind, command] of Object.entries(kinds)) {
+      const id = 'my_' + kind;
+      const find = (list, key) => list.find(entry => entry[key] === id);
+      const {commands, ...device} = find(remote.config.devices, 'id');
+      const {commands: old, ...oldDevice} = find(before.devices, 'id');
+      for (const key of Object.keys(oldDevice)) assert.deepEqual(device[key], oldDevice[key], kind + ' ' + key);
+      assert.deepEqual(commands.slice(0, 2), old, kind);
+      assert.equal(commands[2].name, 'Extra');
+      assert.equal(commands[2].ir.type, 'raw');
+      const page = find(remote.config.devicePages, 'deviceId'), oldPage = find(before.devicePages, 'deviceId');
+      assert.deepEqual(page.powerTracking, oldPage.powerTracking);
+      assert.deepEqual(page.physicalBindings, oldPage.physicalBindings);
+      assert.deepEqual(page.items.map(item => item.commandId), [id + '1', commands[2].id]);
+      assert(remote.config.activities[0].steps.some(step => step.deviceId === id && step.commandId === id + '1'));
+    }
+  },
+
+  async 'the learn dialog renames a device and its commands everywhere'() {
+    await open();
+    await addCommandTo('AMP');
+    await typeInto('#learnDeviceName', 'Amplifier');
+    await inPage(() => { window.prompt = () => 'Source'; });
+    await click('.learnedCodeItem:nth-child(3) button');
+    await click('#finishLearnDeviceBtn');
+    await sync();
+    const amp = remote.config.devices.find(device => device.id === 'amp');
+    assert.deepEqual([amp.name, amp.commands[2].name], ['Amplifier', 'Source']);
+    assert.equal(remote.config.devicePages.find(page => page.deviceId === 'amp').name, 'Amplifier');
+    assert.equal(remote.config.activities[0].steps[0].commandName, 'Source');
+  },
+
+  async 'a new device can still be learned'() {
+    await open();
+    await showTab('devices');
+    await click('#addDeviceBtn');
+    await click('[data-device-wizard-choice="learn-ir"]');
+    await typeInto('#learnDeviceName', 'Radio');
+    await learn('Play');
+    await click('#finishLearnDeviceBtn');
+    await sync();
+    const radio = remote.config.devices.at(-1);
+    assert.deepEqual([radio.name, radio.transport, radio.learned, radio.commands.map(command => command.name)],
+      ['Radio', 'ir', true, ['Play']]);
   },
 
   async 'older firmware shows no power state'() {

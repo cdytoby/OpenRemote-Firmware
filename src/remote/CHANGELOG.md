@@ -2,6 +2,39 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 7.2.0 - 2026-12-27
+
+- Wi-Fi and Bluetooth can stay on together. They did not fit into internal RAM:
+  starting Bluetooth switched Wi-Fi off, and Wi-Fi often could not start again
+  while Bluetooth was loaded. Most of their buffers are in PSRAM now, and
+  Bluetooth that nothing is using gives its memory back when Wi-Fi needs it.
+  Wi-Fi still switches itself off when idle unless Settings > Wi-Fi > "Stay
+  connected" is on.
+- Wi-Fi always leaves Bluetooth its share of the radio. Connecting or scanning
+  on the Wi-Fi page switched that off while Bluetooth was running.
+- Fixed: Settings > Bluetooth showed "waiting to reconnect" for ever, because
+  the remote was only findable while a Bluetooth activity or device was open.
+- Fixed: a newly paired TV had no buttons until the next restart.
+- Fixed: an activity that reaches its Bluetooth device only through a macro, or
+  through the buttons of a device button, did not keep the TV connected.
+- Fixed: a Bluetooth key press did not resume Bluetooth that was suspended.
+- Fixed: pairing failed at once if the clock was being synchronised.
+- The serial log says why a Bluetooth key press was not sent.
+- With two or three paired TVs, the button subscriptions of one are no longer
+  lost to another.
+- Fixed: with 12 or more infrared devices, the Bluetooth device was missing on
+  the remote. Only 12 devices were loaded, the .ir files first, and the rest was
+  left out without a word, although WebConfig listed them all. A device button
+  for a missing device looked like a plain button and did nothing. The same
+  happened to learned, Homebridge, MQTT and Home Assistant devices.
+- The remote loads 24 devices. Those that are not infrared files always get their
+  place first. If some still do not fit, the Devices list says how many did.
+- Bluetooth symbol in the status bar, beside the Wi-Fi symbol: bright while a TV
+  is connected, dimmed while the remote waits for one.
+- Leaving WebConfig ends its server completely. It kept its internal RAM, 12 KB
+  for the task alone, until the next restart.
+- Fixed: All Off on the WebConfig page left WebConfig running and Bluetooth off.
+
 ## 7.1.0 - 2026-12-26
 
 - All settings are on the SD card, which decides. Internal flash only keeps a

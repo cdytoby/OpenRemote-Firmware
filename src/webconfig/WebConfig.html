@@ -5172,7 +5172,7 @@
                 </button>
                 <button class="deviceChoiceCard" data-device-wizard-choice="homeassistant" type="button">
                   <span class="deviceChoiceIcon">⌂</span>
-                  <span class="deviceChoiceText"><strong>Home Assistant entity</strong><small>Read your entity list from Home Assistant and pick the lights, switches and scenes you want.</small></span>
+                  <span class="deviceChoiceText"><strong>Home Assistant</strong><small>Pick lights, switches, scenes and scripts from your server, as commands of one device or as a device each.</small></span>
                   <span class="deviceChoiceArrow">›</span>
                 </button>
                 <button class="deviceChoiceCard" data-device-wizard-choice="mqtt" type="button">
@@ -5259,7 +5259,16 @@
                 <button class="pageActionBtn" id="haSettingsBtn" type="button">Settings</button>
               </div>
               <div class="homebridgeConnectionStatus" id="haWizardStatus">Checking the saved Home Assistant connection…</div>
+              <div class="wizardFormGrid" id="haTargetFields" style="margin-top:14px" hidden>
+                <label><span class="fieldLabel">Add ticked entities as</span><select class="textInput" id="haTargetSelect"></select></label>
+                <label id="haTargetNameField"><span class="fieldLabel">Device name</span><input class="textInput" id="haTargetName" placeholder="Home Assistant" autocomplete="off"></label>
+              </div>
+              <label id="haFilterField" style="display:block;margin-top:14px" hidden>
+                <span class="fieldLabel">Filter</span>
+                <input class="textInput" id="haFilter" type="search" placeholder="Name or type, e.g. script or kitchen light" autocomplete="off">
+              </label>
               <div class="homebridgeAccessoryList" id="haEntityList" hidden></div>
+              <div class="emptyDeviceHint" id="haFilterEmpty" hidden>No entity matches the filter.</div>
             </div>
 
             <div class="deviceWizardPanel" id="deviceWizardMqtt">
@@ -7827,6 +7836,7 @@
     var list=document.getElementById("haEntityList");
     if(list){ list.innerHTML=""; list.hidden=true; }
     haDiscoveredEntities=[];
+    prepareHaTarget();
     var status=document.getElementById("haWizardStatus");
     if(status) status.textContent="Checking the saved Home Assistant connection…";
     loadHomeAssistantStatus().catch(function(error){
@@ -7837,8 +7847,24 @@
   function updateHomeAssistantWizardPrimary(){
     var primary=document.getElementById("deviceWizardPrimaryBtn");
     if(primary && deviceWizardMode==="homeassistant"){
-      primary.disabled=!document.querySelector('#haEntityList input[type="checkbox"]:checked');
+      // The number, because the filter can hide ticked entities. They are still added.
+      var ticked=document.querySelectorAll('#haEntityList input[type="checkbox"]:checked').length;
+      primary.disabled=!ticked;
+      primary.textContent=ticked ? "Add "+ticked+(ticked===1 ? " entity" : " entities") : "Add selected entities";
     }
+  }
+
+  /* Every word has to be in the name or the entity id, whose start is the type: "script.movie". */
+  function filterHaEntities(){
+    var words=document.getElementById("haFilter").value.toLowerCase().split(/\s+/).filter(Boolean);
+    var shown=0;
+    document.querySelectorAll("#haEntityList .homebridgeAccessoryRow").forEach(function(row,index){
+      var entity=haDiscoveredEntities[index];
+      var text=(entity.name+" "+entity.entityId).toLowerCase();
+      row.hidden=!words.every(function(word){ return text.indexOf(word)>=0; });
+      if(!row.hidden) shown++;
+    });
+    document.getElementById("haFilterEmpty").hidden=shown>0 || !haDiscoveredEntities.length;
   }
 
   function discoverHomeAssistantEntities(){
@@ -7872,6 +7898,9 @@
           if(checkbox) checkbox.addEventListener("change",updateHomeAssistantWizardPrimary,false);
         });
         list.hidden=!haDiscoveredEntities.length;
+        document.getElementById("haTargetFields").hidden=list.hidden;
+        document.getElementById("haFilterField").hidden=list.hidden;
+        filterHaEntities();
       }
       if(status){
         status.textContent=haDiscoveredEntities.length
@@ -7888,61 +7917,143 @@
     });
   }
 
+  /*
+    Where the ticked entities go: "new" (commands of one new device), "each" (a
+    device per entity) or the id of a Home Assistant device to add them to. The
+    remote stores entity and service per command, so any mix can share a device.
+  */
+  var haWizardTargetId="";   // set by "Add command" on a Home Assistant device
+
+  function updateHaTargetName(){
+    document.getElementById("haTargetNameField").hidden=document.getElementById("haTargetSelect").value!=="new";
+  }
+
+  function prepareHaTarget(){
+    var select=document.getElementById("haTargetSelect");
+    select.innerHTML="";
+    function add(value,label){
+      var option=document.createElement("option");
+      option.value=value;
+      option.textContent=label;
+      select.appendChild(option);
+    }
+    add("new","Commands of one new device");
+    add("each","A separate device for each");
+    addedDevices.forEach(function(device){
+      if(inferredTransport(device)==="homeassistant") add(device.id,"Commands of "+device.name);
+    });
+    select.value=haWizardTargetId || "new";
+    haWizardTargetId="";
+    document.getElementById("haTargetName").value="";
+    document.getElementById("haTargetFields").hidden=true;
+    document.getElementById("haFilter").value="";
+    document.getElementById("haFilterField").hidden=true;
+    document.getElementById("haFilterEmpty").hidden=true;
+    updateHaTargetName();
+  }
+
+  /* "prefixed" puts the entity's name in front, for a device that holds several. */
+  function haCommandsForEntity(entity,idStart,prefixed){
+    var name=entity.name || entity.entityId;
+    /* A scene, script or button is a single action: an "off" would do nothing,
+       and it has no state worth showing. Everything else gets both. */
+    var oneShot=/^(scene|script|button)\./.test(entity.entityId);
+    var onState=haOnStateFor(entity.entityId);
+    function command(suffix,label,service){
+      return {
+        id:idStart+suffix,
+        name:label,
+        homeAssistant:{entityId:entity.entityId,service:service,onState:onState,showState:!oneShot}
+      };
+    }
+    if(oneShot) return [command("_on",prefixed ? name : "Activate",entity.onService)];
+    return [
+      command("_on",prefixed ? name+" On" : "On",entity.onService),
+      command("_off",prefixed ? name+" Off" : "Off",entity.offService)
+    ];
+  }
+
+  function haEntityOf(command){
+    return command && command.homeAssistant ? command.homeAssistant.entityId : "";
+  }
+
   function addSelectedHomeAssistantEntities(){
-    var boxes=document.querySelectorAll('#haEntityList input[type="checkbox"]:checked');
-    if(!boxes.length){
+    var status=document.getElementById("haWizardStatus");
+    var entities=Array.prototype.map.call(
+      document.querySelectorAll('#haEntityList input[type="checkbox"]:checked'),
+      function(box){ return haDiscoveredEntities[Number(box.getAttribute("data-ha-index"))]; }
+    ).filter(Boolean);
+    if(!entities.length){
       alert("Tick at least one entity first.");
       return;
     }
+    var choice=document.getElementById("haTargetSelect").value;
     var stamp=Date.now();
-    var added=0;
-    Array.prototype.forEach.call(boxes,function(box){
-      var entity=haDiscoveredEntities[Number(box.getAttribute("data-ha-index"))];
-      if(!entity) return;
-      if(addedDevices.some(function(device){
-        return device.transport==="homeassistant" && device.haEntityId===entity.entityId;
-      })) return;
-      var commands=[];
-      /* A scene, script or button is a single action - giving it an "off"
-         would be a button that does nothing. Everything else gets both. */
-      var oneShot=/^(scene|script|button)\./.test(entity.entityId);
-      /* A scene, script or button has no state worth reporting - it is an
-         action, not a thing that is on or off - so those tiles stay plain. */
-      var onState=haOnStateFor(entity.entityId);
-      commands.push({
-        id:"hacmd_"+stamp+"_"+added+"_on",
-        name:oneShot ? "Activate" : "On",
-        homeAssistant:{entityId:entity.entityId,service:entity.onService,
-                       onState:onState,showState:!oneShot}
-      });
-      if(!oneShot){
-        commands.push({
-          id:"hacmd_"+stamp+"_"+added+"_off",
-          name:"Off",
-          homeAssistant:{entityId:entity.entityId,service:entity.offService,
-                         onState:onState,showState:true}
-        });
-      }
-      addedDevices.push({
-        id:"ha_"+stamp+"_"+added,
-        name:entity.name || entity.entityId,
+
+    function newDevice(id,name,commands){
+      return {
+        id:id,
+        name:name,
         source:"Home Assistant",
         transport:"homeassistant",
-        type:"Home Assistant entity",
+        type:"Home Assistant",
         protocol:"Home Assistant API",
-        haEntityId:entity.entityId,
         commands:commands
+      };
+    }
+
+    if(choice==="each"){
+      var separate=entities.filter(function(entity){
+        return !addedDevices.some(function(device){
+          return inferredTransport(device)==="homeassistant" && device.commands.length &&
+            device.commands.every(function(command){ return haEntityOf(command)===entity.entityId; });
+        });
       });
-      added++;
-    });
-    if(!added){
-      var status=document.getElementById("haWizardStatus");
-      if(status) status.textContent="Those Home Assistant entities have already been added.";
-      return;
+      if(!separate.length){
+        if(status) status.textContent="Those Home Assistant entities have already been added.";
+        return;
+      }
+      separate.forEach(function(entity,index){
+        addedDevices.push(newDevice("ha_"+stamp+"_"+index,entity.name || entity.entityId,
+          haCommandsForEntity(entity,"hacmd_"+stamp+"_"+index,false)));
+      });
+    }else{
+      var target=addedDevices.find(function(device){ return device.id===choice; });
+      var existing=target ? target.commands : [];
+      var commands=[];
+      entities.forEach(function(entity,index){
+        haCommandsForEntity(entity,"hacmd_"+stamp+"_"+index,true).forEach(function(command){
+          if(!existing.some(function(old){
+            return haEntityOf(old)===entity.entityId && old.homeAssistant.service===command.homeAssistant.service;
+          })) commands.push(command);
+        });
+      });
+      if(!commands.length){
+        if(status) status.textContent="That device already has those commands.";
+        return;
+      }
+      // MAX_DEVICE_COMMANDS in the firmware, which leaves out the rest.
+      if(existing.length+commands.length>200){
+        if(status) status.textContent="A device can hold 200 commands. This would make "+
+          (existing.length+commands.length)+".";
+        return;
+      }
+      if(target){
+        target.commands=existing.concat(commands);
+        showNewCommandsOnPage(target,commands);
+      }else{
+        target=newDevice("ha_"+stamp,
+          document.getElementById("haTargetName").value.trim() || "Home Assistant",commands);
+        // Several things in one device have no common power state. Without this, a
+        // script named "Power Off" would be taken for the device's own.
+        target.powerTracking={enabled:false,onCommandId:"",offCommandId:""};
+        addedDevices.push(target);
+      }
     }
     closeDeviceWizard();
     renderAddedDevices();
     renderPageDropdowns();
+    renderCurrentPage();
     updateBackupCounts();
     markSyncChanged();
   }
@@ -9271,6 +9382,31 @@
     return changed;
   }
 
+  function devicePageButton(dev,cmd){
+    return {
+      id:"device_item_"+dev.id+"_"+cmd.id,
+      type:"button",
+      name:cmd.name,
+      deviceId:dev.id,
+      commandId:cmd.id,
+      refId:dev.id+"::"+cmd.id,
+      iconSrc:"",
+      iconName:"",
+      showText:true,
+      boxMode:"global"
+    };
+  }
+
+  /* An empty layout means every command. One that exists shows only what is on it. */
+  function showNewCommandsOnPage(dev,commands){
+    if(Array.isArray(dev.pageItems) && dev.pageItems.length){
+      dev.pageItems=dev.pageItems.concat(commands.map(function(command){ return devicePageButton(dev,command); }));
+    }
+    pages.forEach(function(page,index){
+      if(page && page.pageType==="device" && page.deviceId===dev.id) pages[index]=makeDevicePage(dev);
+    });
+  }
+
   function makeDevicePage(dev){
     ensureSmartPhysicalBindings(dev);
     var storedItems=Array.isArray(dev.pageItems) && dev.pageItems.length ? JSON.parse(JSON.stringify(dev.pageItems)) : null;
@@ -9279,20 +9415,7 @@
       pageType:"device",
       deviceId:dev.id,
       theme:dev.pageTheme || "simple",
-      items:storedItems || dev.commands.map(function(cmd,idx){
-        return {
-          id:"device_item_"+dev.id+"_"+cmd.id,
-          type:"button",
-          name:cmd.name,
-          deviceId:dev.id,
-          commandId:cmd.id,
-          refId:dev.id+"::"+cmd.id,
-          iconSrc:"",
-          iconName:"",
-          showText:true,
-          boxMode:"global"
-        };
-      }),
+      items:storedItems || dev.commands.map(function(cmd){ return devicePageButton(dev,cmd); }),
       physicalBindings:dev.physicalBindings || {},
       smartBindingsApplied:dev.smartBindingsApplied===true
     };
@@ -11512,8 +11635,9 @@
     pill.disabled=true;
     pill.classList.remove("sent");
     pill.classList.add("sending");
-    var endpoint=inferredTransport(device)==="homebridge" ? "/api/homebridge/control" : "/api/command/test";
-    var payload=inferredTransport(device)==="homebridge" ? {homebridge:command.homebridge} : {deviceId:device.id,commandId:command.id};
+    // By command: a Homebridge device can have learned infrared commands as well.
+    var endpoint=command.homebridge ? "/api/homebridge/control" : "/api/command/test";
+    var payload=command.homebridge ? {homebridge:command.homebridge} : {deviceId:device.id,commandId:command.id};
     remoteFetch(endpoint,{
       method:"POST",
       headers:{"Content-Type":"application/json"},
@@ -12160,7 +12284,8 @@
       addCmd.className="deviceSmallBtn";
       addCmd.type="button";
       addCmd.textContent="Add command";
-      addCmd.title="Teach this device another button from the original remote";
+      addCmd.title=transport==="homeassistant" ? "Add more Home Assistant entities to this device" :
+        "Teach this device another button from the original remote";
       /*
         A learned device opens the full learn dialog rather than the one-shot
         modal. It is the same screen the device was created in, so a button can
@@ -12175,7 +12300,12 @@
         wants done to it.
       */
       addCmd.addEventListener("click",function(){
-        if(dev.fileBacked) openAddCommandModal(dev);
+        if(transport==="homeassistant"){
+          haWizardTargetId=dev.id;
+          openDeviceWizard();
+          showDeviceWizardPanel("homeassistant");
+        }
+        else if(dev.fileBacked) openAddCommandModal(dev);
         else openLearnModal(devIdx);
       },false);
       actions.appendChild(addCmd);
@@ -12456,12 +12586,13 @@
       var existing=addedDevices[learnDraft.editingIndex];
       learnDraft.name=existing.name;
       learnDraft.commands=existing.commands.map(function(c){
-        var command={id:c.id,name:c.name};
-        if(c.ir) command.ir=JSON.parse(JSON.stringify(c.ir));
-        if(c.espNow) command.espNow=JSON.parse(JSON.stringify(c.espNow));
-        return command;
+        // Whole, whatever kind it is: a Bluetooth or MQTT device can get infrared
+        // commands too, and must not lose its own.
+        return JSON.parse(JSON.stringify(c));
       });
     }
+    var finish=document.getElementById("finishLearnDeviceBtn");
+    if(finish) finish.textContent=learnDraft.editingIndex===null ? "Finish & add device" : "Save device";
     if(nameInput) nameInput.value=learnDraft.name;
     if(modal){
       modal.classList.add("open");
@@ -12501,7 +12632,9 @@
       item.className="learnedCodeItem";
       var info=document.createElement("div");
       var timingCount=cmd.ir && cmd.ir.timingCount ? " · "+cmd.ir.timingCount+" timings" : "";
-      var signalLabel=cmd.espNow && cmd.espNow.transport==="rf433" ? "Real RF433 signal captured" : "Real IR signal captured";
+      var signalLabel=isRfCommand(cmd) ? "Real RF433 signal captured" :
+        cmd.mqtt ? "MQTT command" : cmd.homebridge ? "Homebridge command" :
+        cmd.ir ? "Real IR signal captured" : "Bluetooth command";
       info.innerHTML='<div class="learnedCodeName">'+cmd.name+'</div><div class="learnedCodeMeta">'+signalLabel+timingCount+'</div>';
       var actions=document.createElement("div");
       actions.className="deviceActionRow";
@@ -12510,7 +12643,7 @@
       rename.className="deviceSmallBtn";
       rename.textContent="Rename";
       rename.addEventListener("click",function(){
-        var next=window.prompt("Rename learned IR code",cmd.name);
+        var next=window.prompt("Rename command",cmd.name);
         if(next===null) return;
         cmd.name=(next || cmd.name).trim() || cmd.name;
         renderLearnedCodes();
@@ -12520,7 +12653,7 @@
       del.className="deviceSmallBtn danger";
       del.textContent="Delete";
       del.addEventListener("click",function(){
-        if(window.confirm("Delete learned IR code “"+cmd.name+"”?")){
+        if(window.confirm("Delete the command “"+cmd.name+"”?")){
           learnDraft.commands.splice(idx,1);
           renderLearnedCodes();
         }
@@ -12588,18 +12721,37 @@
       alert("Add at least one learned button before finishing this device.");
       return;
     }
-    var device={id:"learned_"+Date.now(),name:name,source:"Learned",transport:"ir",type:"Learned IR device",protocol:"Raw IR",commands:learnDraft.commands.map(function(c){
-      var command={id:c.id,name:c.name,ir:c.ir ? JSON.parse(JSON.stringify(c.ir)) : null};
-      if(c.espNow) command.espNow=JSON.parse(JSON.stringify(c.espNow));
-      return command;
-    })};
     if(learnDraft.editingIndex!==null){
-      addedDevices[learnDraft.editingIndex]=device;
+      updateDeviceCommands(addedDevices[learnDraft.editingIndex],name,learnDraft.commands);
     }else{
-      addedDevices.push(device);
+      addedDevices.push({id:"learned_"+Date.now(),name:name,source:"Learned",transport:"ir",
+        type:"Learned IR device",protocol:"Raw IR",commands:learnDraft.commands});
     }
     closeLearnModal();
     renderAddedDevices();
+    renderActivities();
+    renderMacros();
+    renderPageDropdowns();
+    renderCurrentPage();
+    updateBackupCounts();
+    markSyncChanged();
+  }
+
+  /* The device stays the same one: activities, macros and pages refer to its id. */
+  function updateDeviceCommands(device,name,commands){
+    var before={};
+    device.commands.forEach(function(command){ before[command.id]=command.name; });
+    device.commands=commands;
+    commands.forEach(function(command){
+      if(before[command.id]!==undefined && before[command.id]!==command.name){
+        applyCommandRenameToReferences(device.id,command.id,command.id,command.name);
+      }
+    });
+    if(device.name!==name){
+      device.name=name;
+      applyDeviceRenameToReferences(device.id,name);
+    }
+    showNewCommandsOnPage(device,commands.filter(function(command){ return before[command.id]===undefined; }));
   }
 
   function editLearnedDevice(idx){
@@ -12633,6 +12785,10 @@
   },false);
   var haDiscoverBtn=document.getElementById("haDiscoverBtn");
   if(haDiscoverBtn) haDiscoverBtn.addEventListener("click",discoverHomeAssistantEntities,false);
+  var haTargetSelect=document.getElementById("haTargetSelect");
+  if(haTargetSelect) haTargetSelect.addEventListener("change",updateHaTargetName,false);
+  var haFilter=document.getElementById("haFilter");
+  if(haFilter) haFilter.addEventListener("input",filterHaEntities,false);
   var mqttAddCommandBtn=document.getElementById("mqttAddCommandBtn");
   if(mqttAddCommandBtn) mqttAddCommandBtn.addEventListener("click",function(){
     addMqttCommandRow();

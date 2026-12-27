@@ -35,7 +35,7 @@ unsigned long clockMs = 1000;
 unsigned long millis() { return clockMs; }
 void delay(unsigned long ms) { clockMs += ms; }
 
-const uint8_t MAX_RUNTIME_DEVICES = 12, PHYSICAL_BUTTON_COUNT = 24, MAX_ACTIVITY_STEPS = 32;
+const uint8_t MAX_RUNTIME_DEVICES = 24, PHYSICAL_BUTTON_COUNT = 24, MAX_ACTIVITY_STEPS = 32;
 struct DeviceCommand {
   char label[28];
   char id[48];
@@ -54,13 +54,17 @@ struct Device {
 Device devices[MAX_RUNTIME_DEVICES];
 Activity activities[2];
 Macro macros[2];
+Tile activityTiles[2][4];
+uint8_t activityTileCounts[2];
+int bluetoothDevice = -1;
+bool runtimeDeviceNeedsBluetooth(uint8_t index) { return index == bluetoothDevice; }
 uint8_t DEVICE_COUNT, ACTIVITY_COUNT, MACRO_COUNT;
 int activeActivity, activeDevice, activeDeviceButton;
 bool activitySequenceActive;
 int8_t activitySequenceMacro;
 uint8_t activitySequenceActivity, activitySequenceStep;
 unsigned long activitySequenceNextMs;
-uint16_t activitySequencePoweredOnMask;
+uint32_t activitySequencePoweredOnMask;
 
 std::string sent;   // the ids of the infrared commands, in order
 bool transmitIrCommand(DeviceCommand &command) {
@@ -282,7 +286,69 @@ void testPowerSettings() {
   check(!devices[0].powerTrackingEnabled && devices[0].powerTrackingConfigured, "and so is switching it off");
 }
 
+bool needsBluetooth() {
+  findActivitiesUsingBluetooth();
+  return activities[0].needsBluetooth;
+}
+void addTile(Tile::Kind kind, uint8_t device, const char *macro = "") {
+  Tile &tile = activityTiles[0][activityTileCounts[0]++];
+  tile = {};
+  tile.kind = kind;
+  tile.deviceIndex = device;
+  strlcpy(tile.targetMacroId, macro, sizeof(tile.targetMacroId));
+}
+// The macro m1 uses both devices. The soundbar, device 1, is the Bluetooth one.
+void testBluetoothActivities() {
+  auto start = [] { setUp(); activityTileCounts[0] = 0; bluetoothDevice = 1; };
+  start();
+  check(!needsBluetooth(), "an activity without a Bluetooth device does not need Bluetooth");
+  activities[0].deviceMask = 1;
+  check(!needsBluetooth(), "nor does one with only an infrared device");
+  activities[0].deviceMask = 2;
+  check(needsBluetooth(), "one with a Bluetooth device does");
+  start();
+  addTile(Tile::MACRO, 0xFF, "gone");
+  check(!needsBluetooth(), "a macro that no longer exists needs nothing");
+  addTile(Tile::MACRO, 0xFF, "m1");
+  check(needsBluetooth(), "a macro on the page that uses a Bluetooth device does");
+  start();
+  bindActivity(R"({"Power":{"type":"macro","macroId":"m1"}})");
+  check(needsBluetooth(), "and so does one on a physical button");
+  start();
+  addTile(Tile::DEVICE, 0);
+  check(!needsBluetooth(), "a device button for an infrared device does not");
+  bindDevice(0, R"({"Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  check(needsBluetooth(), "unless one of its buttons controls the Bluetooth device");
+}
+
+// The .ir files are loaded first and must leave room for the other devices.
+void testDeviceLimit() {
+  JsonDocument doc;
+  auto limit = [&](const char *devices) {
+    deserializeJson(doc, devices);
+    return irFileDeviceLimit(doc.as<JsonArrayConst>());
+  };
+  check(limit("[]") == MAX_RUNTIME_DEVICES, "infrared files may take every place if there is nothing else");
+  check(limit(R"([{"id":"ble_chromecast"},{"id":"irf_1","fileBacked":true}])") == MAX_RUNTIME_DEVICES - 1,
+        "a Bluetooth device keeps its place");
+  std::string many = "[{}";
+  for (int i = 0; i < 40; i++) many += ",{}";
+  check(limit((many + "]").c_str()) == 0, "more devices than places leave none for files");
+
+  setUp();
+  while (DEVICE_COUNT < MAX_RUNTIME_DEVICES) {
+    addDevice(("d" + std::to_string(DEVICE_COUNT)).c_str(), {"On", "Off"});
+  }
+  bluetoothDevice = MAX_RUNTIME_DEVICES - 1;
+  activityTileCounts[0] = 0;
+  bindActivity(R"({"Power":{"type":"command","deviceId":"d23","commandId":"d231"}})");
+  check(activities[0].deviceMask == 1UL << 23, "an activity can use the last device");
+  check(needsBluetooth(), "and connects Bluetooth for it");
+}
+
 int main() {
+  testDeviceLimit();
+  testBluetoothActivities();
   testButtons();
   testMacros();
   testAllOff();
