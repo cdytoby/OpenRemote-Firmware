@@ -1,0 +1,210 @@
+.setupIntro {
+  display: flex;
+  gap: 13px;
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+
+.setupMark {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  border-radius: 10px;
+  background: #176fd8;
+  color: white;
+  font-size: 23px;
+}
+
+.setupIntro h3 {
+  margin: 0 0 5px;
+  font-size: 22px;
+}
+
+.setupIntro p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.setupPortRow {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+
+.setupPortRow select {
+  min-width: 0;
+  background: rgba(0,0,0,.28);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px;
+  font: inherit;
+}
+
+.setupSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.setupStep {
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  gap: 11px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--line2);
+}
+
+.stepNumber {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(47,140,255,.15);
+  border: 1px solid rgba(47,140,255,.48);
+  color: #8fc5ff;
+  font-weight: 800;
+}
+
+.setupStep b {
+  display: block;
+  font-size: 15px;
+}
+
+.setupStep small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+  line-height: 1.3;
+}
+
+/* The rule above is for the step title, but it caught every <b> in the step -
+   so each inline <b>/devices</b> or <b>.ir</b> inside a description broke onto
+   its own line, splitting one sentence across four. Keep those inline. */
+.setupStep small b {
+  display: inline;
+  font-size: inherit;
+  color: inherit;
+}
+
+.setupStep button {
+  white-space: nowrap;
+}
+
+.setupStep.locked {
+  opacity: .42;
+}
+
+.setupStep.locked .stepNumber {
+  background: rgba(255,255,255,.06);
+  border-color: var(--line2);
+  color: var(--muted);
+}
+
+.setupChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin: 2px 0 5px 41px;
+}
+
+.setupChoices[hidden] {
+  display: none;
+}
+
+.setupChoice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  padding: 10px;
+  background: rgba(255,255,255,.025);
+}
+
+.setupSensorChoice {
+  grid-column: 1/-1;
+}
+
+.setupChoice[hidden] {
+  display: none;
+}
+
+label.setupChoice {
+  cursor: pointer;
+}
+
+.setupChoice input {
+  width: auto;
+  margin: 0 4px;
+}
+
+.setupChoice button {
+  white-space: nowrap;
+}
+
+.setupChoice span {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.setupChoice strong {
+  display: block;
+  color: #dce7f5;
+  margin-bottom: 2px;
+}
+
+.setupProgress {
+  margin-top: 14px;
+}
+
+.setupProgress .progress {
+  height: 12px;
+  margin-top: 8px;
+}
+
+.setupStatus {
+  font-size: 13px;
+  color: #dce7f5;
+  line-height: 1.4;
+  min-height: 19px;
+}
+
+.setupStatus.err {
+  color: #ffb4ad;
+}
+
+.setupStatus.ok {
+  color: #b9f7c8;
+}
+
+.setupLog {
+  display: none;
+  margin: 9px 0 0;
+  max-height: 92px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: rgba(0,0,0,.24);
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  padding: 9px;
+  color: var(--muted);
+  font: 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+
+.formatNote {
+  margin-top: 11px!important;
+  font-size: 12px!important;
+  line-height: 1.45;
+  color: #aab4c3!important;
+}

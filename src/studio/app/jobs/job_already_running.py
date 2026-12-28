@@ -1,0 +1,2 @@
+class JobAlreadyRunning(RuntimeError):
+    pass

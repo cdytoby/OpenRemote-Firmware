@@ -1,0 +1,233 @@
+.builderGrid {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 22px;
+}
+
+.pageTitle {
+  font-size: 36px;
+  margin: 0 0 8px;
+  letter-spacing: -.04em;
+}
+
+.pageLead {
+  color: var(--muted);
+  margin: 0 0 20px;
+  font-size: 16px;
+}
+
+.source {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 11px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  margin: 8px 0;
+  background: rgba(0,0,0,.12);
+}
+
+.source input {
+  width: auto;
+  margin-top: 3px;
+}
+
+.source small {
+  color: var(--muted);
+}
+
+.log {
+  width: 100%;
+  height: 320px;
+  resize: vertical;
+  font-family: ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size: 12px;
+  margin-top: 16px;
+}
+
+.metaRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  margin-top: 10px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(5,minmax(120px,1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.stat {
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  padding: 14px;
+  background: rgba(0,0,0,.15);
+}
+
+.stat .num {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--blue);
+}
+
+.stats.sourceStats {
+  display: block;
+}
+
+.sourceTable {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0 4px;
+  font-size: 14px;
+}
+
+.sourceTable th {
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sourceTable td {
+  text-align: right;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line2);
+  font-variant-numeric: tabular-nums;
+}
+
+.sourceTable th:first-child,
+.sourceTable td:first-child {
+  text-align: left;
+}
+
+.sourceTable td:first-child {
+  font-weight: 700;
+}
+
+.sourceTable tr.total td {
+  border-bottom: 0;
+  color: var(--blue);
+  font-weight: 800;
+}
+
+.stat .label {
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.resultsLayout {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 18px;
+}
+
+.result {
+  border: 1px solid var(--line2);
+  border-radius: 13px;
+  background: rgba(0,0,0,.16);
+  padding: 13px;
+  margin: 10px 0;
+  cursor: pointer;
+}
+
+.result:hover {
+  border-color: rgba(47,140,255,.7);
+}
+
+.resultHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tag {
+  display: inline-block;
+  background: rgba(255,255,255,.08);
+  border-radius: 999px;
+  padding: 4px 8px;
+  margin: 4px;
+  font-size: 12px;
+}
+
+#searchBox {
+  width: min(760px,100%);
+  display: block;
+  margin-top: 14px;
+}
+
+.countLine {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--blue);
+  margin: 12px 0;
+}
+
+.detailTitle {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--blue);
+}
+
+.detailKV {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 8px 0;
+}
+
+.usbPanel {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(47,140,255,.08);
+  padding: 14px;
+}
+
+.usbRow {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 10px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+/* The USB panel's own progress bar: same look as the builder's, just */
+/* shorter, since it sits under a row of controls rather than a page. */
+.usbProgress {
+  height: 10px;
+  margin-top: 12px;
+}
+
+.usbRow select {
+  background: rgba(0,0,0,.28);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.usbStatus {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 10px;
+  line-height: 1.35;
+}
+
+.usbStatus.ok {
+  color: #b9f7c8;
+}
+
+.usbStatus.err {
+  color: #ffb4ad;
+}

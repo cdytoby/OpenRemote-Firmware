@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_download_mode import studio
+import studio_path  # noqa: F401
+from app import application
 
 
 class Start(unittest.TestCase):
@@ -12,10 +13,10 @@ class Start(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         folders = []
         # As if Studio already runs, so that it only opens the browser.
-        with mock.patch.object(studio, "acquire_instance_lock", return_value=False), \
-             mock.patch.object(studio, "existing_instance_url", return_value="http://127.0.0.1/"), \
-             mock.patch.object(studio.webbrowser, "open", lambda url: folders.append(Path.cwd())):
-            studio.main()
+        with mock.patch.object(application.InstanceLock, "acquire", return_value=False), \
+             mock.patch.object(application, "running_instance_url", return_value="http://127.0.0.1/"), \
+             mock.patch.object(application.webbrowser, "open", lambda url: folders.append(Path.cwd())):
+            application.run_studio()
         self.assertEqual(folders, [Path.home()])
 
 

@@ -8,6 +8,7 @@ It runs on OpenRemote Rev 6, and should run on OMOTE Rev 5 without voice search.
 [Hardware compatibility](../../docs/HARDWARE.md).
 
 [Install](#install) · [Features](#features) · [Integrations](#integrations) ·
+[Save a log](#save-a-log-over-usb) ·
 [For developers](#for-developers) · [Credits](#credits)
 
 ## Install
@@ -15,8 +16,9 @@ It runs on OpenRemote Rev 6, and should run on OMOTE Rev 5 without voice search.
 1. Download `OpenRemote_<version>.bin` from the [releases page](../../../../releases).
 2. Connect the remote to your computer over USB and start
    [Studio](../studio/README.md).
-3. Install the file with *Setup New Remote*, both on a new remote and to update one. It also
-   asks for the WebConfig file and prepares the SD card. Settings already on the card are
+3. Install the file with *Setup Remote*, both on a new remote and to update one. It also
+   prepares the SD card. A new remote needs the WebConfig file too; it is optional if the
+   remote already has it. Settings already on the card are
    kept.
 
 If the remote runs the original project's firmware, do not install this file over
@@ -113,6 +115,40 @@ Each is optional and works on its own. Set them up in WebConfig.
 Commands need Wi-Fi. If it is asleep, the first one takes a few seconds; *Stay
 connected* avoids that.
 
+## Save a log over USB
+
+If something goes wrong, the log usually shows why. The remote does not store it: it only
+sends it over USB, so what happened before you connect is not in it.
+
+1. Do not restart the remote. Some problems only appear after hours, and a restart hides
+   them.
+2. Connect it over USB and close Studio, which uses the same port.
+3. Find the port. On Windows it is the *USB-SERIAL CH340* entry in the Device Manager
+   under *Ports*, such as `COM3`; on Linux usually `/dev/ttyUSB0`.
+4. Start the log from the top of the repository, with your port. This needs one finished
+   [build](#build-scripts), which installs the tool.
+
+   Windows:
+
+   ```powershell
+   .\src\remote\.platformio\penv\Scripts\pio.exe device monitor -d src\remote -p COM3 --dtr 0 --rts 0 -f time -f esp32_exception_decoder -f log2file
+   ```
+
+   Linux:
+
+   ```sh
+   src/remote/.platformio/penv/bin/pio device monitor -d src/remote -p /dev/ttyUSB0 --dtr 0 --rts 0 -f time -f esp32_exception_decoder -f log2file
+   ```
+
+5. Do on the remote what goes wrong, then press Ctrl+C.
+
+The log is in `src/remote/logs/`. `--dtr 0 --rts 0` keep the remote from restarting when
+the port is opened. Crashes are decoded with the last build on this computer, so that has
+to be the version on the remote.
+
+A log can contain the name of your Wi-Fi network and your devices. Look through it before
+you share it.
+
 ## For developers
 
 ### What you need
@@ -161,13 +197,17 @@ in it:
 | Right arrow | `pio run --target upload` | Compiles and uploads over USB |
 | Plug | `pio device monitor` | Opens the serial monitor, with timestamps and decoded crashes |
 
+If both the pioarduino and the PlatformIO IDE extension are installed, Visual Studio
+Code asks which one to keep active when you open this folder. Choose one: they do not
+work together.
+
 If the wrong serial port is used, add `--upload-port` or `--port` with the right
 one.
 
 ### Testing
 
 This tests parts of the firmware on the computer, without a remote. It compiles the
-functions out of `OpenRemote_1.0.ino` with a pretend remote.
+functions out of `pio_src/` with a pretend remote.
 
 | You need | Windows | Linux |
 |---|---|---|
@@ -190,12 +230,28 @@ It tests:
   automatic assignment, and the power memory
 
 The screen and touch are not tested. A new test is a `check(...)` in one of these files. If
-a tested function is renamed or moved, `run.py` says which marker to update.
+a tested function is renamed or moved, `run.py` says which one to update.
 
 ### Project layout
 
-- `OpenRemote_1.0.ino` is the firmware source. `pio_src/` only wraps it for
-  PlatformIO.
+- `pio_src/` is the firmware source. `main.cpp` holds `setup()` and `loop()`; the rest is
+  in folders by subject, each file with one class or one job:
+
+| Folder | What is in it |
+|---|---|
+| `core` | The version |
+| `hardware`, `display`, `sensors`, `audio`, `power` | The board: pins and I2C, screen and backlight, motion, microphone, battery and sleep |
+| `input` | Touch, the physical buttons and what they are assigned to |
+| `infrared`, `irdb` | Sending and learning infrared, and searching the code database |
+| `bluetooth` | Keyboard and voice remote over Bluetooth, and pairings |
+| `network`, `integrations`, `weather`, `clock` | Wi-Fi, devices controlled over the network, weather and time |
+| `model` | Devices, activities, macros and tiles, and loading them from the SD card |
+| `control` | Sending commands, running activities, *All Off* and the power memory |
+| `storage`, `settings`, `backup` | The SD card, the settings files, and backups |
+| `ui`, `ui/settings`, `widgets` | Pages, settings pages and tiles on the screen |
+| `web`, `usb` | The API for WebConfig, over Wi-Fi and USB |
+| `util` | Small helpers |
+
 - `platformio.ini` holds the settings for the hardware (ESP32-S3 N16R8: 16 MB
   flash, 8 MB OPI PSRAM) and pins the libraries, which PlatformIO installs into
   the project. The Arduino IDE's library folder is not used.

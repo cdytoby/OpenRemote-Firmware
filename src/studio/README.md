@@ -67,8 +67,8 @@ Studio for macOS was removed.
 
 **All features**
 
-- **Setup New Remote:** installs the firmware, WebConfig, icons and themes in one step, on
-  a new remote or to update one
+- **Setup Remote:** installs the firmware, WebConfig, icons and themes in one step, on
+  a new remote or to update one. WebConfig is optional if the remote already has it
 - **Recovery:** repairs WebConfig or the SD card, backs up and
   restores the remote, and restores factory settings
 - **IRDB Builder:** builds one infrared database from Flipper IRDB, the official
@@ -87,7 +87,7 @@ OMOTE Rev 5 has the same processor and should work too, but is untested. See
 
 | | This fork's firmware, `OpenRemote_<version>.bin` | The original's firmware 6.12 |
 |---|---|---|
-| Setup New Remote | Yes | No, its file lacks parts that Studio installs |
+| Setup Remote | Yes | No, its file lacks parts that Studio installs |
 | Prepare SD Card, Format SD card | Yes | No, needs 6.16 |
 | Backup | Yes, from 7.1.0 | No |
 | Other recovery actions | Yes | Yes |
@@ -107,9 +107,11 @@ You need the firmware `.bin` and the WebConfig `.html` from the
 
 1. Put the SD card in the remote and connect the remote over USB. Close other
    programs that use its USB port, such as a serial monitor.
-2. In *Setup New Remote*, choose the USB port and press **Detect**. If Studio does not
+2. In *Setup Remote*, choose the USB port and press **Detect**. If Studio does not
    find the board, tap Reset on the remote once and try again.
 3. Press **Choose Firmware** and **Choose WebConfig**, and select the files.
+   WebConfig is required for a new remote and with **Format SD card**. If the remote
+   already has it, you can leave it out to keep the one on the SD card.
 4. On a remote already in use, turn on **Make a backup of the remote first** to save everything
    to a file before anything is installed. It needs firmware 7.1.0 or newer.
    Turn on **Format SD card** only to erase everything on the card, backups included.
@@ -148,7 +150,7 @@ port at the top.
 private. Studio offers to make one before *Prepare SD Card* and *Restore Factory Settings*.
 
 *Prepare SD Card* needs a remote that already runs firmware 6.16 or newer. On a blank
-board, use *Setup New Remote*.
+board, use *Setup Remote*.
 
 **Before giving a remote away**, use *Restore Factory Settings* and then *Prepare SD
 Card*: the card and its backups contain your Wi-Fi password and logins. Formatting does not overwrite
@@ -172,11 +174,21 @@ connect the USB cable and press **Detect** in Studio 3.1.0 or newer, which resta
 
 ## For developers
 
-Studio is one Python program, the same on Windows and Linux:
+Studio is one Python program, the same on Windows and Linux. It runs a small web
+server, and its interface is a page in the browser:
 
-    app/openremote_studio.py     the application
-    app/studio.html              its interface
-    app/factory/                 flash settings, and what it puts on the SD card
+    openremote_studio.py         starts Studio
+    app/                         the program
+      server/                    answers the page; one routes file per group of tabs
+      jobs/                      long-running work, and the progress the page shows
+      setup/                     detects and flashes a board, sets up the SD card
+      recovery/                  backup, restore and the other repairs
+      irdb/                      builds, searches and exports the infrared database
+      firmware/                  checks firmware and WebConfig files
+      usb/                       talks to the remote over its serial port
+      dialogs/                   the file dialogs of Windows and Linux
+      web/                       the page: index.html, css/ and js/
+      factory/                   flash settings, and what it puts on the SD card
     themes/                      makes the default themes in app/factory (needs Pillow)
     version.txt                  the version
     requirements.txt             the libraries it uses
@@ -225,15 +237,17 @@ Run the build script once; it creates `.venv`. Then, in `src/studio`:
 
 | Windows | Linux |
 |---|---|
-| `.\.venv\Scripts\python app\openremote_studio.py` | `.venv/bin/python app/openremote_studio.py` |
+| `.\.venv\Scripts\python openremote_studio.py` | `.venv/bin/python openremote_studio.py` |
 
-Changes to `studio.html` or the program show after restarting Studio.
+Changes to the program show after restarting Studio, and changes in `app/web` after
+reloading the page. The JavaScript files are modules that the browser loads as they
+are; there is no build step.
 
 ### Testing
 
-The tests check that Studio never leaves a remote in the ESP32's download mode, and saves
-and restores backups correctly. They need
-no remote. Run the build script once, then, from the top of the repository:
+The tests check that Studio never leaves a remote in the ESP32's download mode, saves
+and restores backups correctly, sets up the SD card, builds and reads the infrared
+database, and answers everything the page asks for. They need no remote. Run the build script once, then, from the top of the repository:
 
 | Windows | Linux |
 |---|---|

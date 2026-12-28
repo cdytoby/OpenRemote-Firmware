@@ -6,12 +6,10 @@ from PyInstaller.utils.hooks import collect_data_files
 app = Path(SPECPATH) / "app"
 
 a = Analysis(
-    [str(app / "openremote_studio.py")],
+    [str(Path(SPECPATH) / "openremote_studio.py")],
     datas=[
         (str(Path(SPECPATH) / "version.txt"), "."),
-        (str(app / "studio.html"), "."),
-        (str(app / "OpenRemote.png"), "."),
-        (str(app / "openremote_product.png"), "."),
+        (str(app / "web"), "web"),
         (str(app / "factory"), "factory"),
         # esptool reads its flasher stubs from data files.
         *collect_data_files("esptool"),
