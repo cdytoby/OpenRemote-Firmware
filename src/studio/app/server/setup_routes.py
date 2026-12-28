@@ -1,4 +1,4 @@
-"""The Setup New Remote and Set Up a New Dock tabs, and the job they share with Recovery."""
+"""The Setup Remote and Set Up a New Dock tabs, and the job they share with Recovery."""
 from app.dialogs.file_dialogs import choose_firmware_file, choose_sensor_test_file, choose_webconfig_file
 from app.firmware.device_spec import DOCK
 from app.jobs.factory_job import factory_job
@@ -62,8 +62,12 @@ def install_remote(request):
     # have nowhere to go on an ESP32-C3.
     if setup_selection.detected_device == DOCK.key:
         return _start_dock_installation(port)
-    setup_selection.verified_webconfig()
     format_card = FORMAT_ANY_CARD if body.get("formatCard") else KEEP_CARD
+    # A formatted card has no WebConfig left to keep.
+    if format_card:
+        setup_selection.verified_webconfig()
+    else:
+        setup_selection.verified_webconfig_if_chosen()
     # Before anything is written: older firmware cannot format, and
     # would leave the remote half set up.
     if format_card and not version_at_least(firmware["version"], FORMAT_FIRMWARE):

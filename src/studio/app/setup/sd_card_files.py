@@ -7,14 +7,17 @@ from app.environment import APP_VERSION, FACTORY_SD_TEMPLATE
 WEBCONFIG_PATH = "/www/index.html"
 
 
-def webconfig_files(webconfig, firmware_version):
+def required_card_files(webconfig, firmware_version):
+    """webconfig is None to keep the one on the card, whose version Studio does not know."""
     version_info = json.dumps({
         "firmwareVersion": firmware_version,
-        "webConfigVersion": webconfig["version"],
+        "webConfigVersion": webconfig["version"] if webconfig else "unknown",
         "preparedBy": "OpenRemote Studio " + APP_VERSION,
     }, indent=2) + "\n"
-    return [(WEBCONFIG_PATH, Path(webconfig["path"]).read_bytes()),
-            ("/config/version.json", version_info.encode("utf-8"))]
+    files = [("/config/version.json", version_info.encode("utf-8"))]
+    if webconfig:
+        files.insert(0, (WEBCONFIG_PATH, Path(webconfig["path"]).read_bytes()))
+    return files
 
 
 def runtime_config_file():

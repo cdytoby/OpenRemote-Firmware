@@ -59,7 +59,7 @@ async function detectBoard() {
   const answer = await postSetup('/setup/detect', { port });
   if (answer.error) setViewMessage('dock', answer.error, 'err');
   else if (setup.selection.detectedDevice === 'dock') setViewMessage('dock', 'ESP32-C3 detected. Choose the dock firmware.', 'ok');
-  else setViewMessage('dock', 'That is an OpenRemote remote (ESP32-S3), not a dock. Use Setup New Remote for it.', 'err');
+  else setViewMessage('dock', 'That is an OpenRemote remote (ESP32-S3), not a dock. Use Setup Remote for it.', 'err');
 }
 
 async function chooseFirmware() {

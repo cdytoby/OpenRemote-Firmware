@@ -1,8 +1,8 @@
 import time
 
 from app.jobs.factory_job import factory_job
-from app.setup.sd_card_files import (WEBCONFIG_PATH, default_library_files, runtime_config_file,
-                                        webconfig_files)
+from app.setup.sd_card_files import (WEBCONFIG_PATH, default_library_files, required_card_files,
+                                        runtime_config_file)
 from app.setup.setup_selection import setup_selection
 from app.usb.failure_diagnosis import with_diagnosis
 from app.usb.remote_connection import RemoteConnection
@@ -28,6 +28,10 @@ class RemoteSdSetup:
       FORMAT_UNREADABLE_CARD  format it, unless the remote can read it after all.
       FORMAT_ANY_CARD         format it whatever is on it.
 
+    A WebConfig must have been chosen to format the card. With KEEP_CARD it is
+    optional: without one, the WebConfig on the card stays, and webConfigMissing
+    in the job's state says that there is none.
+
     firmware_version is what version.json on the card says.
 
     Firmware .bin files are never copied to the card - the remote runs from
@@ -50,8 +54,9 @@ class RemoteSdSetup:
             raise with_diagnosis(error, self._port, self._remote.uptime)
 
     def _prepare(self):
-        webconfig = setup_selection.verified_webconfig()
-        required_files = webconfig_files(webconfig, self._firmware_version)
+        webconfig = (setup_selection.verified_webconfig() if self._format_card
+                     else setup_selection.verified_webconfig_if_chosen())
+        required_files = required_card_files(webconfig, self._firmware_version)
         factory_job.update(progress=2, status="Waiting for the installed OpenRemote firmware...")
         formatted = self._format() if self._format_card else False
         with self._connect(PREPARE_FIRMWARE, open_timeout=20 if self._format_card else 0) as remote:
@@ -63,11 +68,17 @@ class RemoteSdSetup:
                 required_files.append(runtime_config_file())
             missing_files, skipped = self._find_missing_files(remote, required_files + default_library_files())
             installed_bytes = self._install_files(remote, missing_files)
+            webconfig_missing = not webconfig and not remote.file_size(WEBCONFIG_PATH)
+        if webconfig:
+            result = "SD card ready with WebConfig " + webconfig["version"]
+        elif webconfig_missing:
+            result = "SD card ready, but it has no WebConfig. Install one with Recovery > Install WebConfig"
+        else:
+            result = "SD card ready. Its WebConfig was kept"
         factory_job.finish(
-            status="SD card ready with WebConfig " + webconfig["version"]
-                   + (f" ({skipped} file(s) already present were skipped)." if skipped else "."),
-            filesInstalled=len(missing_files), bytesInstalled=installed_bytes, filesSkipped=skipped,
-            foldersCreated=card.get("foldersCreated", 0), foldersTotal=card.get("foldersTotal", 0),
+            status=result + (f" ({skipped} file(s) already present were skipped)." if skipped else "."),
+            webConfigMissing=webconfig_missing, filesInstalled=len(missing_files), bytesInstalled=installed_bytes,
+            filesSkipped=skipped, foldersCreated=card.get("foldersCreated", 0), foldersTotal=card.get("foldersTotal", 0),
             cardMb=card.get("cardMb", 0))
 
     def _connect(self, minimum_firmware, open_timeout=0):
@@ -109,7 +120,7 @@ class RemoteSdSetup:
         """
         missing = []
         for path, payload in files:
-            # WebConfig is always rewritten, never size-skipped. It is the file
+            # A chosen WebConfig is always written, never size-skipped. It is the file
             # most likely to be the reason someone is running setup or recovery in
             # the first place, and a same-size-but-wrong copy (a truncated or
             # older build) would otherwise be silently kept.

@@ -14,7 +14,7 @@ fails there. See [Hardware compatibility](../../docs/HARDWARE.md).
 ## Install
 
 Download `OpenRemote_SensorTest_<version>.bin` from the
-[releases page](../../../../releases). In [Studio](../studio/README.md), open *Setup New
+[releases page](../../../../releases). In [Studio](../studio/README.md), open *Setup
 Remote*, press **Detect**, then **Install Sensor Test**, and choose the file.
 
 **To go back**, [install the remote firmware](../studio/README.md#setting-up-a-brand-new-remote)

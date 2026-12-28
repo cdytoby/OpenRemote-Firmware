@@ -49,6 +49,28 @@ class SdSetup(unittest.TestCase):
         self.assertEqual(remote.files["/config/runtime.json"], b"settings")
         self.assertEqual(remote.files["/www/index.html"], WEBCONFIG)
 
+    def test_without_a_chosen_webconfig_the_one_on_the_card_is_kept(self):
+        setup_selection.clear()
+        remote = PretendRemote(files={"/www/index.html": b"old"})
+        state = self.set_up(remote, KEEP_CARD)
+        self.assertEqual(state["error"], "")
+        self.assertFalse(state["webConfigMissing"])
+        self.assertEqual(remote.files["/www/index.html"], b"old")
+        self.assertEqual(remote.files["/themes/Default/themes.json"], THEMES)
+
+    def test_a_card_without_any_webconfig_is_reported(self):
+        setup_selection.clear()
+        state = self.set_up(PretendRemote(), KEEP_CARD)
+        self.assertTrue(state["done"])
+        self.assertTrue(state["webConfigMissing"])
+
+    def test_formatting_needs_a_webconfig(self):
+        setup_selection.clear()
+        for format_card in (FORMAT_ANY_CARD, FORMAT_UNREADABLE_CARD):
+            remote = PretendRemote(files={"/devices/tv.ir": b"x"})
+            self.assertIn("Choose the OpenRemote WebConfig", self.set_up(remote, format_card)["error"])
+            self.assertEqual(remote.commands, [])
+
     def test_an_unreadable_card_is_formatted_only_when_asked(self):
         remote = PretendRemote(card_readable=False)
         state = self.set_up(remote, KEEP_CARD)

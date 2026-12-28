@@ -16,7 +16,7 @@ class FactoryJob:
         self._lock = threading.Lock()
         self._thread = None
         self.state = {"id": 0, "running": False, "operation": "", "view": "setup", "progress": 0,
-                      "status": "Ready to set up a new remote.", "error": "", "done": False, "log": []}
+                      "status": "Ready to set up or update a remote.", "error": "", "done": False, "log": []}
 
     def is_running(self):
         """True only if a job is genuinely still executing.
@@ -63,7 +63,7 @@ class FactoryJob:
             "filesInstalled": 0, "bytesInstalled": 0, "filesSkipped": 0,
             "bytesSent": 0, "bytesTotal": 0,
             "foldersCreated": 0, "foldersTotal": 0, "cardMb": 0,
-            "cardUnreadable": False, "port": "",
+            "cardUnreadable": False, "webConfigMissing": False, "port": "",
         })
 
     def update(self, **changes):

@@ -105,7 +105,7 @@ You need an assembled remote, a microSD card, a USB cable, and a Windows (10 or
 opens in your browser.
 
 **3. Install.** Put the SD card in the remote and connect it over USB. In *Setup
-New Remote*, choose the USB port, press **Detect**, choose the firmware and
+Remote*, choose the USB port, press **Detect**, choose the firmware and
 WebConfig files, and press **Install**.
 
 **4. Connect to Wi-Fi.** On the remote, open *Settings → Wi-Fi* and join your
@@ -122,8 +122,8 @@ Details and help: [Studio](src/studio/README.md) ·
 
 ## Updating
 
-- **Firmware:** in Studio, *Setup New Remote*, over USB, as in step 3 above. It also asks
-  for the WebConfig file. The SD card keeps all settings; leave *Format SD card* off.
+- **Firmware:** in Studio, *Setup Remote*, over USB, as in step 3 above. The WebConfig
+  file is optional here; without it, the remote keeps the one it has. The SD card keeps all settings; leave *Format SD card* off.
   From firmware before 7.1, Bluetooth devices have to be paired again and the battery
   history starts over.
 - **WebConfig:** in WebConfig, *Settings → WebConfig*, and choose the new `.html`.
@@ -183,7 +183,7 @@ This fork is based on these versions of the original:
 
 - Studio for macOS
 - *Format SD Card* in WebConfig, which only deleted folders; use Studio instead
-- *Update Firmware* in Studio; *Setup New Remote* now does both
+- *Update Firmware* in Studio; *Setup Remote* now does both
 - Everything about the dock, in the firmware and in WebConfig: pairing it, sending infrared
   or RF433 commands and smart home commands through it, and updating it
 - Titles, progress and posters in the Media widget, which only the dock could supply. The

@@ -16,8 +16,9 @@ It runs on OpenRemote Rev 6, and should run on OMOTE Rev 5 without voice search.
 1. Download `OpenRemote_<version>.bin` from the [releases page](../../../../releases).
 2. Connect the remote to your computer over USB and start
    [Studio](../studio/README.md).
-3. Install the file with *Setup New Remote*, both on a new remote and to update one. It also
-   asks for the WebConfig file and prepares the SD card. Settings already on the card are
+3. Install the file with *Setup Remote*, both on a new remote and to update one. It also
+   prepares the SD card. A new remote needs the WebConfig file too; it is optional if the
+   remote already has it. Settings already on the card are
    kept.
 
 If the remote runs the original project's firmware, do not install this file over
