@@ -17,6 +17,7 @@ export function initSetupView() {
   onClick('setupChooseFirmware', chooseFirmware);
   onClick('setupChooseWebConfig', chooseWebConfig);
   onClick('setupSensorInstall', installSensorTest);
+  byId('setupFormatCard').addEventListener('change', renderSelection);
   onClick('setupInstall', installRemote);
   onJobFinished(state => {
     if (state.done && ['flash', 'sensor'].includes(state.operation)) setTimeout(loadSetupPorts, RESTART_MS);
@@ -37,7 +38,7 @@ async function loadSetupPorts() {
 function renderSelection() {
   const { firmware, webConfig, boardDetected, detectedPort } = setup.selection;
   const boardReady = boardDetected && detectedPort === viewPort('setup');
-  const readyToInstall = boardReady && firmware && webConfig;
+  const readyToInstall = boardReady && firmware && (webConfig || !needsWebConfig());
   byId('setupChoices').hidden = !boardReady;
   byId('setupFirmwareChoice').innerHTML = firmware
     ? `<strong>Firmware ${escapeHtml(firmware.version)}</strong>${escapeHtml(firmware.name)}`
@@ -51,7 +52,12 @@ function renderSelection() {
   const blockers = installBlockers(boardReady);
   byId('setupFirmwareText').textContent = blockers.length
     ? `Waiting on: ${blockers.join(', ')}.`
-    : `Installs firmware ${firmware.version}, waits for the remote to restart, then prepares its SD card with WebConfig ${webConfig.version}, Default icons and themes.`;
+    : `Installs firmware ${firmware.version}, waits for the remote to restart, then prepares its SD card with ${webConfig ? `WebConfig ${webConfig.version}, ` : ''}Default icons and themes.${webConfig ? '' : ' The WebConfig on the card is kept.'}`;
+}
+
+/* Formatting erases the WebConfig on the card. */
+function needsWebConfig() {
+  return byId('setupFormatCard').checked;
 }
 
 function installBlockers(boardReady) {
@@ -64,7 +70,7 @@ function installBlockers(boardReady) {
   if (firmware && detectedDevice && firmware.device !== detectedDevice) {
     blockers.push(`choose ${detectedDevice} firmware - the selected file is for the ${firmware.device}`);
   }
-  if (!webConfig) blockers.push('choose a WebConfig .html');
+  if (!webConfig && needsWebConfig()) blockers.push('choose a WebConfig .html, as formatting erases the one on the SD card');
   if (!viewPort('setup')) blockers.push('select the USB port');
   return blockers;
 }
@@ -75,7 +81,7 @@ async function detectBoard() {
   setViewMessage('setup', 'Checking the USB board…');
   const answer = await postSetup('/setup/detect', { port });
   if (answer.error) setViewMessage('setup', answer.error, 'err');
-  else setViewMessage('setup', 'ESP32-S3 detected. Choose the firmware and WebConfig files.', 'ok');
+  else setViewMessage('setup', 'ESP32-S3 detected. Choose the firmware file, and WebConfig for a new remote.', 'ok');
 }
 
 async function chooseFirmware() {
@@ -110,14 +116,17 @@ async function installRemote() {
     status: 'Installing firmware…', failureTitle: 'Install could not start',
     failureHint: 'Press Install again to retry.',
   });
-  if (state) formatBox.checked = false;
+  if (state) {
+    formatBox.checked = false;
+    renderSetup();
+  }
 }
 
 function installQuestion(formatCard, backupFirst) {
   const { firmware, webConfig } = setup.selection;
   const cardText = formatCard
     ? `Studio then FORMATS THE SD CARD. EVERYTHING on it is erased: settings, devices, activities, macros, custom icons and themes, the infrared database and all backups on the card. This cannot be undone. WebConfig ${webConfig.version}, Default icons and themes are installed on the empty card.`
-    : `Studio then creates any missing folders on the SD card and installs WebConfig ${webConfig.version}, Default icons and themes. Settings, devices, activities and backups on the card are left alone, and the remote uses them again.`;
+    : `Studio then creates any missing folders on the SD card and installs ${webConfig ? `WebConfig ${webConfig.version}, ` : ''}Default icons and themes. ${webConfig ? '' : 'No WebConfig was chosen, so the one on the card is kept. A new remote needs one: cancel and choose it first. '}Settings, devices, activities and backups on the card are left alone, and the remote uses them again.`;
   const backupText = backupFirst ? `First, a backup of the remote is saved to this computer. ${BACKUP_WARNING}\n\n` : '';
   return `Install OpenRemote ${firmware.version} and prepare the SD card?\n\n${backupText}This writes the complete firmware image, which erases the data in the remote's internal flash. If it ran firmware before 7.1, Bluetooth pairings and battery history are lost.\n\n${cardText}\n\nLeave the SD card in the remote and close Arduino Serial Monitor.`;
 }

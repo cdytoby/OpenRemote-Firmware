@@ -56,6 +56,10 @@ class SetupSelection:
             raise RuntimeError("Choose the OpenRemote WebConfig .html file first.")
         return self._verified(self.webconfig, inspect_webconfig_file, "The selected WebConfig")
 
+    def verified_webconfig_if_chosen(self):
+        """None if no WebConfig was chosen, to keep the one on the SD card."""
+        return self.verified_webconfig() if self.webconfig else None
+
     def verified_sensor_test(self):
         if not self.sensor_test:
             raise RuntimeError("Choose the Sensor Test .bin file first.")

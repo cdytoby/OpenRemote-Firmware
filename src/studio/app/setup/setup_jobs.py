@@ -13,7 +13,7 @@ def install_firmware(port):
 
 
 def install_firmware_and_sd(port, format_card):
-    """Step 2 of Setup New Remote: firmware, then the SD card, as one action.
+    """Step 2 of Setup Remote: firmware, then the SD card, as one action.
 
     The SD card cannot be prepared first - preparing it talks to the running
     OpenRemote firmware over USB, which does not exist yet on a blank board.
