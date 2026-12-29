@@ -68,6 +68,14 @@ static void serveCaptivePortal() {
   webServer.send(200, "text/html; charset=utf-8", html);
 }
 
+// The library calls the upload function for any body that is not a form. For one
+// that is not multipart either, webServer.upload() is null and crashes the remote.
+static WebServer::THandlerFunction multipartOnly(void (*handleUpload)()) {
+  return [handleUpload]() {
+    if (webServer.header("Content-Type").startsWith("multipart/")) handleUpload();
+  };
+}
+
 static void configureWebServer() {
   if (webServerConfigured) return;
   // The raw upload path never parses the query string (see
@@ -96,7 +104,7 @@ static void configureWebServer() {
   webServer.on("/api/reboot", HTTP_POST, handleReboot);
   webServer.on("/api/config", HTTP_GET, handleRuntimeConfigDownload);
   webServer.on("/api/config", HTTP_POST, handleRuntimeConfigUpload,
-               handleRuntimeConfigUploadData);
+               multipartOnly(handleRuntimeConfigUploadData));
   webServer.on("/api/command/test", HTTP_POST, handleCommandTest);
   webServer.on("/api/devices/power", HTTP_POST, handleDevicePowerApi);
   webServer.on("/api/ir/send", HTTP_POST, handleIrSendApi);
@@ -122,7 +130,7 @@ static void configureWebServer() {
                   deviceFileUploadOk
                     ? String("{\"ok\":true,\"path\":\"") + deviceFileUploadPath + "\"}"
                     : "{\"ok\":false,\"error\":\"Device file upload failed; expected a valid .ir file\"}");
-  }, handleDeviceFileUploadData);
+  }, multipartOnly(handleDeviceFileUploadData));
   webServer.on("/api/ir/learn/start", HTTP_POST, handleIrLearnStart);
   webServer.on("/api/ir/learn/status", HTTP_GET, handleIrLearnStatus);
   webServer.on("/api/ir/learn/cancel", HTTP_POST, handleIrLearnCancel);
@@ -134,7 +142,7 @@ static void configureWebServer() {
                     ? String("{\"ok\":true,\"path\":\"") + customIconUploadPath +
                       "\",\"name\":\"" + iconDisplayName(customIconUploadPath) + "\"}"
                     : "{\"ok\":false,\"error\":\"Custom icon upload failed\"}");
-  }, handleCustomIconUploadData);
+  }, multipartOnly(handleCustomIconUploadData));
   webServer.on("/api/icons/custom", HTTP_DELETE, handleCustomIconDelete);
   webServer.on("/api/icons/custom/rename", HTTP_POST, handleCustomIconRename);
   webServer.on("/api/themes", HTTP_POST, []() {
@@ -143,14 +151,14 @@ static void configureWebServer() {
                   themeUploadOk
                     ? String("{\"ok\":true,\"path\":\"") + themeUploadPath + "\"}"
                     : "{\"ok\":false,\"error\":\"Theme upload failed\"}");
-  }, handleThemeUploadData);
+  }, multipartOnly(handleThemeUploadData));
   webServer.on("/api/widget-wallpapers", HTTP_POST, []() {
     if (!requestAuthorized()) webServer.send(403, "application/json", "{\"ok\":false}");
     else sendJson(widgetWallpaperUploadOk ? 200 : 400,
                   widgetWallpaperUploadOk
                     ? String("{\"ok\":true,\"path\":\"") + widgetWallpaperUploadPath + "\"}"
                     : "{\"ok\":false,\"error\":\"Widget Wallpaper upload failed\"}");
-  }, handleWidgetWallpaperUploadData);
+  }, multipartOnly(handleWidgetWallpaperUploadData));
   webServer.on("/api/widget-wallpapers", HTTP_DELETE, handleWidgetWallpaperDelete);
   webServer.on("/api/battery/log", HTTP_GET, handleBatteryLog);
   webServer.on("/api/battery/history", HTTP_GET, handleBatteryHistory);
@@ -162,7 +170,7 @@ static void configureWebServer() {
     if (!requestAuthorized()) webServer.send(403, "application/json", "{\"ok\":false}");
     else sendJson(irdbUploadOk ? 200 : 400,
                   irdbUploadOk ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"IRDB upload failed; use OpenRemote Studio's .irdb file\"}");
-  }, handleIrdbUploadData);
+  }, multipartOnly(handleIrdbUploadData));
   webServer.on("/api/upload/begin", HTTP_POST, handleChunkUploadBegin);
   webServer.on("/api/upload/cancel", HTTP_POST, handleChunkUploadCancel);
   webServer.on("/api/upload/status", HTTP_GET, handleChunkUploadStatus);
@@ -199,7 +207,7 @@ static void configureWebServer() {
     else sendJson(sdBrowserUploadOk ? 200 : 400,
                   sdBrowserUploadOk ? "{\"ok\":true}"
                                     : "{\"ok\":false,\"error\":\"Upload failed\"}");
-  }, handleSdBrowseUploadData);
+  }, multipartOnly(handleSdBrowseUploadData));
   webServer.on("/api/backups/create", HTTP_POST, handleBackupCreateApi);
   webServer.on("/api/backups/progress", HTTP_GET, handleBackupProgressApi);
   webServer.on("/api/backups", HTTP_GET, handleBackupList);
@@ -212,12 +220,12 @@ static void configureWebServer() {
                   backupUploadOk
                     ? String("{\"ok\":true,\"path\":\"") + backupUploadPath + "\"}"
                     : "{\"ok\":false,\"error\":\"Backup upload failed\"}");
-  }, handleBackupUploadData);
+  }, multipartOnly(handleBackupUploadData));
   webServer.on("/api/webconfig", HTTP_POST, []() {
     if (!requestAuthorized()) webServer.send(403, "application/json", "{\"ok\":false}");
     else sendJson(webConfigUploadOk ? 200 : 400,
                   webConfigUploadOk ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"WebConfig upload failed; use a complete .html file\"}");
-  }, handleWebConfigUploadData);
+  }, multipartOnly(handleWebConfigUploadData));
   webServer.serveStatic("/icons/", SD, "/icons/", "max-age=300");
   webServer.serveStatic("/themes/", SD, "/themes/", "max-age=300");
   webServer.serveStatic("/widgets/", SD, "/widgets/", "max-age=300");
