@@ -5,6 +5,7 @@
 
 #include "integrations/live_state.h"
 #include "integrations/mqtt.h"
+#include "integrations/network_commands.h"
 #include "model/device.h"
 #include "settings/settings_cache.h"
 #include "storage/psram_json_allocator.h"
@@ -39,8 +40,7 @@ void handleMqttConfigApi() {
   mqttEnabled = request["enabled"] | mqttEnabled;
   saveSettings();
 
-  if (mqttClient.connected()) mqttClient.disconnect();
-  mqttNextConnectMs = 0;
+  restartMqttSession();
 
   JsonDocument response;
   response["ok"] = true;
@@ -67,7 +67,7 @@ void handleMqttStatusApi() {
   response["clientId"] = mqttClientId;
   response["passwordSaved"] = mqttPassword.length() > 0;
   response["configured"] = mqttConfigured();
-  response["connected"] = mqttClient.connected();
+  response["connected"] = mqttSessionConnected();
   JsonArray states = response["states"].to<JsonArray>();
   for (uint8_t i = 0; i < liveStateCount; i++) {
     if (!liveStates[i].valid) continue;
@@ -85,9 +85,12 @@ void handleMqttConnectApi() {
     sendJson(403, "{\"ok\":false,\"error\":\"Not authorized\"}");
     return;
   }
-  bool wasConnected = mqttClient.connected();
   String error;
-  bool connected = mqttConnectDirect(error);
+  uint32_t ticket = 0;
+  RuntimeCommandResult result = startMqttConnectTest(&ticket);
+  bool connected = result == RUNTIME_COMMAND_SENT && waitForNetworkCommand(ticket, error);
+  if (result == RUNTIME_COMMAND_BUSY) error = "The remote is still sending another command";
+  else if (result != RUNTIME_COMMAND_SENT) error = "MQTT is not configured";
   JsonDocument response;
   response["ok"] = connected;
   response["connected"] = connected;
@@ -95,10 +98,6 @@ void handleMqttConnectApi() {
   String body;
   serializeJson(response, body);
   sendJson(connected ? 200 : 502, body);
-  if (connected && !wasConnected) {
-    mqttClient.disconnect();
-    releaseMqttRadio();
-  }
 }
 
 /* Publishes a one-off topic/payload so the broker settings can be proved
@@ -119,7 +118,12 @@ void handleMqttTestApi() {
   String payload = String((const char *)(request["payload"] | "hello"));
   probe.mqttTopic = const_cast<char *>(topic.c_str());
   probe.mqttPayload = const_cast<char *>(payload.c_str());
-  bool ok = transmitMqttCommand(probe);
+  strlcpy(probe.label, "test message", sizeof(probe.label));
+  String error;
+  uint32_t ticket = 0;
+  RuntimeCommandResult result = startNetworkCommand(probe, &ticket);
+  bool ok = result == RUNTIME_COMMAND_SENT && waitForNetworkCommand(ticket, error);
+  if (result == RUNTIME_COMMAND_BUSY) error = "The remote is still sending another command";
   // The probe never owned these; clear before anything can try to free them.
   probe.mqttTopic = nullptr;
   probe.mqttPayload = nullptr;
@@ -127,8 +131,8 @@ void handleMqttTestApi() {
   JsonDocument response;
   response["ok"] = ok;
   if (!ok) {
-    response["error"] =
-      "Could not publish - check the broker address, port and credentials";
+    response["error"] = error.length() ? error
+      : String("Could not publish - check the broker address, port and credentials");
   }
   String body;
   serializeJson(response, body);

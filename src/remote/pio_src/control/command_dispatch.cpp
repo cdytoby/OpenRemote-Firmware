@@ -8,9 +8,7 @@
 #include "control/held_commands.h"
 #include "control/power_memory.h"
 #include "infrared/ir_transceiver.h"
-#include "integrations/home_assistant.h"
-#include "integrations/homebridge.h"
-#include "integrations/mqtt.h"
+#include "integrations/network_commands.h"
 #include "model/device.h"
 #include "model/runtime_storage.h"
 #include "ui/command_feedback.h"
@@ -47,17 +45,14 @@ RuntimePowerRole runtimePowerRole(const Device &device, uint8_t commandIndex) {
   return RUNTIME_POWER_NONE;
 }
 
-RuntimeCommandResult transmitRuntimeCommand(DeviceCommand *command) {
+RuntimeCommandResult transmitRuntimeCommand(DeviceCommand *command, uint32_t *networkTicket) {
+  if (!command) return RUNTIME_COMMAND_FAILED;
   uint8_t deviceIndex = 0;
   uint8_t commandIndex = 0;
-  if (!locateRuntimeCommand(command, deviceIndex, commandIndex)) {
-    return command && transmitIrCommand(*command)
-      ? RUNTIME_COMMAND_SENT : RUNTIME_COMMAND_FAILED;
-  }
-
   // Only "Power On" and "Power Off" look at the power memory; a device's own
   // power commands are sent like any other.
-  if (!isPowerMemoryCommand(*command)) {
+  if (!locateRuntimeCommand(command, deviceIndex, commandIndex) || !isPowerMemoryCommand(*command)) {
+    if (isNetworkCommand(*command)) return startNetworkCommand(*command, networkTicket);
     return transmitIrCommand(*command) ? RUNTIME_COMMAND_SENT : RUNTIME_COMMAND_FAILED;
   }
   Device &device = devices[deviceIndex];
@@ -66,22 +61,15 @@ RuntimeCommandResult transmitRuntimeCommand(DeviceCommand *command) {
     Serial.printf("Smart power skipped: %s already %s\n", device.name, on ? "on" : "off");
     return RUNTIME_COMMAND_SKIPPED;
   }
-  int16_t chosen = on ? device.powerOnCommandIndex : device.powerOffCommandIndex;
-  if (!transmitIrCommand(device.commands[chosen])) return RUNTIME_COMMAND_FAILED;
+  const DeviceCommand &chosen =
+    device.commands[on ? device.powerOnCommandIndex : device.powerOffCommandIndex];
+  if (isNetworkCommand(chosen)) return startNetworkCommand(chosen, networkTicket, device.id, on);
+  if (!transmitIrCommand(chosen)) return RUNTIME_COMMAND_FAILED;
   rememberDevicePower(device, on);
   return RUNTIME_COMMAND_SENT;
 }
 
 bool transmitIrCommand(const DeviceCommand &command) {
-  if (command.kind == DeviceCommand::HOMEBRIDGE) {
-    return transmitHomebridgeCommand(command);
-  }
-  if (command.kind == DeviceCommand::MQTT) {
-    return transmitMqttCommand(command);
-  }
-  if (command.kind == DeviceCommand::HOMEASSISTANT) {
-    return transmitHomeAssistantCommand(command);
-  }
   if (command.kind == DeviceCommand::BLE_HID) {
     if (!bluetoothReadyToSend()) return false;
     if (!command.hidUsage) return false;

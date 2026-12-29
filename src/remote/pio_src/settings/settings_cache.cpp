@@ -75,6 +75,8 @@ void loadSettings() {
   physicalRepeatRateHz = constrain(
     (int)preferences.getUChar("btnRate", 9),
     (int)BUTTON_REPEAT_RATE_MIN_HZ, (int)BUTTON_REPEAT_RATE_MAX_HZ);
+  networkTimeoutSeconds = constrain((int)preferences.getUChar("netLimit", 10),
+    (int)NETWORK_TIMEOUT_MIN_SECONDS, (int)NETWORK_TIMEOUT_MAX_SECONDS);
   buttonBacklightBrightness = (uint8_t)constrain(
     (int)preferences.getUChar("btnLight", 100), 0, 100);
   faceDownSleepEnabled = preferences.getBool("faceSleep", true);
@@ -252,6 +254,7 @@ void cacheSettings() {
   preferences.putBool("castRpt", chromecastRepeatEnabled);
   preferences.putUShort("btnDelay", physicalRepeatDelayMs);
   preferences.putUChar("btnRate", physicalRepeatRateHz);
+  preferences.putUChar("netLimit", networkTimeoutSeconds);
   preferences.putUChar("btnLight", buttonBacklightBrightness);
   preferences.putBool("faceSleep", faceDownSleepEnabled);
   preferences.putBool("dbgMenu", debugMenuVisible);

@@ -4546,6 +4546,18 @@
         </div>
       </details>
 
+      <details class="card settingsDisclosure" id="networkCommandsCard">
+        <summary><h2>Wi-Fi Commands</h2></summary>
+        <div class="settingsDisclosureBody">
+          <p class="settingHint" style="margin:6px 0 16px">For Home Assistant, Homebridge and MQTT. The remote sends one of these commands at a time and ignores others until it is sent. Infrared and Bluetooth keep working.</p>
+          <div class="sliderItem settingsGroupSlider">
+            <div class="sliderHead"><span>Give up after</span><b id="networkTimeoutVal">10 sec</b></div>
+            <input class="range" id="networkTimeout" type="range" min="3" max="30" value="10">
+            <div class="settingHint">How long the remote tries to connect and send a command.</div>
+          </div>
+        </div>
+      </details>
+
       <details class="card settingsDisclosure" id="sdBrowserCard">
         <summary><h2>SD Card Browser</h2></summary>
         <div class="settingsDisclosureBody">
@@ -7403,6 +7415,7 @@
 
   bindRange("brightness","brightnessVal","%");
   bindRange("sleepTimer","sleepVal"," sec");
+  bindRange("networkTimeout","networkTimeoutVal"," sec");
   /*
     The remote's own LCD slider (Settings > Display > Motion sensitivity)
     drags across the same stored 1-100 wakeSensitivity value but labels it
@@ -8405,6 +8418,7 @@
       manualClockEpoch:Number((window.openRemoteManualClockEpoch || 0)),
       brightness:Number((document.getElementById("brightness")||{}).value)||72,
       sleepSeconds:Number((document.getElementById("sleepTimer")||{}).value)||25,
+      networkTimeoutSeconds:Number((document.getElementById("networkTimeout")||{}).value)||10,
       wakeSensitivity:Number((document.getElementById("wakeSensitivity")||{}).value)||58,
       wakeMode:(wakeModeSelect && wakeModeSelect.value==="button") ? 1 : 0,
       remoteName:(remoteNameInput && remoteNameInput.value.trim()) || "OpenRemote",
@@ -19530,6 +19544,7 @@
     if(bluetooth) bluetooth.checked=true;
     if(brightness) brightness.value="72";
     if(sleepTimer) sleepTimer.value="25";
+    document.getElementById("networkTimeout").value="10";
     if(wake) wake.value="58";
     if(buttonBoxes) buttonBoxes.checked=true;
     if(buttonIcon) buttonIcon.value="52";
@@ -19538,7 +19553,7 @@
     if(activityIcon) activityIcon.value="52";
     if(activityText) activityText.value="24";
 
-    ["brightness","sleepTimer","wakeSensitivity","buttonIconSize","buttonTextSize","activityIconSize","activityTextSize"].forEach(function(id){
+    ["brightness","sleepTimer","networkTimeout","wakeSensitivity","buttonIconSize","buttonTextSize","activityIconSize","activityTextSize"].forEach(function(id){
       var el=document.getElementById(id);
       if(el){
         el.dispatchEvent(new Event("input",{bubbles:true}));
@@ -21063,6 +21078,11 @@
           wakeSensitivity:data.settings.wakeSensitivity,
           wakeMode:data.settings.wakeMode
         });
+        var networkTimeout=document.getElementById("networkTimeout");
+        networkTimeout.value=data.settings.networkTimeoutSeconds || 10;
+        networkTimeout.dispatchEvent(new Event("input",{bubbles:true}));
+        // Firmware before 7.3.0 does not have it.
+        document.getElementById("networkCommandsCard").hidden=data.settings.networkTimeoutSeconds===undefined;
         if(remoteNameInput && data.settings.remoteName) remoteNameInput.value=data.settings.remoteName;
         [
           [buttonIconSizeRange,data.settings.buttonIconSize],

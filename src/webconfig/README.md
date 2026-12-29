@@ -52,6 +52,8 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
   the remote. Moving, renaming or deleting a tile there does the same to the activity
 - **Leave activity:** an action for physical buttons and buttons on the screen, under
   *Remote*. It replaces *All Off*
+- **Wi-Fi Commands:** under *Settings*, how long the remote tries to send a command to Home
+  Assistant, Homebridge or MQTT; 10 seconds by default. Needs remote firmware 7.3.0
 - **Power On and Power Off:** two extra commands for each device with *Power memory*. They
   send the command chosen there, but only if the device is not already on or off
 

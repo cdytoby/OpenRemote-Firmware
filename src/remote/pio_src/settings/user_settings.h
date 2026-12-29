@@ -54,6 +54,10 @@ extern bool irRepeatEnabled;
 extern bool chromecastRepeatEnabled;
 extern uint16_t physicalRepeatDelayMs;
 extern uint8_t physicalRepeatRateHz;
+// How long to try to send a command to Home Assistant, MQTT or Homebridge.
+static const uint8_t NETWORK_TIMEOUT_MIN_SECONDS = 3;
+static const uint8_t NETWORK_TIMEOUT_MAX_SECONDS = 30;
+extern uint8_t networkTimeoutSeconds;
 extern uint8_t buttonBacklightBrightness;
 extern bool faceDownSleepEnabled;
 extern bool debugMenuVisible;

@@ -43,6 +43,16 @@ static const uint8_t POWER_SWITCH_NUMBER = 17;
 void serviceHardwarePowerHold(unsigned long now) {
   if (!hardwarePowerHeld || hardwarePowerLongTriggered ||
       (uint32_t)(now - hardwarePowerPressedMs) < 7000UL) return;
+  // The release may still be unread, or lost: the keypad chip keeps only ten
+  // events while the loop is held up. So ask whether the button is down now.
+  uint8_t unreadEvents = 0;
+  uint8_t rowLevels = 0;
+  if (!tcaReadRegister(0x03, unreadEvents) || (unreadEvents & 0x0F) ||
+      !tcaReadRegister(0x14, rowLevels)) return;
+  if (rowLevels & 0x20) {   // ROW5, low while pressed
+    hardwarePowerHeld = false;
+    return;
+  }
   hardwarePowerLongTriggered = true;
   Serial.println("Hardware power held for seven seconds: rebooting");
   flushSettingsToCard();

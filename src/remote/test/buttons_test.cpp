@@ -6,6 +6,7 @@
 #define ARDUINOJSON_ENABLE_PROGMEM 0
 #include "Arduino.h"
 #include <ArduinoJson.h>
+#include <functional>
 
 int failures = 0;
 void check(bool ok, const char *what) {
@@ -17,6 +18,7 @@ void check(bool ok, const char *what) {
 struct {
   template <class... Values> void printf(const char *, Values...) {}
   void println(const char *) {}
+  void flush() {}
 } Serial;
 bool locked = false;
 int webControlMux;
@@ -42,7 +44,7 @@ struct DeviceCommand {
   char id[48];
   uint8_t slot;
   bool repeatDefault, showText;
-  enum Kind : uint8_t { NONE, PARSED, POWER_ON, POWER_OFF, LEAVE_ACTIVITY } kind;
+  enum Kind : uint8_t { NONE, PARSED, HOMEASSISTANT, POWER_ON, POWER_OFF, LEAVE_ACTIVITY } kind;
 };
 #include "structs.inc"
 struct Device {
@@ -68,24 +70,37 @@ const uint8_t MAX_QUEUED_STEPS = 4 * MAX_ACTIVITY_STEPS;
 ActivityStep queue[MAX_QUEUED_STEPS + 1], *queuedSteps = queue;
 uint8_t queuedStepCount, queuedLeaveEnd, nextQueuedStep;
 unsigned long activitySequenceNextMs;
-uint32_t activitySequencePoweredOnMask;
+uint32_t activitySequencePoweredOnMask, activitySequenceNetworkTicket;
 
 std::string sent;   // the ids of the infrared commands, in order
-bool transmitIrCommand(DeviceCommand &command) {
+bool transmitIrCommand(const DeviceCommand &command) {
   sent += (sent.empty() ? "" : " ") + std::string(command.id);
   return true;
 }
 
-// The keypad: one event at a time.
-const int LOW = 0, PIN_TCA_INT = 8;
-bool tca8418Ready = true;
-uint8_t keyEvent = 0;
-int digitalRead(int) { return LOW; }
+// The keypad chip: it keeps 10 events, and loses any more until they are read.
+const int LOW = 0, HIGH = 1, PIN_TCA_INT = 8;
+bool tca8418Ready = true, powerDown;
+std::vector<uint8_t> keyEvents;
+void key(uint8_t event) {
+  if ((event & 0x7F) == 102) powerDown = event & 0x80;
+  if (keyEvents.size() < 10) keyEvents.push_back(event);
+}
+int digitalRead(int) { return keyEvents.empty() ? HIGH : LOW; }
 bool tcaReadRegister(uint8_t reg, uint8_t &value) {
-  value = reg == 3 ? 1 : keyEvent;
+  value = 0;
+  if (reg == 0x03) value = (uint8_t)keyEvents.size();
+  if (reg == 0x14) value = powerDown ? 0xDF : 0xFF;
+  if (reg == 0x04 && !keyEvents.empty()) {
+    value = keyEvents.front();
+    keyEvents.erase(keyEvents.begin());
+  }
   return true;
 }
 void clearTca8418Interrupts() {}
+int restarts;
+struct { void restart() { restarts++; } } ESP;
+void flushSettingsToCard() {}
 
 bool displaySleeping, settingsShowing;
 bool hardwarePowerHeld, hardwarePowerLongTriggered;
@@ -128,7 +143,32 @@ struct { String arg(const char *) { return requestBody; } } webServer;
 bool requestAuthorized() { return authorized; }
 void sendJson(int code, const char *) { answered = code; }
 
+// Commands over Wi-Fi: one at a time, sent when networkDone() says so.
+uint32_t networkTicket;
+std::string networkPowerDevice;
+bool networkPowerOn;
+bool isNetworkCommand(const DeviceCommand &command) { return command.kind == DeviceCommand::HOMEASSISTANT; }
+bool networkCommandPending(uint32_t ticket) { return ticket && ticket == networkTicket; }
+
 #include "buttons.inc"
+
+RuntimeCommandResult startNetworkCommand(const DeviceCommand &command, uint32_t *ticket,
+                                         const char *powerDeviceId, bool on) {
+  static uint32_t tickets = 0;
+  if (networkTicket) return RUNTIME_COMMAND_BUSY;
+  sent += (sent.empty() ? "" : " ") + std::string(command.id);
+  networkTicket = ++tickets;
+  if (ticket) *ticket = networkTicket;
+  networkPowerDevice = powerDeviceId ? powerDeviceId : "";
+  networkPowerOn = on;
+  return RUNTIME_COMMAND_SENT;
+}
+void networkDone(bool ok = true) {
+  networkTicket = 0;
+  if (ok && !networkPowerDevice.empty()) {
+    rememberDevicePower(*findRuntimeDevice(networkPowerDevice.c_str()), networkPowerOn);
+  }
+}
 
 void beginHeldIrCommand(DeviceCommand *command, bool) {
   if (command) transmitRuntimeCommand(command);
@@ -187,9 +227,9 @@ void bindDevice(int index, const char *bindings) {
 const uint8_t POWER = 102, VOLUME_UP = 33;   // what the keypad chip calls them
 std::string press(uint8_t key) {
   sent.clear();
-  keyEvent = key | 0x80;
+  ::key(key | 0x80);
   serviceKeypad(clockMs);
-  keyEvent = key;
+  ::key(key);
   serviceKeypad(clockMs);
   while (activitySequenceActive) {
     clockMs += 200;
@@ -206,14 +246,121 @@ void testButtons() {
   bindActivity(R"({"Power":{"type":"command","deviceId":"bar","commandId":"bar1"}})");
   check(press(POWER) == "bar1" && activeActivity == 0, "Power sends the command it is assigned to");
   hardwarePowerHeld = false;
-  keyEvent = POWER | 0x80;
+  key(POWER | 0x80);
   serviceKeypad(clockMs);
   check(hardwarePowerHeld && hardwarePowerPressedMs == clockMs, "holding Power is still timed for the restart");
-  keyEvent = POWER;
+  key(POWER);
   serviceKeypad(clockMs);
   check(!hardwarePowerHeld, "until it is released");
   settingsShowing = true;
   check(press(POWER) == "", "buttons send nothing while Settings is open");
+}
+
+// The remote's loop, as far as it concerns the keypad.
+void runLoop(unsigned long ms) {
+  for (unsigned long end = clockMs + ms; clockMs < end; clockMs += 10) {
+    unsigned long now = clockMs;
+    serviceKeypad(now);
+    serviceHardwarePowerHold(now);
+  }
+}
+void testPowerHold() {
+  setUp();
+  activeActivity = 0;
+  bindActivity(R"({"Power":{"type":"command","deviceId":"bar","commandId":"bar1"},
+                   "Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  restarts = 0;
+  key(POWER | 0x80);
+  runLoop(6500);
+  check(restarts == 0, "holding Power for less than seven seconds does not restart");
+  runLoop(1000);
+  check(restarts == 1, "holding it for seven seconds does");
+  key(POWER);
+  runLoop(100);
+
+  // Something else holds up the loop meanwhile, and the chip loses events.
+  for (int more = 1; more <= 7; more++) {
+    restarts = 0;
+    key(POWER | 0x80);
+    serviceKeypad(clockMs);
+    key(POWER);
+    for (int i = 0; i < more; i++) { key(POWER | 0x80); key(POWER); }
+    clockMs += 10000;
+    runLoop(20000);
+    check(restarts == 0, ("pressing Power " + std::to_string(more) +
+                          " more times while the remote is held up does not restart").c_str());
+  }
+  check(press(VOLUME_UP) == "bar2" && press(POWER) == "bar1", "the next press works again");
+
+  restarts = 0;
+  key(POWER | 0x80);
+  serviceKeypad(clockMs);
+  clockMs += 10000;
+  runLoop(100);
+  check(restarts == 1, "holding Power meanwhile still restarts");
+  key(POWER);
+  runLoop(100);
+}
+
+// The TV's commands go over Wi-Fi, the soundbar's are infrared.
+void testNetworkCommands() {
+  setUp();
+  networkTicket = 0;
+  for (int i = 0; i < 3; i++) devices[0].commands[i].kind = DeviceCommand::HOMEASSISTANT;
+  activeActivity = 0;
+  bindActivity(R"({"Power":{"type":"command","deviceId":"tv","commandId":"tv3"},
+                   "Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  check(press(POWER) == "tv3", "a command over Wi-Fi is started");
+  check(press(POWER) == "" && press(POWER) == "", "pressing it again is ignored while it is being sent");
+  check(press(VOLUME_UP) == "bar2", "infrared works meanwhile");
+  networkDone(false);
+  check(press(POWER) == "tv3", "and once it is done, or has failed, the button works again");
+
+  sent.clear();
+  activateMacro(0);   // tv3, then bar2
+  auto wait = [](unsigned long ms) {
+    for (unsigned long end = clockMs + ms; clockMs < end; clockMs += 50) serviceActivitySequence(clockMs);
+  };
+  wait(3000);
+  check(sent == "", "a macro waits for the command that is being sent, instead of skipping its step");
+  networkDone();
+  wait(3000);
+  check(sent == "tv3", "then sends its own, and waits until that is sent");
+  networkDone();
+  wait(3000);
+  check(sent == "tv3 bar2" && !activitySequenceActive, "before it continues");
+
+  macros[0].steps[0] = {ActivityStep::COMMAND, 0, 2, 0, false};
+  macros[0].steps[1] = {ActivityStep::DELAY, 0, 0xFF, 2000, false};
+  macros[0].steps[2] = {ActivityStep::COMMAND, 1, 1, 0, false};
+  macros[0].stepCount = 3;
+  sent.clear();
+  activateMacro(0);
+  wait(5000);
+  networkDone();
+  wait(1500);
+  check(sent == "tv3", "a delay starts when the command is sent");
+  wait(1000);
+  check(sent == "tv3 bar2", "and then the macro goes on");
+
+  sent.clear();
+  activateMacro(0);
+  wait(100);
+  macros[0].steps[0] = {ActivityStep::COMMAND, 1, 0, 0, false};
+  macros[0].stepCount = 1;
+  activateMacro(0);
+  check(sent == "tv3 bar1", "a new macro does not wait for the one it replaces");
+  networkDone();
+
+  DeviceCommand *powerOn = findRuntimeCommand(&devices[0], "power:on");
+  sent.clear();
+  transmitRuntimeCommand(powerOn);
+  check(sent == "tv1" && !rememberedDeviceOn(devices[0]), "Power On over Wi-Fi is remembered only once it is sent");
+  networkDone(false);
+  check(!rememberedDeviceOn(devices[0]), "and not if that fails");
+  transmitRuntimeCommand(powerOn);
+  networkDone();
+  check(rememberedDeviceOn(devices[0]), "but if it works, it is");
 }
 
 void testMacros() {
@@ -503,6 +650,8 @@ int main() {
   testDeviceLimit();
   testBluetoothActivities();
   testButtons();
+  testPowerHold();
+  testNetworkCommands();
   testMacros();
   testDeviceButton();
   testAutoStart();

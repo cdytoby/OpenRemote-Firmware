@@ -52,9 +52,8 @@
 #include "input/tca8418.h"
 #include "input/touch_controller.h"
 #include "input/touch_input.h"
-#include "integrations/home_assistant.h"
 #include "integrations/live_state.h"
-#include "integrations/mqtt.h"
+#include "integrations/network_commands.h"
 #include "irdb/irdb_metadata.h"
 #include "model/activity.h"
 #include "model/activity_lookup.h"
@@ -169,7 +168,7 @@ void setup() {
 
   printBootBanner(bootWakeCause);
 
-  if (!allocateRuntimeStorage()) {
+  if (!allocateRuntimeStorage() || !allocateNetworkCommands()) {
     while (true) delay(1000);
   }
 
@@ -570,8 +569,7 @@ void loop() {
   serviceSettingsBatteryCard(now);
   if (!displaySleeping) LOOP_TIMED("serviceWidgets", serviceWidgets(now));
   LOOP_TIMED("serviceWeatherWidget", serviceWeatherWidget(now));
-  LOOP_TIMED("serviceMqtt", serviceMqtt(now));
-  LOOP_TIMED("serviceHomeAssistantLive", serviceHomeAssistantLive(now));
+  LOOP_TIMED("serviceNetworkCommands", serviceNetworkCommands(millis()));
   if (liveStateDirty && !displaySleeping) {
     liveStateDirty = false;
     LOOP_TIMED("refreshLiveTiles", refreshLiveTiles());

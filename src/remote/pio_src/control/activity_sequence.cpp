@@ -5,6 +5,7 @@
 #include "bluetooth/bluetooth_stack.h"
 #include "control/command_dispatch.h"
 #include "control/held_commands.h"
+#include "integrations/network_commands.h"
 #include "model/device.h"
 #include "model/macro.h"
 #include "model/runtime_storage.h"
@@ -17,9 +18,13 @@ uint8_t queuedLeaveEnd = 0;
 uint8_t nextQueuedStep = 0;
 unsigned long activitySequenceNextMs = 0;
 uint32_t activitySequencePoweredOnMask = 0;
+// The last command of this sequence that went over Wi-Fi.
+uint32_t activitySequenceNetworkTicket = 0;
 
 void serviceActivitySequence(unsigned long now) {
   if (!activitySequenceActive || (int32_t)(now - activitySequenceNextMs) < 0) return;
+  // The next step, or its delay, starts once this one is sent.
+  if (networkCommandPending(activitySequenceNetworkTicket)) return;
   if (queuedLeaveEnd && nextQueuedStep >= queuedLeaveEnd) {
     // Only the activity that was left may have needed Bluetooth.
     queuedLeaveEnd = 0;
@@ -50,7 +55,14 @@ void serviceActivitySequence(unsigned long now) {
       step.commandIndex < devices[step.deviceIndex].commandCount) {
     Device &device = devices[step.deviceIndex];
     RuntimePowerRole role = runtimePowerRole(device, step.commandIndex);
-    if (transmitRuntimeCommand(&device.commands[step.commandIndex]) == RUNTIME_COMMAND_SENT &&
+    RuntimeCommandResult result = transmitRuntimeCommand(&device.commands[step.commandIndex],
+                                                         &activitySequenceNetworkTicket);
+    if (result == RUNTIME_COMMAND_BUSY) {   // one that a button started
+      nextQueuedStep--;
+      activitySequenceNextMs = now + 50UL;
+      return;
+    }
+    if (result == RUNTIME_COMMAND_SENT &&
         (role == RUNTIME_POWER_ON || role == RUNTIME_POWER_TOGGLE)) {
       activitySequencePoweredOnMask |= (1UL << step.deviceIndex);
     }
@@ -106,6 +118,7 @@ static void startQueue(const ActivityStep *leaveSteps, uint8_t leaveStepCount,
   if (!unsent) {
     activitySequenceNextMs = millis();
     activitySequencePoweredOnMask = 0;
+    activitySequenceNetworkTicket = 0;
   }
   queuedStepCount = unsent;
   nextQueuedStep = 0;

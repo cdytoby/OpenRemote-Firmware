@@ -32,6 +32,7 @@ bool irRepeatEnabled = true;
 bool chromecastRepeatEnabled = true;
 uint16_t physicalRepeatDelayMs = 400;
 uint8_t physicalRepeatRateHz = 9;
+uint8_t networkTimeoutSeconds = 10;
 uint8_t buttonBacklightBrightness = 100;
 bool faceDownSleepEnabled = true;
 

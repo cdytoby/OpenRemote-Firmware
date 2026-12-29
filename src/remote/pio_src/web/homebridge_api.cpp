@@ -5,6 +5,7 @@
 #include <HTTPClient.h>
 
 #include "integrations/homebridge.h"
+#include "integrations/network_commands.h"
 #include "model/device.h"
 #include "network/network_stack.h"
 #include "settings/settings_cache.h"
@@ -240,7 +241,7 @@ void handleHomebridgeDiscover() {
                 (unsigned)servicesSeen, (unsigned)accessories.size(),
                 (unsigned)readOnlySkipped, truncated ? ", LIST TRUNCATED" : "");
   saveHomebridgeCredentials(address, username, password);
-  homebridgeToken = token;
+  setHomebridgeToken(token);
   String body;
   serializeJson(response, body);
   sendJson(200, body);
@@ -269,7 +270,7 @@ void handleHomebridgeConfigApi() {
   }
   saveHomebridgeCredentials(address, username, password);
   saveSettings();
-  homebridgeToken = "";
+  setHomebridgeToken("");
 
   JsonDocument response;
   response["ok"] = true;
@@ -299,7 +300,7 @@ void handleHomebridgeStatus() {
     String error;
     int status = 0;
     response["connected"] = homebridgeAuthorizedRequest(
-      "GET", "/api/auth/check", "", raw, status, error);
+      savedHomebridgeLogin(), "GET", "/api/auth/check", "", raw, status, error);
     if (!response["connected"].as<bool>()) response["error"] = error;
     scheduleNetworkShutdown();
   } else if (response["configured"].as<bool>()) {
@@ -333,7 +334,14 @@ void handleHomebridgeControl() {
     sendJson(400, body);
     return;
   }
-  if (!transmitHomebridgeCommand(command)) {
+  uint32_t ticket = 0;
+  RuntimeCommandResult result = startNetworkCommand(command, &ticket);
+  if (result == RUNTIME_COMMAND_BUSY) {
+    sendJson(409, "{\"ok\":false,\"error\":\"The remote is still sending another command\"}");
+    return;
+  }
+  if (result != RUNTIME_COMMAND_SENT || !waitForNetworkCommand(ticket, error)) {
+    Serial.printf("Homebridge command failed: %s\n", error.c_str());
     sendJson(502, "{\"ok\":false,\"error\":\"Homebridge did not accept the command\"}");
     return;
   }
