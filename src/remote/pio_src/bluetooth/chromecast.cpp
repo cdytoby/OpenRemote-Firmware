@@ -126,88 +126,10 @@ const BluetoothPresetCommand *findChromecastPresetCommand(const char *id,
   return nullptr;
 }
 
-bool ensureBluetoothRuntimeDevice() {
-  if (!sdReady || !SD.exists(RUNTIME_CONFIG_PATH)) return false;
-  File file = SD.open(RUNTIME_CONFIG_PATH, FILE_READ);
-  if (!file) return false;
-  size_t rawSize = 0;
-  uint8_t *raw = readSdFileToPsramBuffer(file, rawSize);
-  file.close();
-  if (!raw) return false;
-  JsonDocument doc(&psramJsonAllocator);
-  DeserializationError parseError = deserializeJson(doc, raw, rawSize);
-  free(raw);
-  if (parseError) return false;
-
+// The device's page, with the tiles and button assignments it does not have yet.
+static bool addDefaultPage(JsonDocument &doc, JsonObject bluetoothDevice,
+                           const char *deviceId, const String *commandIds) {
   bool changed = false;
-  JsonArray deviceList = doc["devices"].as<JsonArray>();
-  if (deviceList.isNull()) deviceList = doc["devices"].to<JsonArray>();
-  JsonObject bluetoothDevice;
-  for (JsonObject candidate : deviceList) {
-    String transport = candidate["transport"] | "";
-    String protocol = candidate["protocol"] | "";
-    transport.toLowerCase();
-    protocol.toLowerCase();
-    if (strcmp(candidate["id"] | "", "ble_chromecast") == 0 ||
-        transport == "bluetooth" || protocol.indexOf("ble hid") >= 0) {
-      bluetoothDevice = candidate;
-      break;
-    }
-  }
-  if (bluetoothDevice.isNull()) {
-    bluetoothDevice = deviceList.add<JsonObject>();
-    bluetoothDevice["id"] = "ble_chromecast";
-    bluetoothDevice["name"] = "Chromecast";
-    bluetoothDevice["source"] = "Bluetooth";
-    bluetoothDevice["transport"] = "bluetooth";
-    bluetoothDevice["type"] = "Streamer";
-    bluetoothDevice["protocol"] = "BLE HID";
-    bluetoothDevice["bluetoothProfile"] = "google-tv";
-    JsonObject powerTracking = bluetoothDevice["powerTracking"].to<JsonObject>();
-    powerTracking["enabled"] = false;
-    powerTracking["onCommandId"] = "";
-    powerTracking["offCommandId"] = "";
-    changed = true;
-  }
-  if (strcmp(bluetoothDevice["bluetoothProfile"] | "", "google-tv") != 0) {
-    bluetoothDevice["bluetoothProfile"] = "google-tv";
-    changed = true;
-  }
-
-  const char *deviceId = bluetoothDevice["id"] | "ble_chromecast";
-  JsonArray commandList = bluetoothDevice["commands"].as<JsonArray>();
-  if (commandList.isNull()) commandList = bluetoothDevice["commands"].to<JsonArray>();
-  String commandIds[CHROMECAST_COMMAND_COUNT];
-  for (uint8_t i = 0; i < CHROMECAST_COMMAND_COUNT; i++) {
-    const BluetoothPresetCommand &definition = CHROMECAST_COMMANDS[i];
-    JsonObject command;
-    for (JsonObject candidate : commandList) {
-      if (strcmp(candidate["id"] | "", definition.id) == 0 ||
-          String((const char *)(candidate["name"] | "")).equalsIgnoreCase(definition.name)) {
-        command = candidate;
-        break;
-      }
-    }
-    if (command.isNull()) {
-      command = commandList.add<JsonObject>();
-      command["id"] = definition.id;
-      command["name"] = definition.name;
-      command["repeat"] = false;
-      changed = true;
-    }
-    JsonObject hid = command["hid"].as<JsonObject>();
-    if (hid.isNull()) hid = command["hid"].to<JsonObject>();
-    const char *savedReport = hid["report"] | "";
-    uint16_t savedUsage = (uint16_t)(hid["usage"] | 0);
-    if (strcmp(savedReport, definition.report) != 0 ||
-        savedUsage != definition.usage) {
-      hid["report"] = definition.report;
-      hid["usage"] = definition.usage;
-      changed = true;
-    }
-    commandIds[i] = command["id"] | definition.id;
-  }
-
   JsonArray pageList = doc["devicePages"].as<JsonArray>();
   if (pageList.isNull()) pageList = doc["devicePages"].to<JsonArray>();
   JsonObject devicePage;
@@ -272,7 +194,6 @@ bool ensureBluetoothRuntimeDevice() {
     {"Rewind", 9, true}, {"Forward", 10, true},
     {"Volume Up", 13, true}, {"Volume Down", 14, true}, {"Mute", 15, false}
   };
-  bool bindingsAdded = false;
   JsonObject bindings = devicePage["physicalBindings"].as<JsonObject>();
   if (bindings.isNull()) bindings = devicePage["physicalBindings"].to<JsonObject>();
   for (const BluetoothBindingDefault &mapping : bindingDefaults) {
@@ -285,11 +206,100 @@ bool ensureBluetoothRuntimeDevice() {
     binding["label"] = String((const char *)(bluetoothDevice["name"] | "Chromecast")) +
       " - " + definition.name;
     binding["repeat"] = mapping.repeat;
-    bindingsAdded = true;
+    changed = true;
+  }
+  return changed;
+}
+
+bool ensureBluetoothRuntimeDevice(bool addMissing) {
+  if (!sdReady || !SD.exists(RUNTIME_CONFIG_PATH)) return false;
+  File file = SD.open(RUNTIME_CONFIG_PATH, FILE_READ);
+  if (!file) return false;
+  size_t rawSize = 0;
+  uint8_t *raw = readSdFileToPsramBuffer(file, rawSize);
+  file.close();
+  if (!raw) return false;
+  JsonDocument doc(&psramJsonAllocator);
+  DeserializationError parseError = deserializeJson(doc, raw, rawSize);
+  free(raw);
+  if (parseError) return false;
+
+  bool changed = false;
+  // A new device, command, tile or button assignment, which needs a reload.
+  bool added = false;
+  JsonArray deviceList = doc["devices"].as<JsonArray>();
+  if (deviceList.isNull()) deviceList = doc["devices"].to<JsonArray>();
+  JsonObject bluetoothDevice;
+  for (JsonObject candidate : deviceList) {
+    String transport = candidate["transport"] | "";
+    String protocol = candidate["protocol"] | "";
+    transport.toLowerCase();
+    protocol.toLowerCase();
+    if (strcmp(candidate["id"] | "", "ble_chromecast") == 0 ||
+        transport == "bluetooth" || protocol.indexOf("ble hid") >= 0) {
+      bluetoothDevice = candidate;
+      break;
+    }
+  }
+  if (bluetoothDevice.isNull()) {
+    bluetoothDevice = deviceList.add<JsonObject>();
+    bluetoothDevice["id"] = "ble_chromecast";
+    bluetoothDevice["name"] = "Chromecast";
+    bluetoothDevice["source"] = "Bluetooth";
+    bluetoothDevice["transport"] = "bluetooth";
+    bluetoothDevice["type"] = "Streamer";
+    bluetoothDevice["protocol"] = "BLE HID";
+    bluetoothDevice["bluetoothProfile"] = "google-tv";
+    JsonObject powerTracking = bluetoothDevice["powerTracking"].to<JsonObject>();
+    powerTracking["enabled"] = false;
+    powerTracking["onCommandId"] = "";
+    powerTracking["offCommandId"] = "";
+    addMissing = true;
+    added = true;
+  }
+  if (strcmp(bluetoothDevice["bluetoothProfile"] | "", "google-tv") != 0) {
+    bluetoothDevice["bluetoothProfile"] = "google-tv";
     changed = true;
   }
 
-  if (!changed) return true;
+  const char *deviceId = bluetoothDevice["id"] | "ble_chromecast";
+  JsonArray commandList = bluetoothDevice["commands"].as<JsonArray>();
+  if (commandList.isNull()) commandList = bluetoothDevice["commands"].to<JsonArray>();
+  String commandIds[CHROMECAST_COMMAND_COUNT];
+  for (uint8_t i = 0; i < CHROMECAST_COMMAND_COUNT; i++) {
+    const BluetoothPresetCommand &definition = CHROMECAST_COMMANDS[i];
+    JsonObject command;
+    for (JsonObject candidate : commandList) {
+      if (strcmp(candidate["id"] | "", definition.id) == 0 ||
+          String((const char *)(candidate["name"] | "")).equalsIgnoreCase(definition.name)) {
+        command = candidate;
+        break;
+      }
+    }
+    if (command.isNull()) {
+      if (!addMissing) continue;
+      command = commandList.add<JsonObject>();
+      command["id"] = definition.id;
+      command["name"] = definition.name;
+      command["repeat"] = false;
+      added = true;
+    }
+    JsonObject hid = command["hid"].as<JsonObject>();
+    if (hid.isNull()) hid = command["hid"].to<JsonObject>();
+    const char *savedReport = hid["report"] | "";
+    uint16_t savedUsage = (uint16_t)(hid["usage"] | 0);
+    if (strcmp(savedReport, definition.report) != 0 ||
+        savedUsage != definition.usage) {
+      hid["report"] = definition.report;
+      hid["usage"] = definition.usage;
+      changed = true;
+    }
+    commandIds[i] = command["id"] | definition.id;
+  }
+
+  if (addMissing && addDefaultPage(doc, bluetoothDevice, deviceId, commandIds)) added = true;
+
+  if (!changed && !added) return true;
   String error;
   if (!saveRuntimeConfigDocument(doc, error)) {
     Serial.printf("BLE HID runtime save failed: %s\n", error.c_str());
@@ -303,6 +313,7 @@ bool ensureBluetoothRuntimeDevice() {
   Device *runtimeDevice = findRuntimeDevice(deviceId);
   if (runtimeDevice) {
     for (uint8_t i = 0; i < CHROMECAST_COMMAND_COUNT; i++) {
+      if (!commandIds[i].length()) continue;
       DeviceCommand *runtimeCommand =
         findRuntimeCommand(runtimeDevice, commandIds[i].c_str());
       if (!runtimeCommand) continue;
@@ -311,12 +322,12 @@ bool ensureBluetoothRuntimeDevice() {
                                 definition.report, definition.usage);
     }
   }
-  if (runtimeDevice && !bindingsAdded) {
+  if (runtimeDevice && !added) {
     Serial.println("BLE HID: Chromecast commands migrated without runtime reload");
     return true;
   }
-  // A new device or new button assignments cannot be patched in, and without
-  // them the TV was paired but had no buttons until the next restart. loop()
+  // What was added cannot be patched in, and without it the TV was paired but
+  // had no buttons until the next restart. loop()
   // reloads where that is safe, as after a WebConfig sync, once the pairing
   // messages are over.
   pendingRuntimeReload = true;

@@ -2,6 +2,34 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 7.3.0 - 2026-12-29
+
+- An active device button only takes over the physical buttons that are assigned
+  on its device's page. The others keep what the activity assigned to them;
+  before, they did nothing.
+- One activity can be auto-active: it starts whenever the remote starts, with its
+  commands, as if it was tapped. Mark it in WebConfig 4.3.0 under Activities.
+  Waking up continues where the remote was, as before. After a crash the activity
+  opens without sending commands.
+- An activity can have a leave sequence: a macro that runs when you leave the activity.
+  Leaving no longer turns off devices by itself.
+- Entering another activity first runs the leave sequence of the old one. Its *Power Off*
+  is left out for devices that the new activity turns on with *Power On*.
+- Enter and leave sequences always send a device's own power commands. Only *Power On* and
+  *Power Off* depend on what the remote remembers.
+- *All Off* is now called *Leave activity*, no longer turns off devices, and can also be a button on the screen.
+- Devices with power memory have two more commands, *Power On* and *Power Off*. They send
+  the chosen command only if the device is not already on or off, and work on buttons and
+  in macros.
+- Links to another activity on an activity's page are no longer shown.
+- Up to 48 macros instead of 24.
+- Fixed: power memory did not work with a power command after the 128th of a device.
+- Fixed: Bluetooth commands removed in WebConfig came back, with their buttons on
+  the device's page and on the remote, at the next start or connection. Missing
+  commands are now only added when a TV is paired, or if the paired TV has no
+  Bluetooth device at all.
+- Commands added by pairing work at once instead of after the next restart.
+
 ## 7.2.1 - 2026-12-27
 
 - Fixed: every restart of Bluetooth, for example by opening WebConfig, lost about

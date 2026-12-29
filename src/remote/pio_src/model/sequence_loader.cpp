@@ -12,7 +12,7 @@
 void appendRuntimeSequenceStep(ActivityStep *steps, uint8_t &stepCount,
                                uint32_t *deviceMask, JsonObjectConst step,
                                JsonDocument &doc, uint8_t depth) {
-  if (stepCount >= MAX_ACTIVITY_STEPS || depth > 3) return;
+  if (stepCount >= MAX_ACTIVITY_STEPS || depth > 4) return;
   const char *type = step["type"] | "";
   if (strcmp(type, "command") == 0) {
     Device *device = findRuntimeDevice(step["deviceId"] | "");

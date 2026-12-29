@@ -17,10 +17,12 @@ int activeDevice = -1;
 int activeDeviceButton = -1;
 int8_t pendingDeviceOpen = -1;
 int8_t pendingActivityOpen = -1;
+bool pendingLeaveActivity = false;
 
-void activateActivity(uint8_t index) {
+void enterActivity(uint8_t index) {
   if (index >= ACTIVITY_COUNT) return;
-  Serial.printf("Activate activity: %s\n", activities[index].name);
+  Serial.printf("Enter activity: %s\n", activities[index].name);
+  queueActivitySequences(activeActivity == index ? -1 : (int8_t)activeActivity, (int8_t)index);
   activeActivity = index;
   activeDevice = -1;
   activeDeviceButton = -1;
@@ -28,12 +30,6 @@ void activateActivity(uint8_t index) {
   currentPage = 2;
   renderAllPageSlots();
   applyBluetoothState();
-  activitySequenceMacro = -1;
-  activitySequenceActivity = index;
-  activitySequenceStep = 0;
-  activitySequenceNextMs = millis();
-  activitySequencePoweredOnMask = 0;
-  activitySequenceActive = activities[index].stepCount > 0;
   serviceActivitySequence(millis());
 }
 

@@ -4,7 +4,7 @@
 
 #include "model/activity.h"
 
-static const uint8_t MAX_RUNTIME_MACROS = 24;
+static const uint8_t MAX_RUNTIME_MACROS = 48;
 
 struct Macro {
   char id[48];

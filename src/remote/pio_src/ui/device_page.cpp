@@ -73,7 +73,8 @@ void renderDevicePage() {
              devices[activeDevice].commands[i].showText,
              devices[activeDevice].commands[i].boxMode,
              devices[activeDevice].commands[i].repeatDefault,
-             &devices[activeDevice].commands[i], nullptr);
+             &devices[activeDevice].commands[i], nullptr, NO_DEVICE_BUTTON,
+             devices[activeDevice].commands[i].kind == DeviceCommand::LEAVE_ACTIVITY);
   }
   captureAutoHideLayout();   // before scrolling is measured, so it sees the collapsed page
   finaliseRemotePageScrolling();

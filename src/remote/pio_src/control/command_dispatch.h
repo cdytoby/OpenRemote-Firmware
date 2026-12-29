@@ -20,7 +20,6 @@ enum RuntimeCommandResult : uint8_t {
 bool locateRuntimeCommand(DeviceCommand *command, uint8_t &deviceIndex,
                           uint8_t &commandIndex);
 RuntimePowerRole runtimePowerRole(const Device &device, uint8_t commandIndex);
-int8_t activityPowerTarget(const Device &device, uint8_t commandIndex);
-RuntimeCommandResult transmitRuntimeCommand(DeviceCommand *command,
-                                            int8_t desiredPower = -1);
+bool isPowerMemoryCommand(const DeviceCommand &command);
+RuntimeCommandResult transmitRuntimeCommand(DeviceCommand *command);
 bool transmitIrCommand(const DeviceCommand &command);

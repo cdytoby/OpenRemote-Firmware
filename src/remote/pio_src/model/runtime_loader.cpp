@@ -37,13 +37,12 @@ static void clearPhysicalBindings(PhysicalBinding *bindings) {
     bindings[buttonIndex].deviceIndex = 0xFF;
     bindings[buttonIndex].commandIndex = 0xFF;
     bindings[buttonIndex].macroIndex = 0xFF;
-    bindings[buttonIndex].allOff = false;
+    bindings[buttonIndex].leavesActivity = false;
   }
 }
 
 static void resetRuntimeModel() {
   activitySequenceActive = false;
-  activitySequenceMacro = -1;
   // Runtime indexes point into arrays that are about to be rebuilt. Returning
   // transient activity/device pages to the Activities page prevents stale
   // indexes from being rendered after a WebConfig sync removes or reorders data.
@@ -172,6 +171,7 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
   uint32_t irFilesMs = millis() - irFilesStartMs;
 
   loadDevices(doc["devices"].as<JsonArrayConst>());
+  loadExtraDeviceCommands(doc["devicePages"].as<JsonArrayConst>());
   loadMacros(doc);
   loadActivities(doc);
   loadActivitiesPage(doc["pages"].as<JsonArrayConst>());

@@ -10,6 +10,7 @@ extern volatile bool bleSuspended;
 extern bool webConfigPausedBle;
 extern BLEServer *bleServer;
 extern volatile bool bleDeviceProvisionPending;
+extern volatile bool bleNewPairing;
 extern bool bleStartDeferred;
 
 void stopBluetoothRadio(const char *reason);

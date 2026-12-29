@@ -13,6 +13,7 @@ struct UiCommandBinding {
   Macro *macro;
   uint8_t deviceButton;   // device index of a device button, else NO_DEVICE_BUTTON
   bool repeat;
+  bool leavesActivity;
 };
 
 struct CachedPageIcon {

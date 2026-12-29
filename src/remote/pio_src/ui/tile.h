@@ -12,4 +12,4 @@ extern uint8_t uiCommandBindingCount;
 
 void makeTile(uint8_t slot, const char *label, const char *iconPath, bool showText,
               uint8_t boxMode, bool repeat, DeviceCommand *command, Macro *macro,
-              uint8_t deviceButton = NO_DEVICE_BUTTON);
+              uint8_t deviceButton = NO_DEVICE_BUTTON, bool leavesActivity = false);

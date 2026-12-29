@@ -168,6 +168,13 @@ void describeSettings(JsonDocument &settings) { settings["brightness"] = brightn
 void applySettingsJson(JsonVariantConst settings);
 void loadRuntimeModel(JsonDocument &, JsonVariantConst settings) { applySettingsJson(settings); }
 
+// ---- What the paired TV's device needs. Nothing is loaded into the remote here.
+struct Device {};
+struct DeviceCommand {};
+Device *findRuntimeDevice(const char *) { return nullptr; }
+DeviceCommand *findRuntimeCommand(Device *, const char *) { return nullptr; }
+bool configureBluetoothCommand(DeviceCommand &, const char *, const char *, uint16_t) { return true; }
+
 // ---- What backups need besides the settings code. Files in them are plain
 // text here instead of base64.
 int DEVICE_COUNT, ACTIVITY_COUNT;
@@ -585,6 +592,31 @@ void testPartialBackup() {
         "a full backup from an old WebConfig still works");
 }
 
+void testBluetoothDevice() {
+  card.clear();
+  pendingRuntimeReload = false;
+  card[RUNTIME_CONFIG_PATH] = R"({"devices":[],"devicePages":[]})";
+  ensureBluetoothRuntimeDevice(false);
+  check(contains(RUNTIME_CONFIG_PATH, "ble_volume_up") && contains(RUNTIME_CONFIG_PATH, "Volume Down") &&
+        pendingRuntimeReload, "a paired TV without a device gets one, with commands and buttons");
+
+  // As WebConfig leaves it after removing all commands but one.
+  std::string trimmed = R"({"devices":[{"id":"bt_1","name":"TV","transport":"bluetooth",
+    "bluetoothProfile":"google-tv","commands":[{"id":"c1","name":"Home","hid":{"report":"consumer","usage":547}}]}],
+    "devicePages":[{"deviceId":"bt_1","items":[],"physicalBindings":{},"smartBindingsApplied":true}]})";
+  card[RUNTIME_CONFIG_PATH] = trimmed;
+  pendingRuntimeReload = false;
+  ensureBluetoothRuntimeDevice(false);
+  check(card[RUNTIME_CONFIG_PATH] == trimmed && !pendingRuntimeReload,
+        "removed commands, tiles and button assignments stay removed at a start or reconnect");
+  ensureBluetoothRuntimeDevice(true);
+  JsonDocument after;
+  deserializeJson(after, card[RUNTIME_CONFIG_PATH]);
+  check(after["devices"].size() == 1 && after["devices"][0]["commands"].size() == CHROMECAST_COMMAND_COUNT &&
+        after["devicePages"][0]["physicalBindings"]["Menu"]["commandId"] == "c1" && pendingRuntimeReload,
+        "pairing completes them");
+}
+
 void testFactoryReset() {
   card.clear();
   settingsSaveBlocked = true;
@@ -603,6 +635,7 @@ int main() {
   testBattery();
   testFullBackup();
   testPartialBackup();
+  testBluetoothDevice();
   testFactoryReset();
   printf("%d failed\n", failures);
   return failures ? 1 : 0;

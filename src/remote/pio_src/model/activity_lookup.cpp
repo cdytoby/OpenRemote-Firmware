@@ -15,10 +15,9 @@ const Tile *currentActivityTiles(uint8_t &count) {
   return activityTiles[activeActivity];
 }
 
-int8_t findRuntimeActivityIndex(const char *activityId) {
-  if (!activityId || !activityId[0]) return -1;
+int8_t findAutoStartActivity() {
   for (uint8_t index = 0; index < ACTIVITY_COUNT; index++) {
-    if (strcmp(activities[index].id, activityId) == 0) return (int8_t)index;
+    if (activities[index].autoStart) return (int8_t)index;
   }
   return -1;
 }
