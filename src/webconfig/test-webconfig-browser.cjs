@@ -278,6 +278,73 @@ const tests = {
     assert.deepEqual([type, macroId], ['macro', 'm1']);
   },
 
+  async 'a device can be activated without an activity'() {
+    await open();
+    await click('[data-open-activity]');
+    await sleep(300);
+    await showTab('devices');
+    await click('.deviceActivateBtn', 2);
+    await sleep(300);
+    const shown = () => inPage(() => [document.getElementById('tab-home').checked,
+      document.getElementById('screenNavLabel').textContent, scrollY]);
+    assert.deepEqual(await shown(), [true, 'FAN · Page 3 of 3', 0]);
+    await click(powerButton);
+    await choose('#physicalActionSelect', 'fan2');
+    await click('#physicalSaveBtn');
+    await click('#prevPageBtn');
+    assert.deepEqual((await shown())[1], 'Activities · Page 2 of 2');
+    await sync();
+    assert.equal(remote.config.devicePages.find(page => page.deviceId === 'fan').physicalBindings.Power.commandId, 'fan2');
+    assert.deepEqual(remote.config.activities[0].physicalBindings, {});
+  },
+
+  async 'a device opened from an activity comes after its page'() {
+    await open();
+    await click('[data-open-activity]');
+    await sleep(300);
+    const label = () => inPage(() => document.getElementById('screenNavLabel').textContent);
+    for (const index of [0, 1]) {
+      await inPage(() => [...document.querySelectorAll('.pageTitleButton')].find(b => b.offsetWidth).click());
+      await click('.pageDropdown.open .pageDropItem', index);
+      await sleep(300);
+      assert.equal(await label(), ['TV', 'AMP'][index] + ' · Page 4 of 4');
+    }
+    await click('#prevPageBtn');
+    assert.equal(await label(), 'Watch · Page 3 of 3');
+  },
+
+  async 'at most one activity is auto-active'() {
+    remote.config.activities.push({id: 'a2', name: 'Listen', pageItems: [], physicalBindings: {}, steps: []});
+    await open();
+    await showTab('activities-buttons');
+    const marked = () => inPage(() => [...document.querySelectorAll('.autoActiveBtn')]
+      .map(button => button.getAttribute('aria-pressed') === 'true'));
+    const saved = () => remote.config.activities.map(activity => !!activity.autoStart);
+    assert.deepEqual(await marked(), [false, false]);
+    await click('.autoActiveBtn', 0);
+    assert.deepEqual(await marked(), [true, false]);
+    await click('.autoActiveBtn', 1);
+    assert.deepEqual(await marked(), [false, true]);
+    await sync();
+    assert.deepEqual(saved(), [false, true]);
+    remote.posts = [];
+    await open();
+    await showTab('activities-buttons');
+    assert.deepEqual(await marked(), [false, true]);
+    // A copy is not marked, and editing keeps the mark.
+    const press = (index, text) => inPage((index, text) => [...document.querySelectorAll('#activityListPanel .activityLibraryItem')][index]
+      .querySelectorAll('button').forEach(button => button.textContent === text && button.click()), index, text);
+    for (const text of ['Duplicate', 'Edit']) {
+      await press(1, text);
+      await inPage(() => document.getElementById('saveActivityBtn').click());
+    }
+    assert.deepEqual(await marked(), [false, true, false]);
+    await click('.autoActiveBtn', 1);
+    assert.deepEqual(await marked(), [false, false, false]);
+    await sync();
+    assert.deepEqual(saved(), [false, false, false]);
+  },
+
   async 'the device list is completely visible'() {
     for (const [width, height] of [[1280, 900], [375, 812]]) {
       await open(width, height);

@@ -7,6 +7,10 @@ Newest first. The version itself is set in `version.ini`.
 - An active device button only takes over the physical buttons that are assigned
   on its device's page. The others keep what the activity assigned to them;
   before, they did nothing.
+- One activity can be auto-active: it starts whenever the remote starts, with its
+  commands, as if it was tapped. Mark it in WebConfig 4.3.0 under Activities.
+  Waking up continues where the remote was, as before. After a crash the activity
+  opens without sending commands.
 - Fixed: Bluetooth commands removed in WebConfig came back, with their buttons on
   the device's page and on the remote, at the next start or connection. Missing
   commands are now only added when a TV is paired, or if the paired TV has no

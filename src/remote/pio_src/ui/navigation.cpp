@@ -28,13 +28,7 @@ void activateActivity(uint8_t index) {
   currentPage = 2;
   renderAllPageSlots();
   applyBluetoothState();
-  activitySequenceMacro = -1;
-  activitySequenceActivity = index;
-  activitySequenceStep = 0;
-  activitySequenceNextMs = millis();
-  activitySequencePoweredOnMask = 0;
-  activitySequenceActive = activities[index].stepCount > 0;
-  serviceActivitySequence(millis());
+  startActivitySequence(index);
 }
 
 void openDevice(uint8_t index) {

@@ -23,6 +23,13 @@ int8_t findRuntimeActivityIndex(const char *activityId) {
   return -1;
 }
 
+int8_t findAutoStartActivity() {
+  for (uint8_t index = 0; index < ACTIVITY_COUNT; index++) {
+    if (activities[index].autoStart) return (int8_t)index;
+  }
+  return -1;
+}
+
 int8_t findRuntimeMacroIndex(const char *macroId) {
   if (!macroId || !macroId[0]) return -1;
   for (uint8_t index = 0; index < MACRO_COUNT; index++) {

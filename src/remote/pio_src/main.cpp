@@ -55,6 +55,8 @@
 #include "integrations/live_state.h"
 #include "integrations/mqtt.h"
 #include "irdb/irdb_metadata.h"
+#include "model/activity.h"
+#include "model/activity_lookup.h"
 #include "model/runtime_config.h"
 #include "model/runtime_pages.h"
 #include "model/runtime_storage.h"
@@ -227,6 +229,11 @@ void setup() {
   // in WebConfig without first opening a BLE page.
   if (bleBonded) bleDeviceProvisionPending = true;
   restoreDeepSleepRuntimeState(bootWakeCause);
+  // Waking from deep sleep continues where the remote was; only a real start
+  // opens the auto-active activity.
+  int8_t autoStartActivity =
+    bootWakeCause == ESP_SLEEP_WAKEUP_UNDEFINED ? findAutoStartActivity() : -1;
+  if (autoStartActivity >= 0) activeActivity = autoStartActivity;
   Serial.printf("Touch 0x38: %s\n", touchFound ? "found" : "not found");
   Serial.printf("LIS3DH 0x19: %s\n", lis3dhReady ? "ready" : "not found");
   Serial.printf("SD storage: %s\n", sdReady ? "ready" : "unavailable");
@@ -316,6 +323,12 @@ void setup() {
   if (clockUseInternetTime &&
       (bootWakeCause != ESP_SLEEP_WAKEUP_EXT1 || time(nullptr) < 1700000000)) {
     requestInternetTimeSync();
+  }
+  // Not after a crash: what is on was forgotten, so a Power command could turn
+  // off what is being used.
+  if (autoStartActivity >= 0) {
+    Serial.printf("Auto-active activity: %s\n", activities[autoStartActivity].name);
+    if (!resetWasCrash(esp_reset_reason())) startActivitySequence((uint8_t)autoStartActivity);
   }
   if (scheduledNtpWake) {
     lastWakeMs = millis() - (uint32_t)deepSleepMinutes * 60UL * 1000UL;

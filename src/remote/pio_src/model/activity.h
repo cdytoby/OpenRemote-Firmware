@@ -23,6 +23,7 @@ struct Activity {
   char themePath[72];
   uint16_t accent;
   uint32_t deviceMask;
+  bool autoStart;        // see findAutoStartActivity()
   bool needsBluetooth;   // see findActivitiesUsingBluetooth()
   uint8_t boxMode;
   ActivityStep steps[MAX_ACTIVITY_STEPS];

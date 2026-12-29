@@ -24,6 +24,17 @@ const char *resetReasonText(esp_reset_reason_t reason) {
   }
 }
 
+bool resetWasCrash(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_PANIC:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+    case ESP_RST_BROWNOUT: return true;
+    default: return false;
+  }
+}
+
 const char *wakeCauseText(esp_sleep_wakeup_cause_t cause) {
   switch (cause) {
     case ESP_SLEEP_WAKEUP_EXT1: return "EXT1 (motion/keypad pin)";

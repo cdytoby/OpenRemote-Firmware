@@ -242,6 +242,19 @@ void testDeviceButton() {
   check(press(VOLUME_UP) == "", "an open device page never uses the activity's buttons");
 }
 
+void testAutoStart() {
+  setUp();
+  check(findAutoStartActivity() == -1, "no activity starts with the remote unless one is marked");
+  activities[1] = activities[0];
+  ACTIVITY_COUNT = 2;
+  activities[1].autoStart = true;
+  check(findAutoStartActivity() == 1, "the marked one does");
+  activities[1].steps[0] = {ActivityStep::COMMAND, 0, 0, 0, false};
+  activities[1].stepCount = 1;
+  startActivitySequence(1);
+  check(sent == "tv1" && rememberedDeviceOn(devices[0]), "and turns its devices on");
+}
+
 void testAllOff() {
   setUp();
   activeActivity = 0;
@@ -375,6 +388,7 @@ int main() {
   testButtons();
   testMacros();
   testDeviceButton();
+  testAutoStart();
   testAllOff();
   testAutomaticAssignment();
   testPowerMemory();

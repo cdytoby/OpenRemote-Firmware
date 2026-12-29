@@ -68,7 +68,7 @@ STRUCTS = [
 ]
 BUTTONS = [
     ("model/device_lookup.cpp", ["findRuntimeDevice", "findRuntimeCommand"]),
-    ("model/activity_lookup.cpp", ["findRuntimeMacroIndex"]),
+    ("model/activity_lookup.cpp", ["findRuntimeMacroIndex", "findAutoStartActivity"]),
     ("input/physical_buttons.cpp", [
         "PHYSICAL_BUTTON_NAMES", "PHYSICAL_SWITCH_NUMBERS", "physicalButtonIndex", "physicalButtonIndexForSwitch"]),
     ("input/smart_bindings.cpp", [
@@ -79,7 +79,7 @@ BUTTONS = [
         "powerMemoryIndex", "rememberedDeviceOn", "rememberDevicePower", "anyRememberedDeviceOn"]),
     ("control/command_dispatch.cpp", [
         "locateRuntimeCommand", "runtimePowerRole", "activityPowerTarget", "transmitRuntimeCommand"]),
-    ("control/activity_sequence.cpp", ["serviceActivitySequence", "activateMacro"]),
+    ("control/activity_sequence.cpp", ["serviceActivitySequence", "startActivitySequence", "activateMacro"]),
     ("input/keypad.cpp", ["POWER_SWITCH_NUMBER", "activePhysicalBinding", "serviceKeypad"]),
     ("control/all_off.cpp", ["handleHardwareAllOff"]),
     ("bluetooth/bluetooth_demand.cpp", [

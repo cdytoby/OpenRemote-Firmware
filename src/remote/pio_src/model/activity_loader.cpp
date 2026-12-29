@@ -155,6 +155,7 @@ void loadActivities(JsonDocument &doc) {
     const char *activityBoxMode = source["boxMode"] | "global";
     activity.boxMode = strcmp(activityBoxMode, "on") == 0 ? 1 :
       (strcmp(activityBoxMode, "off") == 0 ? 2 : 0);
+    activity.autoStart = source["autoStart"] | false;
     loadActivityTiles(activity, activityIndex, source);
     loadActivityBindings(activity, source);
     for (JsonObjectConst step : source["steps"].as<JsonArrayConst>()) {

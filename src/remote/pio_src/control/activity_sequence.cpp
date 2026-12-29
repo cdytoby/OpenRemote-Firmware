@@ -77,6 +77,17 @@ void serviceActivitySequence(unsigned long now) {
   activitySequenceNextMs = millis() + 120UL;
 }
 
+void startActivitySequence(uint8_t index) {
+  if (index >= ACTIVITY_COUNT) return;
+  activitySequenceMacro = -1;
+  activitySequenceActivity = index;
+  activitySequenceStep = 0;
+  activitySequenceNextMs = millis();
+  activitySequencePoweredOnMask = 0;
+  activitySequenceActive = activities[index].stepCount > 0;
+  serviceActivitySequence(millis());
+}
+
 void activateMacro(uint8_t index) {
   if (index >= MACRO_COUNT) return;
   Macro &macro = macros[index];

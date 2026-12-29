@@ -29,6 +29,11 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
 
 - **Device buttons:** place a button on an activity's page that hands the physical
   buttons to one device
+- **Auto-active:** the button beside an activity makes it start when the remote starts.
+  Only one can; click it again to turn that off. Needs remote firmware 7.3.0. It does not
+  apply to waking up, which continues where the remote was
+- **Activate a device:** the button in the device list opens the device in the Screen
+  Designer, to edit its page and physical buttons without an activity
 - **Power button:** assign it like the other physical buttons
 - **Home Assistant commands:** put scripts, scenes and other entities on one device, as
   [its commands](#home-assistant)
@@ -43,7 +48,7 @@ Everything about the dock was removed too.
 
 **All features**
 
-- Screen designer, with changes shown live on the remote
+- Screen Designer, with changes shown live on the remote
 - Activities, macros, and assignment of the physical buttons
 - Devices: learn commands from an existing remote, or find them in the infrared
   database and test them first

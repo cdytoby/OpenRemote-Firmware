@@ -399,6 +399,9 @@
 .chosenActivityIcon{border:1px solid rgba(47,140,255,.24);background:rgba(47,140,255,.08);border-radius:18px;padding:12px;min-height:58px;display:flex;align-items:center;gap:12px;color:var(--muted);font-size:13px;font-weight:850}
 .chosenActivityIcon img{width:36px;height:36px;object-fit:contain}
 .activityIconTabs,.stepTabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+/* The lamp says on or off without needing the colour of the button. */
+.autoActiveBtn::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;border:1.5px solid #8fa6bf;vertical-align:middle;box-sizing:border-box}
+.autoActiveBtn.active::before{background:#30d158;border-color:#30d158;box-shadow:0 0 6px rgba(48,209,88,.7)}
 .deviceSmallBtn.active{background:linear-gradient(135deg,rgba(47,140,255,.30),rgba(77,215,255,.10));border-color:rgba(88,166,255,.56);color:white}
 .activityIconPickGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:9px;max-height:170px;overflow:auto;padding:8px;border:1px solid var(--line2);border-radius:18px;background:rgba(0,0,0,.10)}
 .activityIconPickBtn{border:1px solid var(--line2);background:rgba(255,255,255,.035);border-radius:16px;padding:8px;display:grid;place-items:center;gap:5px;cursor:pointer;color:var(--muted);font-size:10px;font-weight:800}
@@ -4136,7 +4139,7 @@
       </div>
     </div>
     <nav class="nav">
-      <label class="navBtn homeTab" for="tab-home"><svg viewBox="0 0 24 24" fill="none"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1v-8.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Home</label>
+      <label class="navBtn homeTab" for="tab-home"><svg viewBox="0 0 24 24" fill="none"><rect x="6" y="3" width="12" height="18" rx="3" stroke="currentColor" stroke-width="2"/><path d="M9.5 7h5v5h-5zM10 16h.01M14 16h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Screen Designer</label>
       <label class="navBtn activitiesButtonsTab" for="tab-activities-buttons"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16M6 12h12M8 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="5" y="4" width="14" height="16" rx="3" stroke="currentColor" stroke-width="2" opacity=".35"/></svg>Activities/Macros</label>
       <label class="navBtn devicesTab" for="tab-devices"><svg viewBox="0 0 24 24" fill="none"><path d="M5 7h14v10H5z" stroke="currentColor" stroke-width="2"/><path d="M8 21h8M12 17v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Devices</label>
       <label class="navBtn iconsTab" for="tab-icons"><svg viewBox="0 0 24 24" fill="none"><path d="M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM13 13h6v6h-6z" stroke="currentColor" stroke-width="2"/></svg>Icons</label>
@@ -4181,18 +4184,10 @@
   <main class="content">
     <section class="page active" id="page-home">
     <div class="topbar">
-      <div><div class="kicker">Local Web Config</div><h1>Activities</h1><div class="subtitle">Build LCD pages and preview them live on the remote.</div></div>
+      <div><div class="kicker">Pages & Buttons</div><h1>Screen Designer</h1><div class="subtitle">Arrange the pages on the remote's screen. Open an activity or device to edit its page and assign the physical buttons.</div></div>
     </div>
     <section class="homeDesigner">
       <div class="card lcdEditorCard">
-        <div class="homeCardHead">
-          <div>
-            <div class="sectionTitle">LCD Pages</div>
-            <h2>Screen designer</h2>
-            <p>The default LCD landing page is <b>Activities</b>. Device and activity pages appear dynamically as they are used.</p>
-          </div>
-
-        </div>
 <div class="hitboxDebugPanel">
   <div>
     <div class="sectionTitle">Temporary hitbox editor</div>
@@ -4341,7 +4336,7 @@
           <div></div>
           <div class="screenNavInner">
             <button class="screenNavArrow" id="prevPageBtn" type="button" aria-label="Previous page">‹</button>
-            <div class="screenNavLabel" id="screenNavLabel">Home · Page 1 of 1</div>
+            <div class="screenNavLabel" id="screenNavLabel">Activities · Page 1 of 1</div>
             <button class="screenNavArrow" id="nextPageBtn" type="button" aria-label="Next page">›</button>
           </div>
           <div></div>
@@ -8726,7 +8721,8 @@
           pageTheme:activity.pageTheme || "simple",
           pageThemePath:themeRuntimePath(activity.pageTheme || "simple"),
           pageItems:runtimePageItems(activity.pageItems),
-          physicalBindings:activity.physicalBindings || {}
+          physicalBindings:activity.physicalBindings || {},
+          autoStart:activity.autoStart===true
         };
       }),
       macros:Array.isArray(savedMacros)?savedMacros:[],
@@ -9424,14 +9420,29 @@
   function openDevicePage(deviceId){
     var dev=addedDevices.find(function(d){ return d.id===deviceId; });
     if(!dev) return;
+    persistDynamicPageTemplate();
     activeDeviceId=deviceId;
-    var devicePage=makeDevicePage(dev);
-    if(pages[3] && pages[3].pageType==="device") pages[3]=devicePage;
-    else pages.splice(3,0,devicePage);
-    if(pages.length>4) pages=pages.slice(0,4);
-    currentPageIndex=3;
+    /* Always the last page: after the activity's, or after Activities if none is active. */
+    pages=pages.filter(function(page){ return page.pageType!=="device"; });
+    pages.push(makeDevicePage(dev));
+    currentPageIndex=pages.length-1;
     animatePageChange("next");
     renderCurrentPage();
+  }
+
+  /* A device on its own, without an activity. */
+  function activateDevicePage(deviceId){
+    persistDynamicPageTemplate();
+    activeActivityId=null;
+    pages=pages.slice(0,2);
+    currentPageIndex=1;
+    openDevicePage(deviceId);
+  }
+
+  function showScreenDesigner(){
+    var tab=document.getElementById("tab-home");
+    if(tab) tab.checked=true;
+    window.scrollTo(0,0);
   }
 
   function activateActivityPage(activityId){
@@ -9732,13 +9743,11 @@
   function goPage(direction){
     if(direction==="prev" && currentPageIndex>0){
       persistDynamicPageTemplate();
-      if(currentPageIndex===3 && pages[3] && pages[3].pageType==="device"){
-        pages.splice(3,1);
+      if(pages[currentPageIndex].pageType==="device"){
+        pages.splice(currentPageIndex,1);
         activeDeviceId=null;
-        currentPageIndex=2;
-      }else{
-        currentPageIndex--;
       }
+      currentPageIndex--;
       animatePageChange("prev");
       renderCurrentPage();
     }
@@ -12558,6 +12567,16 @@
           };
         });
         while(actions.firstChild) actions.removeChild(actions.firstChild);
+        var activate=document.createElement("button");
+        activate.className="deviceSmallBtn deviceActivateBtn";
+        activate.type="button";
+        activate.textContent="Activate";
+        activate.title="Open this device in the Screen Designer to edit its page and buttons";
+        activate.addEventListener("click",function(){
+          activateDevicePage(dev.id);
+          showScreenDesigner();
+        },false);
+        actions.appendChild(activate);
         actions.appendChild(sdDotsButton(function(){ return deviceMenuItems; }));
       }
 
@@ -13207,6 +13226,7 @@
       duplicateSourceActivityId=source.id;
       duplicateSourceMacroId=null;
       activityDraft.pageId=null;
+      delete activityDraft.autoStart;
     }
     var title=document.getElementById("activityModalTitle");
     if(title) title.textContent=mode==="macro" ? "Duplicate macro" : "Duplicate activity";
@@ -13235,6 +13255,23 @@
     if(macro) openDuplicateModal(macro,"macro");
   }
 
+  /* The remote opens one activity when it starts, so at most one is marked. */
+  function keepOneAutoActivity(activityId){
+    var marked=false;
+    activities.forEach(function(act){
+      var keep=!marked && act.autoStart===true && (!activityId || act.id===activityId);
+      if(keep) marked=true;
+      else delete act.autoStart;
+    });
+  }
+
+  function toggleAutoActivity(act){
+    act.autoStart=act.autoStart!==true;
+    keepOneAutoActivity(act.id);
+    renderActivities();
+    markSyncChanged();
+  }
+
   function renderActivities(){
     var panel=document.getElementById("activityListPanel");
     if(!panel) return;
@@ -13255,19 +13292,27 @@
       thumb.innerHTML=act.iconSrc ? '<img src="'+act.iconSrc+'" alt="">' : "A";
       var info=document.createElement("div");
       var stepCount=Array.isArray(act.steps) ? act.steps.length : 0;
-      info.innerHTML='<div class="activityName">'+act.name+'</div><div class="activityMeta">'+stepCount+' steps · opens page “'+act.name+'”</div>';
+      info.innerHTML='<div class="activityName">'+act.name+'</div><div class="activityMeta">'+stepCount+' steps · opens page “'+act.name+'”'+(act.autoStart ? ' · <b>starts with the remote</b>' : '')+'</div>';
       title.appendChild(thumb);
       title.appendChild(info);
       var actions=document.createElement("div");
       actions.className="deviceActionRow";
+      var auto=document.createElement("button");
+      auto.className="deviceSmallBtn autoActiveBtn"+(act.autoStart ? " active" : "");
+      auto.type="button";
+      auto.textContent="Auto-active";
+      auto.setAttribute("aria-pressed",act.autoStart ? "true" : "false");
+      auto.title=act.autoStart
+        ? "This activity starts when the remote starts. Click to turn that off."
+        : "Start this activity when the remote starts. Only one activity can do that. Needs remote firmware 7.3.0.";
+      auto.addEventListener("click",function(){ toggleAutoActivity(act); },false);
       var activate=document.createElement("button");
       activate.className="deviceSmallBtn";
       activate.type="button";
       activate.textContent="Activate";
       activate.addEventListener("click",function(){
         activateActivityPage(act.id);
-        var home=document.getElementById("tab-home");
-        if(home) home.checked=true;
+        showScreenDesigner();
       },false);
       var edit=document.createElement("button");
       edit.className="deviceSmallBtn";
@@ -13295,6 +13340,7 @@
         renderActivities();
         renderCurrentPage();
       },false);
+      actions.appendChild(auto);
       actions.appendChild(activate);
       actions.appendChild(edit);
       actions.appendChild(duplicate);
@@ -18661,6 +18707,7 @@
 
     if(selectedRestoreCategories().indexOf("activities")>-1 && restoreStaging.activities!==null){
       activities=uniqueById(JSON.parse(JSON.stringify(restoreStaging.activities)),"activity");
+      keepOneAutoActivity();
       pages=pages.slice(0,2);
       pages[1].items=activities.map(function(act){
         return {
@@ -20723,6 +20770,7 @@
         activity.pageId=activity.pageId || activity.id;
         return activity;
       });
+      keepOneAutoActivity();
       if(Array.isArray(data.macros)) savedMacros=data.macros;
       /*
         After activities and savedMacros are assigned, not before. 3.14 called
