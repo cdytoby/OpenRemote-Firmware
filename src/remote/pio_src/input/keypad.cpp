@@ -5,7 +5,7 @@
 
 #include "bluetooth/bluetooth_hid.h"
 #include "control/activity_sequence.h"
-#include "control/all_off.h"
+#include "control/leave_activity.h"
 #include "control/held_commands.h"
 #include "hardware/pins.h"
 #include "input/physical_buttons.h"
@@ -202,8 +202,8 @@ void serviceKeypad(unsigned long now) {
                         heldVoiceSearchPhysicalKey, key);
           endVoiceSearchHold();
         }
-        if (binding && binding->allOff) {
-          handleHardwareAllOff();
+        if (binding && binding->leavesActivity) {
+          leaveActivity();
           continue;
         }
         if (binding && binding->macroIndex < MACRO_COUNT) {

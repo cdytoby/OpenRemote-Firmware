@@ -125,6 +125,9 @@
 
 .designerWorkArea{display:grid;grid-template-columns:150px minmax(370px,1fr) 140px;gap:18px;align-items:start;padding:20px 24px 10px}
 .designerAddRail{display:grid;gap:12px;align-self:center}
+.designerFirstSteps{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 18px;margin:20px 24px 0;padding:14px 16px;border:1px solid rgba(47,140,255,.32);border-radius:18px;background:rgba(47,140,255,.10);font-size:14px;line-height:1.45}
+.designerFirstSteps[hidden]{display:none}
+.designerFirstSteps>div{flex:1 1 260px}
 .designerToolBtn{width:100%;border:1px solid rgba(47,140,255,.30);background:linear-gradient(135deg,rgba(47,140,255,.18),rgba(255,255,255,.035));color:white;border-radius:18px;padding:14px 13px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:900;text-align:left;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
 .designerToolBtn:hover{border-color:rgba(88,166,255,.55);background:linear-gradient(135deg,rgba(47,140,255,.30),rgba(255,255,255,.05))}
 .designerToolBtn.designerClearPhysicalBtn{border-color:rgba(255,105,105,.30);background:rgba(110,25,35,.18)}
@@ -279,7 +282,7 @@
 .devicesCardHead h2{font-size:26px;margin:4px 0 8px;letter-spacing:-.025em}
 .devicesCardHead p{margin:0;color:var(--muted);line-height:1.45}
 .irdbSearchRow{margin-bottom:16px}
-.irdbList,.addedDevicesList{display:grid;gap:12px}
+.irdbList,.addedDevicesList{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .irdbItem,.addedDeviceItem{border:1px solid var(--line2);border-radius:20px;background:rgba(255,255,255,.035);padding:15px;display:grid;gap:12px}
 .irdbItemTop,.addedDeviceTop{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
 .irdbName,.addedDeviceName{font-size:17px;font-weight:950;letter-spacing:-.02em}
@@ -292,6 +295,7 @@
 .irdbTestHint{color:var(--muted);font-size:11.5px;line-height:1.45;margin:2px 0 2px}
 .irdbTestHint b{color:#cfe0f7}
 .commandPill{border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.045);border-radius:999px;color:#b8c8df;font-size:11px;font-weight:800;padding:5px 8px;cursor:pointer}
+.commandPill.power{border-color:rgba(48,209,88,.40);background:rgba(48,209,88,.10);color:#b9f5c8}
 .commandPill:hover{border-color:rgba(47,140,255,.55);color:#fff;background:rgba(47,140,255,.16)}
 .commandPill.sending{border-color:rgba(255,69,58,.75);color:#fff;background:rgba(255,69,58,.25)}
 .commandPill.sent{border-color:rgba(48,209,88,.65);color:#c8ffd5;background:rgba(48,209,88,.16)}
@@ -394,6 +398,8 @@
 .activityModal.open{display:flex}
 .activityDialog{width:min(1040px,100%);max-height:calc(100dvh - 76px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:28px;background:linear-gradient(180deg,rgba(17,31,52,.98),rgba(7,16,28,.98));box-shadow:0 30px 90px rgba(0,0,0,.55);padding:22px 22px 84px}
 .activityBuilderGrid{display:grid;grid-template-columns:minmax(350px,.9fr) minmax(360px,1.1fr);gap:20px}
+.activitySequences{display:grid;gap:18px}
+.activitySequences .settingHint{margin-top:7px}
 .activityBuilderLeft,.activityBuilderRight{border:1px solid var(--line2);border-radius:24px;background:rgba(255,255,255,.03);padding:18px}
 .activityIconChooser{margin-top:16px}
 .chosenActivityIcon{border:1px solid rgba(47,140,255,.24);background:rgba(47,140,255,.08);border-radius:18px;padding:12px;min-height:58px;display:flex;align-items:center;gap:12px;color:var(--muted);font-size:13px;font-weight:850}
@@ -3597,7 +3603,7 @@
 }
 .powerMemoryControls{
   display:grid;
-  grid-template-columns:minmax(150px,1fr) minmax(150px,1fr) auto;
+  grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
   gap:10px;
   align-items:end;
 }
@@ -4188,6 +4194,10 @@
     </div>
     <section class="homeDesigner">
       <div class="card lcdEditorCard">
+        <div class="designerFirstSteps" id="designerFirstSteps" hidden>
+          <div><b>No activities yet.</b> Create one first, such as "Watch TV". It then appears here, and you can put buttons, macros and widgets on its page.</div>
+          <button class="pageActionBtn" id="designerFirstActivityBtn" type="button">Create activity</button>
+        </div>
 <div class="hitboxDebugPanel">
   <div>
     <div class="sectionTitle">Temporary hitbox editor</div>
@@ -4198,7 +4208,7 @@
 <div class="designerWorkArea">
           <div class="designerAddRail">
             <div class="designerAddTitle">Add to canvas</div>
-            <button class="designerToolBtn" id="designerAddActivityBtn" type="button"><span class="designerToolIcon">+</span><span><b>Activity</b><small>Tap to activate</small></span></button>
+            <button class="designerToolBtn" id="designerAddActivityBtn" type="button"><span class="designerToolIcon">+</span><span><b>Activity</b><small>Tap to enter</small></span></button>
             <button class="designerToolBtn" id="designerAddButtonBtn" type="button"><span class="designerToolIcon">+</span><span><b>Button</b><small>Single command</small></span></button>
             <button class="designerToolBtn" id="designerAddMacroBtn" type="button"><span class="designerToolIcon">+</span><span><b>Macro</b><small>Multi-step action</small></span></button>
             <button class="designerToolBtn" id="designerAddDeviceBtn" type="button"><span class="designerToolIcon">+</span><span><b>Device</b><small>Switch physical buttons</small></span></button>
@@ -4960,7 +4970,7 @@
     </div>
     <section class="page" id="page-activities-buttons">
       <div class="topbar">
-        <div><div class="kicker">Activities & Macros</div><h1>Activities/Macros</h1><div class="subtitle">Create activities that run command sequences and open matching LCD pages.</div></div>
+        <div><div class="kicker">Activities & Macros</div><h1>Activities/Macros</h1><div class="subtitle">Create activities with their own page on the remote, and macros that send several commands.</div></div>
         <div class="topPill"><span class="statusDot"></span>Activity builder</div>
       </div>
 
@@ -4970,7 +4980,7 @@
             <div>
               <div class="sectionTitle">Activities</div>
               <h2>Activities</h2>
-              <p>Activities run a sequence of commands, then take the remote to a matching LCD page.</p>
+              <p>Entering an activity runs its enter sequence and opens its page on the remote. Leaving it, also by entering another activity, runs its leave sequence.</p>
             </div>
             <button class="pageActionBtn" id="addActivityBtn" type="button">+ Activity</button>
           </div>
@@ -4984,7 +4994,7 @@
             <div>
               <div class="sectionTitle">Macros</div>
               <h2>Macros</h2>
-              <p>Reusable macros run a sequence of commands, delays and other macros. They can be added to LCD pages as tiles.</p>
+              <p>Reusable macros run a sequence of commands, delays and other macros. They can be put on pages and physical buttons, and be the enter or leave sequence of an activity.</p>
             </div>
             <button class="pageActionBtn" id="addMacroBtn" type="button">+ Macro</button>
           </div>
@@ -5000,7 +5010,7 @@
             <div>
               <div class="sectionTitle">Activity Builder</div>
               <h2 id="activityModalTitle">New activity</h2>
-              <p>Name the activity, choose an icon, then build the startup sequence step by step.</p>
+              <p id="activityModalHelp"></p>
             </div>
             <button class="cropCloseBtn" id="activityCloseBtn" type="button">×</button>
           </div>
@@ -5020,7 +5030,7 @@
                 <div class="activityIconPickGrid" id="activityIconPickGrid"></div>
               </div>
 
-              <div class="activityStepAdder">
+              <div class="activityStepAdder" id="activityStepAdder">
                 <div class="sectionTitle">Add step</div>
                 <div class="stepTabs">
                   <button class="deviceSmallBtn active" data-step-tab="command" type="button">Device command</button>
@@ -5051,11 +5061,11 @@
                     <span class="fieldLabel">When to wait</span>
                     <select class="textInput" id="activityDelayConditionSelect">
                       <option value="always">Always</option>
-                      <option value="device-powered-on">Only when this activity turns on a device</option>
+                      <option value="device-powered-on">Only if a device was just turned on</option>
                     </select>
                   </label>
                   <label id="activityDelayDeviceField" hidden>
-                    <span class="fieldLabel">Smart-power device</span>
+                    <span class="fieldLabel">Device</span>
                     <select class="textInput" id="activityDelayDeviceSelect"></select>
                   </label>
                   <div class="settingHint">Allowed range: 1 ms to 120,000 ms.</div>
@@ -5073,9 +5083,22 @@
             </div>
 
             <div class="activityBuilderRight">
-              <div class="sectionTitle">Activity sequence</div>
+              <div class="sectionTitle" id="activitySequenceTitle">Activity sequence</div>
               <div class="activityStepsList" id="activityStepsList">
                 <div class="emptyDeviceHint">No steps yet. Add commands, delays, or saved macros.</div>
+              </div>
+              <div class="activitySequences" id="activitySequences" hidden>
+                <label>
+                  <span class="fieldLabel">Enter sequence</span>
+                  <select class="textInput" id="activityEnterMacro"></select>
+                  <div class="settingHint">Runs when you enter the activity.</div>
+                </label>
+                <label>
+                  <span class="fieldLabel">Leave sequence</span>
+                  <select class="textInput" id="activityLeaveMacro"></select>
+                  <div class="settingHint">Runs when you press a button with <i>Leave activity</i>, or enter another activity. A <i>Power Off</i> in it is left out if the other activity has <i>Power On</i> for the same device, so shared devices stay on.</div>
+                </label>
+                <div class="settingHint">Both are macros. Create them under Macros first.</div>
               </div>
             </div>
           </div>
@@ -8718,6 +8741,7 @@
           iconName:(landingItem && landingItem.iconName) || activity.iconName || "",
           boxMode:(landingItem && landingItem.boxMode) || activity.boxMode || "global",
           steps:Array.isArray(activity.steps) ? activity.steps : [],
+          leaveSteps:Array.isArray(activity.leaveSteps) ? activity.leaveSteps : [],
           pageTheme:activity.pageTheme || "simple",
           pageThemePath:themeRuntimePath(activity.pageTheme || "simple"),
           pageItems:runtimePageItems(activity.pageItems),
@@ -9445,10 +9469,11 @@
     window.scrollTo(0,0);
   }
 
-  function activateActivityPage(activityId){
+  function enterActivityPage(activityId){
     var activity=activities.find(function(a){ return a.id===activityId; });
     if(!activity) return;
-    var powerRunReport=runActivityWithPowerMemory(activity);
+    var left=activities.find(function(a){ return a.id===activeActivityId && a.id!==activityId; });
+    var powerRunReport=previewActivityChange(left,activity);
     activeActivityId=activityId;
     activeDeviceId=null;
     var existingTemplate=activity.pageItems ? JSON.parse(JSON.stringify(activity.pageItems)) : [];
@@ -9506,7 +9531,10 @@
     var clearPhysicalCount=document.getElementById("clearActivityPhysicalBindingsCount");
     var manage=document.querySelector(".pageManagePanel");
 
-    if(activityBtn) activityBtn.style.display=(page.pageType==="activities" || page.pageType==="activity" || page.pageType==="custom") ? "" : "none";
+    if(activityBtn) activityBtn.style.display=(activities || []).length && (page.pageType==="activities" || page.pageType==="custom") ? "" : "none";
+    /* Until the configuration has arrived, nobody knows whether there are any. */
+    var firstSteps=document.getElementById("designerFirstSteps");
+    if(firstSteps) firstSteps.hidden=!remoteRuntimeLoaded || activities.length>0 || page.pageType!=="activities";
     if(buttonBtn) buttonBtn.style.display=(page.pageType==="activity" || page.pageType==="custom" || page.pageType==="device") ? "" : "none";
     if(macroBtn) macroBtn.style.display=(page.pageType==="activity" || page.pageType==="custom") ? "" : "none";
     var widgetBtn=document.getElementById("designerAddWidgetBtn");
@@ -11102,6 +11130,72 @@
     return dev.powerTracking;
   }
 
+  /*
+    What a device can send. With Power memory it has two more commands: they send
+    the ones chosen there, and only when needed. The remote knows the same ids.
+    A Homebridge device has no Power memory settings, so it gets none.
+  */
+  function commandsOf(dev){
+    if(!dev) return [];
+    var profile=ensureDevicePowerProfile(dev);
+    var power=[];
+    if(profile.enabled && inferredTransport(dev)!=="homebridge"){
+      if(profile.onCommandId) power.push({id:"power:on",name:"Power On"});
+      if(profile.offCommandId) power.push({id:"power:off",name:"Power Off"});
+    }
+    return power.concat(dev.commands || []);
+  }
+
+  function addCommandOptions(select,dev){
+    var groups=[["Power memory",[]],["Commands",[]]];
+    commandsOf(dev).forEach(function(cmd){ groups[/^power:/.test(cmd.id) ? 0 : 1][1].push(cmd); });
+    groups.forEach(function(group){
+      if(!group[1].length) return;
+      var parent=select;
+      if(groups[0][1].length){
+        parent=document.createElement("optgroup");
+        parent.label=group[0];
+        select.appendChild(parent);
+      }
+      group[1].forEach(function(cmd){
+        var opt=document.createElement("option");
+        opt.value=cmd.id;
+        opt.textContent=cmd.name;
+        parent.appendChild(opt);
+      });
+    });
+  }
+
+  function powerCommandUsed(deviceId,commandId){
+    var used=false;
+    function check(entry){
+      if(entry && entry.deviceId===deviceId && entry.commandId===commandId) used=true;
+    }
+    forEachCommandStep(check);
+    forEachCommandItem(check);
+    [pages,activities,addedDevices].forEach(function(owners){
+      (owners || []).forEach(function(owner){
+        var bindings=(owner && owner.physicalBindings) || {};
+        Object.keys(bindings).forEach(function(key){ check(bindings[key]); });
+      });
+    });
+    return used;
+  }
+
+  /* Changes the settings, unless that takes away a command in use and the user objects. */
+  function changePowerProfile(dev,change){
+    var profile=ensureDevicePowerProfile(dev);
+    var before=JSON.parse(JSON.stringify(profile));
+    var had=commandsOf(dev);
+    Object.assign(profile,change);
+    var left=commandsOf(dev).map(function(cmd){ return cmd.id; });
+    var lost=had.filter(function(cmd){ return left.indexOf(cmd.id)<0 && powerCommandUsed(dev.id,cmd.id); });
+    if(lost.length && !window.confirm("Macros or buttons use "+lost.map(function(cmd){ return "“"+cmd.name+"”"; }).join(" and ")+
+        " of "+dev.name+". They will no longer send it. Continue?")) Object.assign(profile,before);
+    else markSyncChanged();
+    renderAddedDevices();
+  }
+
   function deviceRememberedOn(deviceId){
     return !!remotePoweredOn && remotePoweredOn.indexOf(deviceId)>=0;
   }
@@ -11120,103 +11214,64 @@
   function trackedPowerRole(dev,commandId){
     var profile=ensureDevicePowerProfile(dev);
     if(!profile.enabled || !commandId) return "";
+    if(commandId==="power:on") return "on";
+    if(commandId==="power:off") return "off";
     if(profile.onCommandId && profile.onCommandId===profile.offCommandId && commandId===profile.onCommandId) return "toggle";
     if(commandId===profile.onCommandId) return "on";
     if(commandId===profile.offCommandId) return "off";
     return "";
   }
 
-  function isTrackedPowerStep(step){
-    if(!step || step.type!=="command") return "";
-    var dev=addedDevices.find(function(item){return item.id===step.deviceId;});
-    return dev ? trackedPowerRole(dev,step.commandId) : "";
-  }
-
-  function executePowerAwareSteps(steps,report,macroStack){
+  /* The commands and delays of a sequence, with those of its macros in their place. */
+  function flatSteps(steps,macroStack){
+    var flat=[];
     (steps || []).forEach(function(step){
       if(!step) return;
+      if(step.type!=="macro"){ flat.push(step); return; }
+      var macro=savedMacros.find(function(item){ return item.id===step.macroId; });
+      if(macro && macroStack.indexOf(macro.id)<0) flat=flat.concat(flatSteps(macro.steps,macroStack.concat([macro.id])));
+    });
+    return flat;
+  }
+
+  /* What the remote will send on entering an activity and leaving the previous one. Sends nothing. */
+  function previewActivityChange(left,entered){
+    var report={title:entered.name,sent:0,skipped:0,skippedDelays:0,errors:[]};
+    var poweredOn=(remotePoweredOn || []).slice(), justOn=[];
+    var enterSteps=flatSteps(entered.steps,[]);
+    /* As in the firmware: a device that the new activity turns on is not turned off before. */
+    var leaveSteps=flatSteps(left && left.leaveSteps,[]).filter(function(step){
+      return step.commandId!=="power:off" || !enterSteps.some(function(next){
+        return next.commandId==="power:on" && next.deviceId===step.deviceId;
+      });
+    });
+    leaveSteps.concat(enterSteps).forEach(function(step){
       if(step.type==="delay"){
-        if(step.condition==="device-powered-on" &&
-           !report.poweredOnDeviceIds[step.conditionDeviceId]){
-          report.skippedDelays++;
-          return;
-        }
-        report.delays++;
-        return;
-      }
-      if(step.type==="macro"){
-        if(macroStack.indexOf(step.macroId)>-1){
-          report.errors.push("Skipped recursive macro "+(step.macroName || ""));
-          return;
-        }
-        var macro=savedMacros.find(function(item){return item.id===step.macroId;});
-        if(macro){
-          executePowerAwareSteps(macro.steps,report,macroStack.concat([step.macroId]));
-        }
+        if(step.condition==="device-powered-on" && justOn.indexOf(step.conditionDeviceId)<0) report.skippedDelays++;
         return;
       }
       if(step.type!=="command") return;
-
-      var dev=addedDevices.find(function(item){return item.id===step.deviceId;});
-      if(!dev){
-        report.errors.push("Missing device for "+(step.commandName || "command"));
+      var dev=addedDevices.find(function(item){ return item.id===step.deviceId; });
+      if(!commandsOf(dev).some(function(cmd){ return cmd.id===step.commandId; })){
+        report.errors.push("Missing command "+(step.commandName || ""));
         return;
       }
-
-      var role=trackedPowerRole(dev,step.commandId);
-      if(!role){
-        report.sent++;
-        report.normalSent++;
-        report.sentLabels.push(dev.name+" · "+step.commandName);
-        return;
+      if(step.commandId==="power:on" || step.commandId==="power:off"){
+        var on=step.commandId==="power:on";
+        if((poweredOn.indexOf(dev.id)>=0)===on){ report.skipped++; return; }
+        poweredOn=poweredOn.filter(function(id){ return id!==dev.id; });
+        if(on) poweredOn.push(dev.id);
       }
-
-      /*
-        A single Power toggle used for both ON and OFF is interpreted as
-        "ensure ON" inside an activity. The remote's All Off action is the
-        only place where the same toggle is interpreted as "ensure OFF".
-      */
-      var desired=(role==="off" ? "off" : "on");
-      var current=report.poweredOn.indexOf(dev.id)>=0 ? "on" : "off";
-      if(current===desired){
-        report.skipped++;
-        report.skippedLabels.push(dev.name+" already "+desired);
-        return;
-      }
-
       report.sent++;
-      report.powerSent++;
-      report.sentLabels.push(dev.name+" · "+step.commandName);
-      report.poweredOn=report.poweredOn.filter(function(id){ return id!==dev.id; });
-      if(desired==="on") report.poweredOn.push(dev.id);
-      if(desired==="on") report.poweredOnDeviceIds[dev.id]=true;
+      if(["on","toggle"].indexOf(trackedPowerRole(dev,step.commandId))>=0) justOn.push(dev.id);
     });
-  }
-
-  function runActivityWithPowerMemory(activity){
-    var report={
-      title:activity ? activity.name : "Activity",
-      sent:0,
-      normalSent:0,
-      powerSent:0,
-      skipped:0,
-      delays:0,
-      skippedDelays:0,
-      poweredOnDeviceIds:{},
-      /* A copy: the preview sends nothing, so it must not change the real record. */
-      poweredOn:(remotePoweredOn || []).slice(),
-      sentLabels:[],
-      skippedLabels:[],
-      errors:[]
-    };
-    if(activity) executePowerAwareSteps(activity.steps,report,[]);
     return report;
   }
 
   function powerReportText(report){
     if(!report) return "";
-    var parts=[report.sent+" command"+(report.sent===1?"":"s")+" sent"];
-    if(report.skipped) parts.push(report.skipped+" smart-power command"+(report.skipped===1?"":"s")+" skipped");
+    var parts=["The remote sends "+report.sent+" command"+(report.sent===1?"":"s")];
+    if(report.skipped) parts.push(report.skipped+" power command"+(report.skipped===1?"":"s")+" not needed");
     if(report.skippedDelays) parts.push(report.skippedDelays+" startup delay"+(report.skippedDelays===1?"":"s")+" skipped");
     if(report.errors.length) parts.push(report.errors.length+" issue"+(report.errors.length===1?"":"s"));
     return parts.join(" · ")+".";
@@ -11271,7 +11326,7 @@
     var header=document.createElement("div");
     header.className="powerMemoryHeader";
     var heading=document.createElement("div");
-    heading.innerHTML='<div class="powerMemoryTitle">Power memory</div><div class="settingHint">Skip unnecessary power commands when changing activities.</div>';
+    heading.innerHTML='<div class="powerMemoryTitle">Power memory</div><div class="settingHint">Remembers whether the device is on, and adds the commands Power On and Power Off, which are only sent when needed.</div>';
 
     var state=document.createElement("span");
     var isOn=deviceRememberedOn(dev.id);
@@ -11326,17 +11381,13 @@
     panel.appendChild(controls);
 
     check.addEventListener("change",function(){
-      profile.enabled=check.checked;
-      controls.classList.toggle("disabled",!profile.enabled);
-      if(typeof markSyncChanged==="function") markSyncChanged();
+      changePowerProfile(dev,{enabled:check.checked});
     });
     onField.select.addEventListener("change",function(){
-      profile.onCommandId=onField.select.value;
-      if(typeof markSyncChanged==="function") markSyncChanged();
+      changePowerProfile(dev,{onCommandId:onField.select.value});
     });
     offField.select.addEventListener("change",function(){
-      profile.offCommandId=offField.select.value;
-      if(typeof markSyncChanged==="function") markSyncChanged();
+      changePowerProfile(dev,{offCommandId:offField.select.value});
     });
     markOn.addEventListener("click",function(){
       correctDevicePower(dev,true,[markOn,markOff]);
@@ -11651,10 +11702,21 @@
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify(payload)
-    }).then(function(){
+    }).then(function(result){
       pill.classList.remove("sending");
+      if(result && result.sent===false){
+        alert(command.name+" was not sent: the remote remembers "+device.name+" as already "+
+          (command.id==="power:on" ? "on" : "off")+". If that is wrong, correct it under Power memory.");
+        return;
+      }
       pill.classList.add("sent");
-      window.setTimeout(function(){ pill.classList.remove("sent"); },650);
+      window.setTimeout(function(){
+        pill.classList.remove("sent");
+        if(!/^power:/.test(command.id) || !remotePoweredOn) return;
+        remotePoweredOn=remotePoweredOn.filter(function(id){ return id!==device.id; });
+        if(command.id==="power:on") remotePoweredOn.push(device.id);
+        renderAddedDevices();
+      },650);
     }).catch(function(error){
       pill.classList.remove("sending");
       alert("Could not send "+command.name+": "+error.message);
@@ -12476,7 +12538,8 @@
         delete targets, and leaving them hidden would make that button appear to
         do nothing.
       */
-      var commandTotal=dev.commands.length;
+      var shownCommands=editingCommands ? dev.commands : commandsOf(dev);
+      var commandTotal=shownCommands.length;
       var commandsOpen=!!deviceExpanded[dev.id] || editingCommands;
       var body=document.createElement("div");
       body.hidden=!commandsOpen;
@@ -12504,7 +12567,7 @@
       },false);
       info.appendChild(commandToggle);
 
-      dev.commands.forEach(function(cmd){
+      shownCommands.forEach(function(cmd){
         var pill=document.createElement("button");
         pill.type="button";
         pill.className=editingCommands ? "commandPill editing" : "commandPill";
@@ -12531,6 +12594,10 @@
         }else{
           pill.textContent=cmd.name;
           pill.title="Send "+cmd.name;
+          if(/^power:/.test(cmd.id)){
+            pill.className+=" power";
+            pill.title=cmd.name+": sends the command chosen under Power memory, unless the device is already "+(cmd.id==="power:on" ? "on" : "off");
+          }
           pill.addEventListener("click",function(){ testDeviceCommand(dev,cmd,pill); },false);
         }
         pills.appendChild(pill);
@@ -12966,12 +13033,7 @@
       cmdSel.innerHTML='<option value="">No commands</option>';
       return;
     }
-    dev.commands.forEach(function(cmd,idx){
-      var opt=document.createElement("option");
-      opt.value=String(idx);
-      opt.textContent=cmd.name;
-      cmdSel.appendChild(opt);
-    });
+    addCommandOptions(cmdSel,dev);
   }
 
   function renderActivityMacroOptions(){
@@ -13046,9 +13108,11 @@
       var main="", meta="";
       if(step.type==="command"){
         main=step.deviceName+" · "+step.commandName;
-        var powerRole=isTrackedPowerStep(step);
-        if(powerRole==="off") meta="Smart power · ensures device is OFF";
-        else if(powerRole) meta="Smart power · only sent when device is OFF";
+        var stepDevice=addedDevices.find(function(dev){ return dev.id===step.deviceId; });
+        if(!commandsOf(stepDevice).some(function(cmd){ return cmd.id===step.commandId; })) meta="This command no longer exists";
+        else if(step.commandId==="power:on") meta="Only sent if the device is off";
+        else if(step.commandId==="power:off") meta="Only sent if the device is on";
+        else if(trackedPowerRole(stepDevice,step.commandId)) meta="Always sent. Power On and Power Off are only sent when needed";
         else meta="Device command";
       }else if(step.type==="delay"){
         main="Delay "+step.ms+" ms";
@@ -13104,6 +13168,79 @@
     });
   }
 
+  var LEAVE_ACTIVITY_OPTION='<option value="allOff">Leave activity</option>';
+
+  /* The enter and leave sequence of an activity are saved as a list with one macro in it. */
+  function sequenceMacroId(steps){
+    return Array.isArray(steps) && steps.length===1 && steps[0] && steps[0].type==="macro" ? steps[0].macroId : "";
+  }
+
+  function macroSequence(macroId){
+    var macro=savedMacros.find(function(item){ return item.id===macroId; });
+    return macro ? [{type:"macro",macroId:macro.id,macroName:macro.name}] : [];
+  }
+
+  function sequenceMacroName(steps){
+    var macro=savedMacros.find(function(item){ return item.id===sequenceMacroId(steps); });
+    return macro ? macro.name : "";
+  }
+
+  /*
+    Older configurations and backups have steps of their own in an activity, and
+    links to other activities on its page. The steps become a macro, and the links
+    are removed. Activities used to send a power command only if it was needed,
+    which is now what Power On and Power Off do. True if anything changed.
+  */
+  function modernizeActivities(){
+    var changed=false;
+    activities.forEach(function(act){
+      var items=(act.pageItems || []).filter(function(item){ return !item || item.type!=="activity"; });
+      if(items.length!==(act.pageItems || []).length){
+        act.pageItems=items;
+        changed=true;
+      }
+      if(!Array.isArray(act.steps) || !act.steps.length || sequenceMacroId(act.steps)) return;
+      var steps=act.steps.map(function(step){
+        var dev=step && step.type==="command" && addedDevices.find(function(item){ return item.id===step.deviceId; });
+        var id=!dev ? "" : {on:"power:on",toggle:"power:on",off:"power:off"}[trackedPowerRole(dev,step.commandId)];
+        var command=id && commandsOf(dev).find(function(cmd){ return cmd.id===id; });
+        return command ? Object.assign({},step,{commandId:command.id,commandName:command.name}) : step;
+      });
+      var macro={id:"macro_enter_"+act.id,name:"Enter "+(act.name || "activity"),steps:steps};
+      if(savedMacros.some(function(item){ return item.id===macro.id; })) macro.id="macro_"+Date.now()+"_"+Math.random().toString(16).slice(2);
+      savedMacros.push(macro);
+      act.steps=macroSequence(macro.id);
+      changed=true;
+    });
+    return changed;
+  }
+
+  /* The dialog builds a macro step by step; an activity only chooses two macros. */
+  function renderActivityBuilder(){
+    var isMacro=activityBuilderMode==="macro";
+    document.getElementById("activityStepAdder").hidden=!isMacro;
+    document.getElementById("activityStepsList").hidden=!isMacro;
+    document.getElementById("activitySequences").hidden=isMacro;
+    document.getElementById("activitySequenceTitle").textContent=isMacro ? "Macro sequence" : "Activity sequence";
+    document.getElementById("saveActivityBtn").textContent=isMacro ? "Save macro" : "Save activity";
+    document.getElementById("activityModalHelp").textContent=isMacro
+      ? "Name the macro, then add its steps in order."
+      : "Name the activity, choose an icon, then choose what happens when you enter and leave it.";
+    [["activityEnterMacro","Do nothing",activityDraft.steps],
+     ["activityLeaveMacro","Do nothing",activityDraft.leaveSteps]].forEach(function(field){
+      var select=document.getElementById(field[0]);
+      select.innerHTML="";
+      [{id:"",name:field[1]}].concat(savedMacros).forEach(function(macro){
+        var option=document.createElement("option");
+        option.value=macro.id;
+        option.textContent=macro.name;
+        select.appendChild(option);
+      });
+      select.value=sequenceMacroName(field[2]) ? sequenceMacroId(field[2]) : "";
+    });
+    renderActivitySteps();
+  }
+
   function openActivityModal(activityId,mode,macroId){
     activityBuilderMode=mode || "activity";
     var editing=null;
@@ -13128,7 +13265,7 @@
     renderActivityDeviceCommands();
     renderActivityMacroOptions();
     renderActivityDelayOptions();
-    renderActivitySteps();
+    renderActivityBuilder();
   }
 
   function closeActivityModal(){
@@ -13157,10 +13294,14 @@
       }
       closeActivityModal();
       renderMacros();
+      renderActivities();
       renderActivityMacroOptions();
       renderLcdGrid();
       return;
     }
+
+    activityDraft.steps=macroSequence(document.getElementById("activityEnterMacro").value);
+    activityDraft.leaveSteps=macroSequence(document.getElementById("activityLeaveMacro").value);
 
     if(!activityDraft.id){
       var duplicatedFrom=duplicateSourceActivityId;
@@ -13244,7 +13385,8 @@
     renderActivityIconPicker();
     renderActivityDeviceCommands();
     renderActivityMacroOptions();
-    renderActivitySteps();
+    renderActivityDelayOptions();
+    renderActivityBuilder();
   }
 
   function duplicateActivity(activity){
@@ -13291,8 +13433,8 @@
       thumb.className="activityThumb"+(act.iconSrc?"":" empty");
       thumb.innerHTML=act.iconSrc ? '<img src="'+act.iconSrc+'" alt="">' : "A";
       var info=document.createElement("div");
-      var stepCount=Array.isArray(act.steps) ? act.steps.length : 0;
-      info.innerHTML='<div class="activityName">'+act.name+'</div><div class="activityMeta">'+stepCount+' steps · opens page “'+act.name+'”'+(act.autoStart ? ' · <b>starts with the remote</b>' : '')+'</div>';
+      var enters=sequenceMacroName(act.steps), leaves=sequenceMacroName(act.leaveSteps);
+      info.innerHTML='<div class="activityName">'+act.name+'</div><div class="activityMeta">Enter: '+(enters ? 'macro “'+enters+'”' : 'nothing')+' · Leave: '+(leaves ? 'macro “'+leaves+'”' : 'nothing')+(act.autoStart ? ' · <b>starts with the remote</b>' : '')+'</div>';
       title.appendChild(thumb);
       title.appendChild(info);
       var actions=document.createElement("div");
@@ -13303,15 +13445,16 @@
       auto.textContent="Auto-active";
       auto.setAttribute("aria-pressed",act.autoStart ? "true" : "false");
       auto.title=act.autoStart
-        ? "This activity starts when the remote starts. Click to turn that off."
-        : "Start this activity when the remote starts. Only one activity can do that. Needs remote firmware 7.3.0.";
+        ? "The remote enters this activity when it starts. Click to turn that off."
+        : "Enter this activity when the remote starts. Only one activity can do that. Needs remote firmware 7.3.0.";
       auto.addEventListener("click",function(){ toggleAutoActivity(act); },false);
-      var activate=document.createElement("button");
-      activate.className="deviceSmallBtn";
-      activate.type="button";
-      activate.textContent="Activate";
-      activate.addEventListener("click",function(){
-        activateActivityPage(act.id);
+      var enter=document.createElement("button");
+      enter.className="deviceSmallBtn";
+      enter.type="button";
+      enter.textContent="Enter";
+      enter.title="Open this activity in the Screen Designer to edit its page and buttons";
+      enter.addEventListener("click",function(){
+        enterActivityPage(act.id);
         showScreenDesigner();
       },false);
       var edit=document.createElement("button");
@@ -13341,7 +13484,7 @@
         renderCurrentPage();
       },false);
       actions.appendChild(auto);
-      actions.appendChild(activate);
+      actions.appendChild(enter);
       actions.appendChild(edit);
       actions.appendChild(duplicate);
       actions.appendChild(del);
@@ -13375,9 +13518,18 @@
       var del=document.createElement("button");
       del.className="deviceSmallBtn danger"; del.type="button"; del.textContent="Delete";
       del.addEventListener("click",function(){
-        if(window.confirm("Delete macro “"+macro.name+"”?")){
+        var users=activities.filter(function(act){
+          return sequenceMacroId(act.steps)===macro.id || sequenceMacroId(act.leaveSteps)===macro.id;
+        });
+        if(window.confirm("Delete macro “"+macro.name+"”?"+(users.length
+            ? " It is the enter or leave sequence of: "+users.map(function(act){ return act.name; }).join(", ")+"." : ""))){
           savedMacros.splice(idx,1);
+          users.forEach(function(act){
+            if(sequenceMacroId(act.steps)===macro.id) act.steps=[];
+            if(sequenceMacroId(act.leaveSteps)===macro.id) act.leaveSteps=[];
+          });
           renderMacros();
+          renderActivities();
           renderActivityMacroOptions();
         }
       },false);
@@ -13579,7 +13731,7 @@
             var act=activities.find(function(a){ return a.id===item.refId; });
             var icon=(item.iconOverride===true) ? (item.iconSrc || iconForActivity(act) || defaultIconSrc("Apps")) : (item.iconSrc || iconForActivity(act) || defaultIconSrc("Apps"));
             el.classList.toggle("activityNoIcon",false);
-            el.innerHTML='<div class="slideActivityTrack"><div class="slideActivityThumb" data-open-activity="'+item.id+'">'+(icon?'<img src="'+icon+'" alt="">':'')+'</div><div class="slideActivityText"><div class="lcdGridLabel">'+item.name+'</div><div class="slideActivityHint">tap to activate</div></div></div>';
+            el.innerHTML='<div class="slideActivityTrack"><div class="slideActivityThumb" data-open-activity="'+item.id+'">'+(icon?'<img src="'+icon+'" alt="">':'')+'</div><div class="slideActivityText"><div class="lcdGridLabel">'+item.name+'</div><div class="slideActivityHint">tap to enter</div></div></div>';
           }else{
             var textOnly=(item.showText!==false);
             if(textOnly || !item.iconSrc){
@@ -14053,17 +14205,16 @@
     var cmdSel=document.getElementById("canvasCommandSelect");
     if(!devSel || !cmdSel) return;
     cmdSel.innerHTML="";
+    if(devSel.value==="remote"){
+      cmdSel.innerHTML=LEAVE_ACTIVITY_OPTION;
+      return;
+    }
     var dev=addedDevices.find(function(d){ return d.id===devSel.value; }) || addedDevices[0];
     if(!dev){
       cmdSel.innerHTML='<option value="">No commands</option>';
       return;
     }
-    dev.commands.forEach(function(c){
-      var opt=document.createElement("option");
-      opt.value=c.id;
-      opt.textContent=c.name;
-      cmdSel.appendChild(opt);
-    });
+    addCommandOptions(cmdSel,dev);
   }
 
   function fillCanvasSelectors(mode,item){
@@ -14079,21 +14230,14 @@
 
     if(actSel){
       actSel.innerHTML="";
-      var currentActivityPage=currentPage();
-      var excludedActivityId=(currentActivityPage && currentActivityPage.pageType==="activity") ? currentActivityPage.activityId : null;
-      var selectableActivities=activities.filter(function(a){
-        return !excludedActivityId || a.id!==excludedActivityId;
-      });
-      selectableActivities.forEach(function(a){
+      activities.forEach(function(a){
         var o=document.createElement("option");
         o.value=a.id;
         o.textContent=a.name;
         actSel.appendChild(o);
       });
-      if(!selectableActivities.length){
-        actSel.innerHTML='<option value="">No other activities are available</option>';
-      }
-      if(item && item.refId && item.refId!==excludedActivityId) actSel.value=item.refId;
+      if(!activities.length) actSel.innerHTML='<option value="">No activities yet</option>';
+      if(item && item.refId) actSel.value=item.refId;
     }
     if(devSel){
       devSel.innerHTML="";
@@ -14103,8 +14247,12 @@
         availableDevices=addedDevices.filter(function(d){ return d.id===current.deviceId; });
       }
       availableDevices.forEach(function(d){ var o=document.createElement("option"); o.value=d.id; o.textContent=d.name; devSel.appendChild(o); });
-      if(!addedDevices.length) devSel.innerHTML='<option value="">No saved devices yet</option>';
+      var remoteOption=document.createElement("option");
+      remoteOption.value="remote";
+      remoteOption.textContent="Remote";
+      devSel.appendChild(remoteOption);
       if(item && item.deviceId) devSel.value=item.deviceId;
+      else if(item && item.action==="allOff") devSel.value="remote";
       renderCanvasCommandOptions();
       if(item && item.commandId && cmdSel) cmdSel.value=item.commandId;
     }
@@ -14221,7 +14369,7 @@
 
     if(mode==="activity"){
       title.textContent=item ? "Edit activity item" : "Add activity";
-      help.textContent="Add another activity as a wide tap-to-activate item on the current LCD page. The current activity cannot be added to itself.";
+      help.textContent="Add an activity as a wide item. Tapping it on the remote enters the activity.";
       var availableActSel=document.getElementById("canvasActivitySelect");
       var selectedAvailable=availableActSel && availableActSel.selectedOptions && availableActSel.selectedOptions[0];
       name.value=item ? item.name : (selectedAvailable && selectedAvailable.value ? selectedAvailable.textContent : "Activity");
@@ -14239,7 +14387,7 @@
       name.value=item ? item.name : widgetKindLabel("media");
     }else{
       title.textContent=item ? "Edit button tile" : "Add button";
-      help.textContent="Choose a device first, then choose one command from that device.";
+      help.textContent="Choose a device, then one of its commands. Leave activity is under Remote.";
       name.value=item ? item.name : "Button";
     }
 
@@ -14373,12 +14521,8 @@
 
     if(canvasAddMode==="activity"){
       var actSel=document.getElementById("canvasActivitySelect");
-      if(!actSel || !actSel.value){ alert("No other activity is available to add."); return; }
+      if(!actSel || !actSel.value){ alert("No activity is available to add yet."); return; }
       var currentActivityPage=currentPage();
-      if(currentActivityPage && currentActivityPage.pageType==="activity" && actSel.value===currentActivityPage.activityId){
-        alert("An activity cannot contain a link to itself.");
-        return;
-      }
       item.refId=actSel.value;
       if(currentActivityPage && currentActivityPage.pageType==="activities"){
         var linkedActivity=activities.find(function(activity){return activity.id===item.refId;});
@@ -14399,9 +14543,17 @@
       var devSel=document.getElementById("canvasDeviceSelect");
       var cmdSel=document.getElementById("canvasCommandSelect");
       if(!devSel || !devSel.value || !cmdSel || !cmdSel.value){ alert("Choose a device and command first."); return; }
-      item.deviceId=devSel.value;
-      item.commandId=cmdSel.value;
-      item.refId=devSel.value+"::"+cmdSel.value;
+      if(devSel.value==="remote"){
+        item.action="allOff";
+        delete item.deviceId;
+        delete item.commandId;
+        delete item.refId;
+      }else{
+        delete item.action;
+        item.deviceId=devSel.value;
+        item.commandId=cmdSel.value;
+        item.refId=devSel.value+"::"+cmdSel.value;
+      }
     }
     closeCanvasAdd();
     renderLcdGrid();
@@ -14422,7 +14574,7 @@
         the selected theme and physical-button bindings.
       */
       persistDynamicPageTemplate();
-      activateActivityPage(item.refId);
+      enterActivityPage(item.refId);
     },false);
   }
 
@@ -14432,7 +14584,7 @@
     var cmdSel=document.getElementById("activityCommandSelect");
     var dev=addedDevices[Number(devSel && devSel.value)];
     if(!dev){ alert("Add a device first."); return; }
-    var cmd=dev.commands[Number(cmdSel && cmdSel.value)];
+    var cmd=commandsOf(dev).find(function(entry){ return entry.id===(cmdSel && cmdSel.value); });
     if(!cmd){ alert("Choose a command first."); return; }
     activityDraft.steps.push({type:"command",deviceId:dev.id,deviceName:dev.name,commandId:cmd.id,commandName:cmd.name});
     renderActivitySteps();
@@ -14450,7 +14602,7 @@
     var condition=conditionSelect ? conditionSelect.value : "always";
     var conditionDeviceId=condition==="device-powered-on" && deviceSelect ? deviceSelect.value : "";
     if(condition==="device-powered-on" && !conditionDeviceId){
-      alert("Choose the smart-power device that requires this startup delay.");
+      alert("Choose the device to wait for.");
       return;
     }
     activityDraft.steps.push({
@@ -14497,6 +14649,13 @@
   });
   var addActivityBtn=document.getElementById("addActivityBtn");
   if(addActivityBtn) addActivityBtn.addEventListener("click",function(){ openActivityModal(); },false);
+  var designerFirstActivityBtn=document.getElementById("designerFirstActivityBtn");
+  if(designerFirstActivityBtn) designerFirstActivityBtn.addEventListener("click",function(){
+    var tab=document.getElementById("tab-activities-buttons");
+    if(tab) tab.checked=true;
+    window.scrollTo(0,0);
+    openActivityModal();
+  },false);
   var addMacroBtn=document.getElementById("addMacroBtn");
   if(addMacroBtn) addMacroBtn.addEventListener("click",function(){ openMacroBuilder(); },false);
   var addMacroBtn=document.getElementById("addMacroBtn");
@@ -14536,7 +14695,7 @@
   var designerAddMacroBtn=document.getElementById("designerAddMacroBtn");
   if(designerAddActivityBtn) designerAddActivityBtn.addEventListener("click",function(){
     var page=currentPage();
-    if(page.pageType==="settings" || page.pageType==="device") return;
+    if(page.pageType==="settings" || page.pageType==="device" || page.pageType==="activity") return;
     openCanvasAdd("activity");
   },false);
   if(designerAddButtonBtn) designerAddButtonBtn.addEventListener("click",function(){
@@ -14688,6 +14847,11 @@
     markSyncChanged();
   }
 
+  /* Older WebConfigs called it All Off, and the saved type still is. */
+  function physicalBindingLabel(binding){
+    return binding.type==="allOff" ? "Leave activity" : binding.label;
+  }
+
   function renderPhysicalButtonStates(){
     var bindings=getCurrentPhysicalBindings();
     document.querySelectorAll("[data-physical-button]").forEach(function(btn){
@@ -14695,7 +14859,7 @@
       btn.classList.toggle("assigned",!!bindings[name]);
       var binding=bindings[name];
       if(binding){
-        btn.title=name+" → "+binding.label;
+        btn.title=name+" → "+physicalBindingLabel(binding);
       }else{
         btn.title=name+" · unassigned";
       }
@@ -14735,7 +14899,7 @@
     action.innerHTML="";
     if(source.value==="remote"){
       if(label) label.textContent="Action";
-      action.innerHTML='<option value="allOff">All Off: turn off the devices and leave the activity</option>';
+      action.innerHTML=LEAVE_ACTIVITY_OPTION;
       return;
     }
     if(source.value==="macros"){
@@ -14756,12 +14920,7 @@
       action.innerHTML='<option value="">No device commands available</option>';
       return;
     }
-    dev.commands.forEach(function(cmd){
-      var opt=document.createElement("option");
-      opt.value=cmd.id;
-      opt.textContent=cmd.name;
-      action.appendChild(opt);
-    });
+    addCommandOptions(action,dev);
   }
 
   function openPhysicalButtonModal(buttonName){
@@ -14801,7 +14960,7 @@
     }
 
     var current=document.getElementById("physicalCurrentBinding");
-    if(current) current.textContent=existing ? "Currently assigned to: "+existing.label : "No command assigned yet.";
+    if(current) current.textContent=existing ? "Currently assigned to: "+physicalBindingLabel(existing) : "No command assigned yet.";
     var repeatToggle=document.getElementById("physicalRepeat");
     if(repeatToggle) repeatToggle.checked=!!(existing && existing.repeat);
     var modal=document.getElementById("physicalButtonModal");
@@ -14833,7 +14992,7 @@
 
     var binding=null;
     if(source.value==="remote"){
-      binding={type:"allOff",label:"All Off",repeat:false};
+      binding={type:"allOff",label:"Leave activity",repeat:false};
     }else if(source.value==="macros"){
       var macro=savedMacros.find(function(m){ return m.id===action.value; });
       if(!macro){ alert("Choose a saved macro first."); return; }
@@ -14841,7 +15000,7 @@
     }else{
       var devId=source.value.replace("device:","");
       var dev=addedDevices.find(function(d){ return d.id===devId; });
-      var cmd=dev && dev.commands.find(function(c){ return c.id===action.value; });
+      var cmd=commandsOf(dev).find(function(c){ return c.id===action.value; });
       if(!dev || !cmd){ alert("Choose a device command first."); return; }
       binding={type:"command",deviceId:dev.id,commandId:cmd.id,label:dev.name+" · "+cmd.name,repeat:!!(repeatToggle && repeatToggle.checked)};
     }
@@ -18727,6 +18886,7 @@
     if(selectedRestoreCategories().indexOf("macros")>-1 && restoreStaging.macros!==null){
       savedMacros=uniqueById(JSON.parse(JSON.stringify(restoreStaging.macros)),"macro");
     }
+    modernizeActivities();
 
     if(selectedRestoreCategories().indexOf("widgets")>-1 && restoreStaging.widgets!==null){
       widgetSettings=widgetSettingsFromBackupItems(restoreStaging.widgets);
@@ -20772,6 +20932,7 @@
       });
       keepOneAutoActivity();
       if(Array.isArray(data.macros)) savedMacros=data.macros;
+      var activitiesModernized=modernizeActivities();
       /*
         After activities and savedMacros are assigned, not before. 3.14 called
         this immediately after the device merge, which is above both
@@ -20899,7 +21060,8 @@
       hideLcdLoadingOverlay();
       updateBackupCounts();
       remoteRuntimeLoaded=true;
-      var runtimeIsSynced=!smartMappingsAdded && !staleDeviceReferencesRemoved;
+      updateDesignerControlsForPage();
+      var runtimeIsSynced=!smartMappingsAdded && !activitiesModernized && !staleDeviceReferencesRemoved;
       return Promise.all([startRemoteBackgroundLoads(),preloadCurrentThemeForLoading()]).then(function(){
         setSyncState(runtimeIsSynced);
       });

@@ -1,6 +1,7 @@
 // Opens WebConfig in a hidden browser, against a pretend remote, and clicks through it.
 // Needs Node.js 22 and Edge, Chrome or Chromium; BROWSER can hold the path of another one. Run with
 // node src/webconfig/test-webconfig-browser.cjs src/webconfig/WebConfig.html
+// Add 1/3, 2/3 or 3/3 to run only that part, so that the parts can run at the same time.
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -8,6 +9,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const html = fs.readFileSync(process.argv[2]);
+const [part, parts] = (process.argv[3] || '1/1').split('/').map(Number);
 
 // ---- The pretend remote. It keeps what WebConfig sends, like the real one.
 let remote;
@@ -26,10 +28,11 @@ function newRemote() {
         page('tv', {powerTracking: {enabled: false, onCommandId: 'tv1', offCommandId: 'tv2'}}),
         page('amp', {powerTracking: {enabled: true, onCommandId: 'amp3', offCommandId: ''}}),
         page('fan'), ...more.map(id => page(id))],
-      activities: [{id: 'a1', name: 'Watch', pageItems: [], physicalBindings: {}, steps: [
+      activities: [{id: 'a1', name: 'Watch', pageItems: [], physicalBindings: {},
+        steps: [{type: 'macro', macroId: 'm0', macroName: 'Start'}]}],
+      macros: [{id: 'm0', name: 'Start', steps: [
         {type: 'command', deviceId: 'amp', commandId: 'amp3', commandName: 'Input'},
-        {type: 'command', deviceId: 'fan', commandId: 'fan1', commandName: 'Power'}]}],
-      macros: [{id: 'm1', name: 'Louder', steps: [{type: 'command', deviceId: 'tv', commandId: 'tv3', commandName: 'Input'}]}],
+        {type: 'command', deviceId: 'fan', commandId: 'fan1', commandName: 'Power'}]}, {id: 'm1', name: 'Louder', steps: [{type: 'command', deviceId: 'tv', commandId: 'tv3', commandName: 'Input'}]}],
       themes: [],
       pages: [{name: 'Settings', pageType: 'settings', items: []}, {name: 'Activities', pageType: 'activities',
         items: [{id: 'i1', type: 'activity', refId: 'a1', name: 'Watch', slot: 0}]}]
@@ -152,14 +155,15 @@ async function inPage(code, ...values) {
   if (exceptionDetails) throw new Error((exceptionDetails.exception || {}).description || exceptionDetails.text);
   return result.value;
 }
-async function open(width = 1280, height = 900) {
+async function open(width = 1280, height = 900, state = 'Synchronised') {
+  const activities = remote.config.activities.length > 0;
   await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
   await send('Page.navigate', {url: 'about:blank'});
   await send('Page.navigate', {url: address});
-  await waitFor('WebConfig to load', () => inPage(count =>
+  await waitFor('WebConfig to load', () => inPage((count, activities, state) =>
     document.querySelectorAll('.addedDeviceItem').length === count &&
-    !!document.querySelector('[data-open-activity]') &&
-    document.getElementById('syncStatusText').textContent === 'Synchronised', remote.config.devices.length));
+    !!document.querySelector('[data-open-activity]') === activities &&
+    document.getElementById('syncStatusText').textContent === state, remote.config.devices.length, activities, state));
   await sleep(300);   // the status, which arrives separately
 }
 // Clicks with the mouse, so it fails if something else is in front.
@@ -249,7 +253,7 @@ const tests = {
       document.querySelector('[data-page-dots]').getAttribute('aria-label') === 'Page 3 of 3'));
   },
 
-  async 'the Power button can be All Off, and keeps it'() {
+  async 'the Power button can leave the activity, and keeps it'() {
     await open();
     await click('[data-open-activity]');
     await sleep(300);
@@ -262,7 +266,7 @@ const tests = {
     await open();
     await click('[data-open-activity]');
     await sleep(300);
-    assert.match(await inPage(selector => document.querySelector(selector).title, powerButton), /All Off/);
+    assert.match(await inPage(selector => document.querySelector(selector).title, powerButton), /Leave activity/);
   },
 
   async 'a button can be a macro'() {
@@ -311,6 +315,176 @@ const tests = {
     }
     await click('#prevPageBtn');
     assert.equal(await label(), 'Watch · Page 3 of 3');
+  },
+
+  async 'a widget can be added to the page of a device'() {
+    await open();
+    await showTab('devices');
+    await click('.deviceActivateBtn', 2);
+    await sleep(300);
+    await click('#designerAddWidgetBtn');
+    await choose('#canvasWidgetSelect', 'battery');
+    await click('#canvasItemSaveBtn');
+    await sync();
+    const items = remote.config.devicePages.find(page => page.deviceId === 'fan').items;
+    assert.deepEqual(items.map(item => [item.type, item.commandId || item.widget, item.slot]),
+      [['button', 'fan1', 0], ['button', 'fan2', 1], ['widget', 'battery', 3]]);
+  },
+
+  async 'without activities, the Screen Designer says to create one'() {
+    const noted = () => inPage(() => !!document.getElementById('designerFirstSteps').offsetWidth);
+    await open();
+    assert.equal(await noted(), false);
+    remote.config.activities = [];
+    remote.config.pages[1].items = [];
+    await open();
+    assert.equal(await noted(), true);
+    assert.equal(await inPage(() => !!document.getElementById('designerAddActivityBtn').offsetWidth), false);
+    await click('#designerFirstActivityBtn');
+    await typeInto('#activityNameInput', 'Watch TV');
+    await click('#saveActivityBtn');
+    await showTab('home');
+    assert.equal(await noted(), false);
+    await waitFor('its tile', () => inPage(() => !!document.querySelector('[data-open-activity]')));
+    await sync();
+    assert.equal(remote.config.activities[0].name, 'Watch TV');
+  },
+
+  async 'an activity chooses a macro for entering and one for leaving'() {
+    await open();
+    await showTab('activities-buttons');
+    const about = () => inPage(() => document.querySelector('#activityListPanel .activityMeta').textContent);
+    assert.equal(await about(), 'Enter: macro “Start” · Leave: nothing');
+    const press = (panel, text, index = 0) => inPage((panel, text, index) => [...document.querySelectorAll(
+      `#${panel} .activityLibraryItem`)][index].querySelectorAll('button').forEach(b => b.textContent === text && b.click()), panel, text, index);
+    await press('activityListPanel', 'Edit');
+    const visible = selector => inPage(selector => !!document.querySelector(selector).offsetWidth, selector);
+    assert.equal(await visible('#activityStepAdder'), false);
+    assert.equal(await inPage(() => document.getElementById('activityEnterMacro').value), 'm0');
+    await choose('#activityEnterMacro', '');
+    await choose('#activityLeaveMacro', 'm1');
+    await click('#saveActivityBtn');
+    assert.equal(await about(), 'Enter: nothing · Leave: macro “Louder”');
+    await sync();
+    const saved = () => [remote.config.activities[0].steps, remote.config.activities[0].leaveSteps];
+    assert.deepEqual(saved(), [[], [{type: 'macro', macroId: 'm1', macroName: 'Louder'}]]);
+    await open();
+    await showTab('activities-buttons');
+    assert.equal(await about(), 'Enter: nothing · Leave: macro “Louder”');
+    await press('macroListPanel', 'Edit');
+    assert.deepEqual([await visible('#activityStepAdder'), await visible('#activitySequences')], [true, false]);
+    await click('#cancelActivityBtn');
+    await press('macroListPanel', 'Delete', 1);
+    assert.match(dialogs.at(-1), /enter or leave sequence of: Watch/);
+    await sync();
+    assert.deepEqual(saved(), [[], []]);
+  },
+
+  async 'the steps of an older activity become a macro, and its links go'() {
+    const steps = [{type: 'command', deviceId: 'fan', commandId: 'fan1', commandName: 'Power'}, {type: 'macro', macroId: 'm1'}];
+    const activity = remote.config.activities[0];
+    activity.steps = structuredClone(steps);
+    activity.pageItems = [{id: 'x', type: 'activity', refId: 'a2', name: 'Listen', slot: 0},
+      {id: 'y', type: 'macro', refId: 'm1', name: 'Louder', slot: 3}];
+    await open(1280, 900, 'Click here to Sync');
+    await sync();
+    const macro = remote.config.macros.at(-1);
+    assert.equal(macro.name, 'Enter Watch');
+    assert.deepEqual(macro.steps.map(step => step.commandId || step.macroId), ['power:on', 'm1']);
+    assert.deepEqual(remote.config.activities[0].steps, [{type: 'macro', macroId: macro.id, macroName: macro.name}]);
+    assert.deepEqual(remote.config.activities[0].pageItems.map(item => item.id), ['y']);
+    await open();   // and only once
+    assert.equal(remote.config.macros.length, 3);
+    await click('[data-open-activity]');
+    await sleep(300);
+    assert.equal(await inPage(() => !!document.getElementById('designerAddActivityBtn').offsetWidth), false);
+  },
+
+  async 'changing the activity leaves shared devices on'() {
+    const step = (deviceId, commandId) => ({type: 'command', deviceId, commandId, commandName: commandId});
+    const use = macroId => [{type: 'macro', macroId}];
+    const [first] = remote.config.activities;
+    remote.config.macros.push({id: 'off', name: 'Off', steps: [step('fan', 'power:off'), step('tv', 'tv1')]},
+      {id: 'on', name: 'On', steps: [step('fan', 'power:on')]});
+    first.steps = [];
+    first.leaveSteps = use('off');
+    remote.config.activities.push({...structuredClone(first), id: 'a2', name: 'Listen', steps: use('on'), leaveSteps: []});
+    remote.poweredOn = ['fan'];
+    await open();
+    const enter = async index => {
+      await showTab('activities-buttons');
+      await inPage(index => [...document.querySelectorAll('#activityListPanel .activityLibraryItem')][index]
+        .querySelectorAll('button').forEach(b => b.textContent === 'Enter' && b.click()), index);
+      return inPage(() => document.querySelector('.powerToastText').textContent);
+    };
+    assert.equal(await enter(0), 'The remote sends 0 commands.');
+    assert.equal(await enter(1), 'The remote sends 1 command · 1 power command not needed.');
+  },
+
+  async 'a button on the screen can leave the activity'() {
+    await open();
+    await click('[data-open-activity]');
+    await sleep(300);
+    const add = async () => {
+      await click('#designerAddButtonBtn');
+      await choose('#canvasDeviceSelect', 'remote');
+      assert.equal(await inPage(() => document.getElementById('canvasItemName').value), 'Leave activity');
+      await click('#canvasItemSaveBtn');
+    };
+    await add();
+    await showTab('devices');
+    await click('.deviceActivateBtn', 2);
+    await sleep(300);
+    await add();
+    await sync();
+    const about = item => [item.type, item.action, item.deviceId, item.commandId, item.refId];
+    const page = remote.config.devicePages.find(page => page.deviceId === 'fan');
+    assert.deepEqual(remote.config.activities[0].pageItems.map(about), [['button', 'allOff', undefined, undefined, undefined]]);
+    assert.deepEqual(about(page.items.at(-1)), ['button', 'allOff', undefined, undefined, undefined]);
+  },
+
+  async 'power memory adds Power On and Power Off everywhere'() {
+    await open();
+    const names = selector => inPage(selector => [...document.querySelectorAll(selector)].map(e => e.textContent), selector);
+    const pills = index => inPage(index => [...document.querySelectorAll('.addedDeviceItem')[index]
+      .querySelectorAll('.commandPill.power')].map(e => e.textContent), index);
+    assert.deepEqual([await pills(0), await pills(1), await pills(2)], [[], ['Power On'], ['Power On', 'Power Off']]);
+    // A button on the screen, a physical button, and a macro.
+    await click('[data-open-activity]');
+    await sleep(300);
+    await click('#designerAddButtonBtn');
+    await choose('#canvasDeviceSelect', 'fan');
+    assert.deepEqual(await names('#canvasCommandSelect option'), ['Power On', 'Power Off', 'Power', 'Power Off']);
+    await choose('#canvasCommandSelect', 'power:off');
+    await click('#canvasItemSaveBtn');
+    await click(powerButton);
+    await choose('#physicalSourceSelect', 'device:fan');
+    await choose('#physicalActionSelect', 'power:on');
+    await click('#physicalSaveBtn');
+    await showTab('activities-buttons');
+    await click('#addMacroBtn');
+    await choose('#activityDeviceSelect', '2');
+    await choose('#activityCommandSelect', 'power:on');
+    await click('#addCommandStepBtn');
+    assert.deepEqual(await names('.activityStepMeta'), ['Only sent if the device is off']);
+    await click('#saveActivityBtn');
+    await sync();
+    const activity = remote.config.activities[0];
+    assert.equal(activity.pageItems[0].commandId, 'power:off');
+    assert.deepEqual([activity.physicalBindings.Power.commandId, activity.physicalBindings.Power.label], ['power:on', 'FAN · Power On']);
+    assert.deepEqual(remote.config.macros.at(-1).steps.map(step => [step.commandId, step.commandName]), [['power:on', 'Power On']]);
+    // They are not commands of the device itself.
+    assert.deepEqual(remote.config.devices.find(device => device.id === 'fan').commands.map(c => c.id), ['fan1', 'fan2']);
+    // Switching power memory off asks first; saying no keeps it.
+    await inPage(() => { window.confirm = message => { window.asked = message; return false; }; });
+    await showDeviceCommands(2);
+    const toggle = () => inPage(() => document.querySelectorAll('.powerMemoryPanel')[2].querySelector('.switch input').click());
+    await toggle();
+    assert.match(await inPage(() => window.asked), /“Power On” and “Power Off” of FAN/);
+    assert.equal((await pills(2)).length, 2);
+    await inPage(() => { window.confirm = () => true; });
+    await toggle();
+    assert.deepEqual(await pills(2), []);
   },
 
   async 'at most one activity is auto-active'() {
@@ -524,7 +698,7 @@ const tests = {
       bluetooth: {hid: {report: 'consumer', usage: 233}},
       ir: {ir: {type: 'parsed', protocol: 'NEC', address: '04', command: '08'}}
     };
-    const activity = remote.config.activities[0];
+    const macro = remote.config.macros[0];
     for (const [kind, command] of Object.entries(kinds)) {
       const id = 'my_' + kind;
       remote.config.devices.push({id, name: 'My ' + kind, transport: kind, type: 'Test', protocol: kind, source: 'Test',
@@ -533,7 +707,7 @@ const tests = {
         powerTracking: {enabled: true, onCommandId: id + '1', offCommandId: id + '2'},
         physicalBindings: {OK: {type: 'command', deviceId: id, commandId: id + '1', label: 'First'}},
         items: [{type: 'button', name: 'First', deviceId: id, commandId: id + '1', slot: 0}]});
-      activity.steps.push({type: 'command', deviceId: id, commandId: id + '1', commandName: 'First'});
+      macro.steps.push({type: 'command', deviceId: id, commandId: id + '1', commandName: 'First'});
     }
     const before = structuredClone(remote.config);
     await open();
@@ -561,7 +735,7 @@ const tests = {
       assert.deepEqual(page.powerTracking, oldPage.powerTracking);
       assert.deepEqual(page.physicalBindings, oldPage.physicalBindings);
       assert.deepEqual(page.items.map(item => item.commandId), [id + '1', commands[2].id]);
-      assert(remote.config.activities[0].steps.some(step => step.deviceId === id && step.commandId === id + '1'));
+      assert(remote.config.macros[0].steps.some(step => step.deviceId === id && step.commandId === id + '1'));
     }
   },
 
@@ -576,7 +750,7 @@ const tests = {
     const amp = remote.config.devices.find(device => device.id === 'amp');
     assert.deepEqual([amp.name, amp.commands[2].name], ['Amplifier', 'Source']);
     assert.equal(remote.config.devicePages.find(page => page.deviceId === 'amp').name, 'Amplifier');
-    assert.equal(remote.config.activities[0].steps[0].commandName, 'Source');
+    assert.equal(remote.config.macros[0].steps[0].commandName, 'Source');
   },
 
   async 'a new device can still be learned'() {
@@ -632,7 +806,7 @@ async function main() {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     address = `http://127.0.0.1:${server.address().port}/`;
     await startBrowser();
-    for (const [name, test] of Object.entries(tests)) {
+    for (const [name, test] of Object.entries(tests).filter((_, index) => index % parts === part - 1)) {
       newRemote();
       dialogs = [];
       pageErrors = [];

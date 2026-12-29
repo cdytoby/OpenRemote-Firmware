@@ -151,6 +151,9 @@ This fork is based on these versions of the original:
 - Device buttons: a button on an activity's page that hands the physical buttons to
   one device, and back
 - Auto-active: one activity can start together with the remote
+- An activity can run a macro when you leave it, and a button on the screen can leave it.
+  Leaving no longer turns off devices by itself
+- *Power On* and *Power Off* for each device, which send nothing if it is already on or off
 - Home Assistant scripts, scenes and other entities can be the commands of one device.
   Before, each became a device of its own
 - *Stay connected* in the remote's Wi-Fi settings keeps Wi-Fi on all the time, at
@@ -170,8 +173,11 @@ This fork is based on these versions of the original:
 **Different**
 
 - An activity starts with a tap, no longer by sliding its icon
+- An activity has no steps of its own; it chooses a macro for entering and one for leaving
+- An activity's page can no longer link to another activity
 - The Power button is assigned in WebConfig like the other buttons. Before, it always
-  turned everything off and left the activity; that is now the action *All Off*
+  turned everything off and left the activity. The action *Leave activity* now leaves it
+  and runs its leave sequence
 - Firmware is one file, for new remotes and for updates
 - Firmware is installed over USB with Studio only, no longer over Wi-Fi
 - All settings are on the SD card, Bluetooth pairings and logins included. The card
@@ -203,7 +209,7 @@ Best use the firmware, Studio and WebConfig from the same project. If you mix th
 | **Original Studio** | Works | Only installs the firmware; refuses everything on the SD card, because it cannot read a version such as 7.0.0 |
 | **This Studio** | Cannot install it, or format the SD card | Works |
 | **Original WebConfig** | Works | Works, except *Install Firmware*, *Format SD Card* and everything about the dock; no device buttons, and the Power button cannot be assigned |
-| **This WebConfig** | Works, except device buttons, *Auto-active*, and assigning the Power button and *All Off* | Works |
+| **This WebConfig** | Works, except device buttons, *Auto-active*, leave sequences, *Leave activity*, *Power On* and *Power Off*, and assigning the Power button | Works |
 
 This comes from comparing the source code with the versions above; not every
 combination was tried on a remote. The infrared database is the same in both

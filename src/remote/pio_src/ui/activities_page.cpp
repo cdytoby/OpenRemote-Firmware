@@ -195,7 +195,7 @@ void renderActivitiesPage() {
     lv_obj_set_width(name, max(72, 185 - textX));
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
     lv_obj_clear_flag(name, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *instruction = makeLabel(card, "Tap to activate", textX, nameY + 22,
+    lv_obj_t *instruction = makeLabel(card, "Tap to enter", textX, nameY + 22,
                                       &lv_font_montserrat_10, textPrimary());
     lv_obj_set_style_text_opa(instruction, (lv_opa_t)166, 0);
     lv_obj_clear_flag(instruction, LV_OBJ_FLAG_CLICKABLE);

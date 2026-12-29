@@ -39,8 +39,19 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
   [its commands](#home-assistant)
 - **Add command** keeps the device's other commands, and can add learned infrared commands
   to a Bluetooth, MQTT or Homebridge device
-- **All Off:** an action for any physical button, under *Remote*, that turns off the
-  devices and leaves the activity
+- **Enter and leave sequence:** an activity chooses one macro for each, instead of having
+  its own steps. Without one, nothing is sent; leaving no longer turns off devices by
+  itself. Entering another activity runs the leave sequence of the old one, then the enter
+  sequence of the new one. A *Power Off* is left out if the new activity has *Power On* for
+  the same device, so shared devices stay on
+- **Older configurations:** when you first open one, the steps of its activities become
+  macros, with *Power On* and *Power Off* in place of the power commands chosen under *Power
+  memory*. Links to other activities are removed. Update the remote to 7.3.0 before you
+  sync, because older firmware ignores *Power On* and *Power Off*
+- **Leave activity:** an action for physical buttons and buttons on the screen, under
+  *Remote*. It replaces *All Off*
+- **Power On and Power Off:** two extra commands for each device with *Power memory*. They
+  send the command chosen there, but only if the device is not already on or off
 
 Updating the firmware and *Format SD Card* were removed; both are now in
 [Studio](../studio/README.md#how-to-use).
@@ -138,8 +149,8 @@ automatically.
 
 | Firmware | Works? |
 |---|---|
-| This fork's | Yes. Assigning the Power button, *All Off*, and the ON/OFF state under *Power memory* need 7.1.0 |
-| The original's 6.12 | Yes, except device buttons, which need 6.14, and assigning the Power button, *All Off* and the ON/OFF state under *Power memory*, which need 7.1.0 |
+| This fork's | Yes. Leave sequences, *Leave activity* on the screen, *Power On* and *Power Off* need 7.3.0. Assigning the Power button, *Leave activity* on physical buttons, and the ON/OFF state under *Power memory* need 7.1.0 |
+| The original's 6.12 | Yes, except device buttons, which need 6.14, and everything listed above |
 
 The infrared database needs firmware 5.86 or newer. More in
 [Compare to the original](../../README.md#compare-to-the-original).

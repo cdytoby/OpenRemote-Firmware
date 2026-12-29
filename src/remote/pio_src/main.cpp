@@ -37,6 +37,7 @@
 #include "clock/wall_clock.h"
 #include "control/activity_sequence.h"
 #include "control/held_commands.h"
+#include "control/leave_activity.h"
 #include "core/version.h"
 #include "display/backlight.h"
 #include "display/display_drivers.h"
@@ -328,7 +329,7 @@ void setup() {
   // off what is being used.
   if (autoStartActivity >= 0) {
     Serial.printf("Auto-active activity: %s\n", activities[autoStartActivity].name);
-    if (!resetWasCrash(esp_reset_reason())) startActivitySequence((uint8_t)autoStartActivity);
+    if (!resetWasCrash(esp_reset_reason())) queueActivitySequences(-1, autoStartActivity);
   }
   if (scheduledNtpWake) {
     lastWakeMs = millis() - (uint32_t)deepSleepMinutes * 60UL * 1000UL;
@@ -428,7 +429,12 @@ static void servicePendingUiChanges() {
   if (pendingActivityOpen >= 0 && pageUiSettled) {
     int8_t activityIndex = pendingActivityOpen;
     pendingActivityOpen = -1;
-    LOOP_TIMED("activateActivity", activateActivity((uint8_t)activityIndex));
+    LOOP_TIMED("enterActivity", enterActivity((uint8_t)activityIndex));
+  }
+
+  if (pendingLeaveActivity && pageUiSettled) {
+    pendingLeaveActivity = false;
+    LOOP_TIMED("leaveActivity", leaveActivity());
   }
 
   if (pendingUiRefresh && pageUiSettled) {
@@ -583,7 +589,7 @@ void loop() {
     pendingBluetoothApply = false;
     applyBluetoothState();
   }
-  // All Off, for one, opens another page without closing WebConfig, which would
+  // Leaving an activity, for one, opens another page without closing WebConfig, which would
   // keep running and hold Bluetooth off.
   if (settingsView == SETTINGS_WIFI_QR && !webConfigQrPageActive()) {
     openSettingsView(SETTINGS_HOME);

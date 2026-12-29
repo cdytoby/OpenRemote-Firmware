@@ -17,6 +17,9 @@ static_assert(MAX_RUNTIME_DEVICES <= 32, "the device masks have 32 bits");
 // no longer fits the uint8_t counters this used to share a type with.
 static const uint16_t MAX_DEVICE_COMMANDS = 200;
 
+// Commands every device can have besides its own; see loadExtraDeviceCommands().
+static const uint8_t DEVICE_COMMAND_CAPACITY = MAX_DEVICE_COMMANDS + 3;
+
 // DeviceCommand.slot for a command its device page's layout leaves off the
 // page. Placed slots are 0-254.
 static const uint8_t DEVICE_COMMAND_NOT_ON_PAGE = 0xFF;
@@ -69,8 +72,10 @@ struct DeviceCommand {
   float haDataValue;
   bool haHasData;
   bool haShowState;     // whether this tile reports the entity's live state
+  // POWER_ON and POWER_OFF send the device's own command chosen under Power
+  // memory, and only if the device is not already on or off.
   enum Kind : uint8_t { NONE, PARSED, RAW, BLE_HID, HOMEBRIDGE, MQTT,
-                        HOMEASSISTANT } kind;
+                        HOMEASSISTANT, POWER_ON, POWER_OFF, LEAVE_ACTIVITY } kind;
 };
 
 static const uint8_t MAX_DEVICE_WIDGETS = 6;
@@ -88,13 +93,13 @@ struct Device {
   char id[48];
   char transport[12];
   char themePath[72];
-  DeviceCommand commands[MAX_DEVICE_COMMANDS];
+  DeviceCommand commands[DEVICE_COMMAND_CAPACITY];
   PhysicalBinding physicalBindings[PHYSICAL_BUTTON_COUNT];
   DeviceWidget widgets[MAX_DEVICE_WIDGETS];
   uint8_t widgetCount;
   uint8_t commandCount;
-  int8_t powerOnCommandIndex;
-  int8_t powerOffCommandIndex;
+  int16_t powerOnCommandIndex;
+  int16_t powerOffCommandIndex;
   bool powerTrackingConfigured;
   bool powerTrackingEnabled;
 };

@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 
+#include "control/activity_sequence.h"
 #include "model/activity.h"
 #include "model/device.h"
 #include "model/macro.h"
@@ -25,7 +26,7 @@ uint8_t MACRO_COUNT = 0;
 void clearRuntimeCommands() {
   if (!devices || !activities || !macros || !activityTiles) return;
   for (uint8_t deviceIndex = 0; deviceIndex < MAX_RUNTIME_DEVICES; deviceIndex++) {
-    for (uint8_t commandIndex = 0; commandIndex < MAX_DEVICE_COMMANDS; commandIndex++) {
+    for (uint8_t commandIndex = 0; commandIndex < DEVICE_COMMAND_CAPACITY; commandIndex++) {
       if (devices[deviceIndex].commands[commandIndex].rawTimings) {
         free(devices[deviceIndex].commands[commandIndex].rawTimings);
         devices[deviceIndex].commands[commandIndex].rawTimings = nullptr;
@@ -67,7 +68,8 @@ void clearRuntimeCommands() {
 }
 
 bool allocateRuntimeStorage() {
-  if (devices && activities && macros && activityTiles && activityTileCounts) return true;
+  if (devices && activities && macros && activityTiles && activityTileCounts &&
+      queuedSteps) return true;
   if (!psramFound()) {
     Serial.println("Runtime storage: PSRAM unavailable; select OPI PSRAM in Arduino IDE");
     return false;
@@ -79,6 +81,7 @@ bool allocateRuntimeStorage() {
   activityTiles = static_cast<Tile (*)[MAX_ACTIVITY_TILES]>(
     ps_malloc(sizeof(Tile) * MAX_RUNTIME_ACTIVITIES * MAX_ACTIVITY_TILES));
   activityTileCounts = static_cast<uint8_t *>(ps_malloc(MAX_RUNTIME_ACTIVITIES));
+  queuedSteps = static_cast<ActivityStep *>(ps_malloc(sizeof(ActivityStep) * MAX_QUEUED_STEPS));
   // Each page slot's command bindings, moved out of internal RAM. Allocated
   // here so a failure is caught with the other runtime tables rather than
   // surfacing later as a null dereference while rendering.
@@ -91,7 +94,7 @@ bool allocateRuntimeStorage() {
                 sizeof(UiCommandBinding) * MAX_DEVICE_COMMANDS);
   }
   if (!devices || !activities || !macros || !activityTiles || !activityTileCounts ||
-      !pageBindingsOk) {
+      !queuedSteps || !pageBindingsOk) {
     for (uint8_t slot = 0; slot < PAGE_SLOT_COUNT; slot++) {
       if (pageUi[slot].commandBindings) {
         free(pageUi[slot].commandBindings);
@@ -103,11 +106,13 @@ bool allocateRuntimeStorage() {
     if (macros) free(macros);
     if (activityTiles) free(activityTiles);
     if (activityTileCounts) free(activityTileCounts);
+    if (queuedSteps) free(queuedSteps);
     devices = nullptr;
     activities = nullptr;
     macros = nullptr;
     activityTiles = nullptr;
     activityTileCounts = nullptr;
+    queuedSteps = nullptr;
     Serial.println("Runtime storage: PSRAM allocation failed");
     return false;
   }

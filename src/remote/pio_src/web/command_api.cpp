@@ -130,9 +130,12 @@ void handleCommandTest() {
     sendJson(404, "{\"ok\":false,\"error\":\"Device command was not found\"}");
     return;
   }
-  if (transmitRuntimeCommand(command) != RUNTIME_COMMAND_SENT) {
+  RuntimeCommandResult result = transmitRuntimeCommand(command);
+  if (result == RUNTIME_COMMAND_FAILED) {
     sendJson(422, "{\"ok\":false,\"error\":\"This command cannot be transmitted by the installed firmware\"}");
     return;
   }
-  sendJson(200, "{\"ok\":true,\"sent\":true}");
+  // Not sent: the device is already remembered as on or off.
+  sendJson(200, result == RUNTIME_COMMAND_SENT ? "{\"ok\":true,\"sent\":true}"
+                                               : "{\"ok\":true,\"sent\":false}");
 }

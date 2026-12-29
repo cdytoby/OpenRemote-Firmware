@@ -8,7 +8,8 @@ pretend remote and the tests, so the tests always run the real code:
 
     settings_test.cpp   the files on the SD card, backups, and the device of a
                         paired TV
-    buttons_test.cpp    physical buttons, macros on them, All Off, power memory,
+    buttons_test.cpp    physical buttons, macros on them, entering and leaving
+                        activities, power memory,
                         which activities need Bluetooth, the device limit
 
 Needs a C++ compiler (g++, clang++ or Visual Studio) and one finished firmware
@@ -76,17 +77,21 @@ BUTTONS = [
         "applySmartRuntimeBindings"]),
     ("control/command_dispatch.h", ["RuntimePowerRole", "RuntimeCommandResult", "transmitRuntimeCommand"]),
     ("control/power_memory.cpp", [
-        "powerMemoryIndex", "rememberedDeviceOn", "rememberDevicePower", "anyRememberedDeviceOn"]),
+        "powerMemoryIndex", "rememberedDeviceOn", "rememberDevicePower"]),
     ("control/command_dispatch.cpp", [
-        "locateRuntimeCommand", "runtimePowerRole", "activityPowerTarget", "transmitRuntimeCommand"]),
-    ("control/activity_sequence.cpp", ["serviceActivitySequence", "startActivitySequence", "activateMacro"]),
+        "locateRuntimeCommand", "isPowerMemoryCommand", "runtimePowerRole", "transmitRuntimeCommand"]),
+    ("control/activity_sequence.cpp", [
+        "serviceActivitySequence", "queueSteps", "stepSends", "keepSharedDevicesOn", "startQueue",
+        "queueActivitySequences", "activateMacro"]),
     ("input/keypad.cpp", ["POWER_SWITCH_NUMBER", "activePhysicalBinding", "serviceKeypad"]),
-    ("control/all_off.cpp", ["handleHardwareAllOff"]),
+    ("control/leave_activity.cpp", ["leaveActivity"]),
     ("bluetooth/bluetooth_demand.cpp", [
         "stepsNeedBluetooth", "bindingsNeedBluetooth", "findActivitiesUsingBluetooth"]),
     ("infrared/ir_device_files.cpp", ["irFileDeviceLimit"]),
     ("web/command_api.cpp", ["handleDevicePowerApi"]),
-    ("model/page_loader.cpp", ["loadPowerTracking", "loadDeviceBindings"]),
+    ("model/page_loader.cpp", [
+        "leavesActivity", "loadPowerTracking", "LEAVE_COMMAND_ID", "addExtraCommand", "loadExtraDeviceCommands",
+        "loadDeviceBindings"]),
     ("model/activity_loader.cpp", ["loadActivityBindings"]),
 ]
 
@@ -188,7 +193,7 @@ def main():
         run("settings_test.cpp", {"battery.inc": take(BATTERY),
                                   "firmware.inc": take_parts(CREDENTIALS) + take(SETTINGS)}),
         run("buttons_test.cpp", {"structs.inc": take(STRUCTS),
-                                 "buttons.inc": "void handleHardwareAllOff();\n" + take(BUTTONS) +
+                                 "buttons.inc": "void leaveActivity();\n" + take(BUTTONS) +
                                                 take_parts(BUTTON_PARTS)}),
     ]
     return 1 if any(results) else 0

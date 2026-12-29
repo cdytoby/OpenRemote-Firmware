@@ -26,7 +26,9 @@ struct Activity {
   bool autoStart;        // see findAutoStartActivity()
   bool needsBluetooth;   // see findActivitiesUsingBluetooth()
   uint8_t boxMode;
-  ActivityStep steps[MAX_ACTIVITY_STEPS];
+  ActivityStep steps[MAX_ACTIVITY_STEPS];   // sent on entering it
   uint8_t stepCount;
+  ActivityStep leaveSteps[MAX_ACTIVITY_STEPS];   // and on leaving it
+  uint8_t leaveStepCount;
   PhysicalBinding physicalBindings[PHYSICAL_BUTTON_COUNT];
 };

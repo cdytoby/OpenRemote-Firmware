@@ -29,8 +29,14 @@ bool locateRuntimeCommand(DeviceCommand *command, uint8_t &deviceIndex,
   return false;
 }
 
+bool isPowerMemoryCommand(const DeviceCommand &command) {
+  return command.kind == DeviceCommand::POWER_ON || command.kind == DeviceCommand::POWER_OFF;
+}
+
 RuntimePowerRole runtimePowerRole(const Device &device, uint8_t commandIndex) {
   if (!device.powerTrackingEnabled) return RUNTIME_POWER_NONE;
+  if (device.commands[commandIndex].kind == DeviceCommand::POWER_ON) return RUNTIME_POWER_ON;
+  if (device.commands[commandIndex].kind == DeviceCommand::POWER_OFF) return RUNTIME_POWER_OFF;
   bool isOn = device.powerOnCommandIndex >= 0 &&
               commandIndex == (uint8_t)device.powerOnCommandIndex;
   bool isOff = device.powerOffCommandIndex >= 0 &&
@@ -41,14 +47,7 @@ RuntimePowerRole runtimePowerRole(const Device &device, uint8_t commandIndex) {
   return RUNTIME_POWER_NONE;
 }
 
-int8_t activityPowerTarget(const Device &device, uint8_t commandIndex) {
-  RuntimePowerRole role = runtimePowerRole(device, commandIndex);
-  if (role == RUNTIME_POWER_NONE) return -1;
-  return role == RUNTIME_POWER_OFF ? 0 : 1;
-}
-
-RuntimeCommandResult transmitRuntimeCommand(DeviceCommand *command,
-                                            int8_t desiredPower) {
+RuntimeCommandResult transmitRuntimeCommand(DeviceCommand *command) {
   uint8_t deviceIndex = 0;
   uint8_t commandIndex = 0;
   if (!locateRuntimeCommand(command, deviceIndex, commandIndex)) {
@@ -56,19 +55,20 @@ RuntimeCommandResult transmitRuntimeCommand(DeviceCommand *command,
       ? RUNTIME_COMMAND_SENT : RUNTIME_COMMAND_FAILED;
   }
 
+  // Only "Power On" and "Power Off" look at the power memory; a device's own
+  // power commands are sent like any other.
+  if (!isPowerMemoryCommand(*command)) {
+    return transmitIrCommand(*command) ? RUNTIME_COMMAND_SENT : RUNTIME_COMMAND_FAILED;
+  }
   Device &device = devices[deviceIndex];
-  RuntimePowerRole role = runtimePowerRole(device, commandIndex);
-  if (desiredPower >= 0 && role != RUNTIME_POWER_NONE &&
-      rememberedDeviceOn(device) == (desiredPower != 0)) {
-    Serial.printf("Smart power skipped: %s already %s\n", device.name,
-                  desiredPower ? "on" : "off");
+  bool on = command->kind == DeviceCommand::POWER_ON;
+  if (rememberedDeviceOn(device) == on) {
+    Serial.printf("Smart power skipped: %s already %s\n", device.name, on ? "on" : "off");
     return RUNTIME_COMMAND_SKIPPED;
   }
-  if (!transmitIrCommand(*command)) return RUNTIME_COMMAND_FAILED;
-
-  if (desiredPower >= 0 && role != RUNTIME_POWER_NONE) {
-    rememberDevicePower(device, desiredPower != 0);
-  }
+  int16_t chosen = on ? device.powerOnCommandIndex : device.powerOffCommandIndex;
+  if (!transmitIrCommand(device.commands[chosen])) return RUNTIME_COMMAND_FAILED;
+  rememberDevicePower(device, on);
   return RUNTIME_COMMAND_SENT;
 }
 

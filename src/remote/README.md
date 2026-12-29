@@ -52,7 +52,10 @@ before deep sleep, and reads that copy only when its flash has been erased.
   to one device; tap it again to hand them back. Buttons without an assignment on the
   device's page stay with the activity
 - **Auto-active**: one activity can start together with the remote
-- **Tap to activate**: an activity starts with a tap instead of a slide
+- **Leave sequence**: an activity can run a macro when you leave it, also by entering
+  another one. Devices that the new activity turns on stay on
+- **Power On and Power Off**: commands that send nothing if the device is already on or off
+- **Tap to enter**: an activity starts with a tap instead of a slide
 - **Power button**: assignable like the other buttons, instead of always turning
   everything off and leaving the activity
 - **Stay connected**: an option in *Settings → Wi-Fi* that keeps Wi-Fi on all the
@@ -228,8 +231,8 @@ It tests:
 
 - `test/settings_test.cpp`: how settings, Bluetooth pairings, battery history and backups
   are read from and written to the SD card, and the device a paired TV gets
-- `test/buttons_test.cpp`: what the physical buttons send, macros and *All Off* on them,
-  automatic assignment, the auto-active activity, and the power memory
+- `test/buttons_test.cpp`: what the physical buttons send, macros on them, entering
+  and leaving activities, automatic assignment, and the power memory
 
 The screen and touch are not tested. A new test is a `check(...)` in one of these files. If
 a tested function is renamed or moved, `run.py` says which one to update.
@@ -248,7 +251,7 @@ a tested function is renamed or moved, `run.py` says which one to update.
 | `bluetooth` | Keyboard and voice remote over Bluetooth, and pairings |
 | `network`, `integrations`, `weather`, `clock` | Wi-Fi, devices controlled over the network, weather and time |
 | `model` | Devices, activities, macros and tiles, and loading them from the SD card |
-| `control` | Sending commands, running activities, *All Off* and the power memory |
+| `control` | Sending commands, entering and leaving activities, and the power memory |
 | `storage`, `settings`, `backup` | The SD card, the settings files, and backups |
 | `ui`, `ui/settings`, `widgets` | Pages, settings pages and tiles on the screen |
 | `web`, `usb` | The API for WebConfig, over Wi-Fi and USB |
