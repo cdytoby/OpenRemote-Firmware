@@ -24,6 +24,7 @@ void OpenRemoteBleServerCallbacks::onConnect(BLEServer *server) {
   bleLinkEventsForLog++;
   bleBonded = true;
   bleSuspended = false;
+  if (blePairingMode) bleNewPairing = true;
   blePairingMode = false;
   bleKeepAliveUntilMs = millis() + BLE_POST_CONNECT_GRACE_MS;
   bleBondStateSavePending = true;

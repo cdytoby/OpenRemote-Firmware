@@ -223,8 +223,8 @@ void setup() {
   const DisplayConfiguration startedDisplay = currentDisplayConfiguration();
   bool runtimeConfigLoaded = loadRuntimeConfig();
   restartIfDisplayChanged(startedDisplay);
-  // Refresh an existing bonded Android TV device immediately so newly added
-  // HID commands are visible in WebConfig without first opening a BLE page.
+  // A paired TV without a device gets one immediately, so that it is visible
+  // in WebConfig without first opening a BLE page.
   if (bleBonded) bleDeviceProvisionPending = true;
   restoreDeepSleepRuntimeState(bootWakeCause);
   Serial.printf("Touch 0x38: %s\n", touchFound ? "found" : "not found");

@@ -2,6 +2,17 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 7.3.0 - 2026-12-29
+
+- An active device button only takes over the physical buttons that are assigned
+  on its device's page. The others keep what the activity assigned to them;
+  before, they did nothing.
+- Fixed: Bluetooth commands removed in WebConfig came back, with their buttons on
+  the device's page and on the remote, at the next start or connection. Missing
+  commands are now only added when a TV is paired, or if the paired TV has no
+  Bluetooth device at all.
+- Commands added by pairing work at once instead of after the next restart.
+
 ## 7.2.1 - 2026-12-27
 
 - Fixed: every restart of Bluetooth, for example by opening WebConfig, lost about

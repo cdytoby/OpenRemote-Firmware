@@ -48,8 +48,9 @@ before deep sleep, and reads that copy only when its flash has been erased.
 
 **New in this fork**
 
-- **Device buttons**: a button on an activity's page that hands all physical buttons
-  to one device; tap it again to hand them back
+- **Device buttons**: a button on an activity's page that hands the physical buttons
+  to one device; tap it again to hand them back. Buttons without an assignment on the
+  device's page stay with the activity
 - **Tap to activate**: an activity starts with a tap instead of a slide
 - **Power button**: assignable like the other buttons, instead of always turning
   everything off and leaving the activity
@@ -225,7 +226,7 @@ systems have no `python`:
 It tests:
 
 - `test/settings_test.cpp`: how settings, Bluetooth pairings, battery history and backups
-  are read from and written to the SD card
+  are read from and written to the SD card, and the device a paired TV gets
 - `test/buttons_test.cpp`: what the physical buttons send, macros and *All Off* on them,
   automatic assignment, and the power memory
 

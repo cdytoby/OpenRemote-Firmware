@@ -6,7 +6,8 @@
 Takes the functions to test out of pio_src and compiles them with a
 pretend remote and the tests, so the tests always run the real code:
 
-    settings_test.cpp   the files on the SD card, and backups
+    settings_test.cpp   the files on the SD card, backups, and the device of a
+                        paired TV
     buttons_test.cpp    physical buttons, macros on them, All Off, power memory,
                         which activities need Bluetooth, the device limit
 
@@ -40,6 +41,9 @@ SETTINGS = [
     ("power/battery_history.cpp", [
         "batteryHistoryEmpty", "loadBatteryHistoryFromCard", "saveBatteryHistoryToCard"]),
     ("backup/remote_records.cpp", ["addRemoteRecordsToBackup", "hasBluetoothPairing", "restoreRemoteRecords"]),
+    ("bluetooth/chromecast.h", ["BluetoothPresetCommand"]),
+    ("bluetooth/chromecast.cpp", [
+        "CHROMECAST_COMMANDS", "CHROMECAST_COMMAND_COUNT", "addDefaultPage", "ensureBluetoothRuntimeDevice"]),
     ("settings/settings_scheduler.cpp", [
         "scheduleBatteryHistorySave", "savePendingBatteryHistory", "scheduleSettingsSave",
         "scheduleBluetoothPairingsSave", "savePendingSettings", "savePendingPairings", "flushSettingsToCard"]),

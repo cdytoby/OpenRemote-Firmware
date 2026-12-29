@@ -81,7 +81,7 @@ static bool smartBindingRepeats(uint8_t buttonIndex) {
 void applySmartRuntimeBindings(Device &device) {
   for (uint8_t buttonIndex = 0; buttonIndex < PHYSICAL_BUTTON_COUNT; buttonIndex++) {
     PhysicalBinding &binding = device.physicalBindings[buttonIndex];
-    if (binding.commandIndex != 0xFF || binding.macroIndex != 0xFF || binding.allOff) continue;
+    if (binding.assigned()) continue;
     int16_t bestScore = -1;
     int8_t bestCommand = -1;
     for (uint8_t commandIndex = 0; commandIndex < device.commandCount; commandIndex++) {

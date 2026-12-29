@@ -27,7 +27,7 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
 
 **New in this fork**
 
-- **Device buttons:** place a button on an activity's page that hands all physical
+- **Device buttons:** place a button on an activity's page that hands the physical
   buttons to one device
 - **Power button:** assign it like the other physical buttons
 - **Home Assistant commands:** put scripts, scenes and other entities on one device, as

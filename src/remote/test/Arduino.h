@@ -40,6 +40,12 @@ class String {
   bool endsWith(const char *end) const {
     return text.size() >= strlen(end) && text.substr(text.size() - strlen(end)) == end;
   }
+  bool equalsIgnoreCase(const char *value) const {
+    String a(text.c_str()), b(value);
+    a.toLowerCase();
+    b.toLowerCase();
+    return a.text == b.text;
+  }
   void toLowerCase() { for (char &c : text) c = (char)tolower(c); }
 };
 class StringSumHelper;

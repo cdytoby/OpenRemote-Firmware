@@ -9,4 +9,6 @@ struct PhysicalBinding {
   // One of these can be set instead of a command.
   uint8_t macroIndex;   // 0xFF: none
   bool allOff;          // handleHardwareAllOff()
+
+  bool assigned() const { return commandIndex != 0xFF || macroIndex != 0xFF || allOff; }
 };

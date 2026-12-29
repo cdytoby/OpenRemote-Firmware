@@ -148,7 +148,7 @@ This fork is based on these versions of the original:
 
 **New**
 
-- Device buttons: a button on an activity's page that hands all physical buttons to
+- Device buttons: a button on an activity's page that hands the physical buttons to
   one device, and back
 - Home Assistant scripts, scenes and other entities can be the commands of one device.
   Before, each became a device of its own

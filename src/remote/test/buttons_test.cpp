@@ -219,6 +219,29 @@ void testMacros() {
   check(press(POWER) == "tv3 bar2", "a macro works on a button of a device too");
 }
 
+void testDeviceButton() {
+  setUp();
+  activeActivity = 0;
+  bindActivity(R"({"Power":{"type":"command","deviceId":"bar","commandId":"bar1"},
+                   "Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  bindDevice(0, R"({"Power":{"type":"command","deviceId":"tv","commandId":"tv2"}})");
+  activeDeviceButton = 0;
+  check(press(POWER) == "tv2", "an active device button takes over the buttons its device has assigned");
+  check(press(VOLUME_UP) == "bar2", "and leaves the others to the activity");
+  bindDevice(0, R"({"Volume Up":{"type":"macro","macroId":"m1"}})");
+  check(press(VOLUME_UP) == "tv3 bar2", "a macro on the device counts as assigned");
+  activeDeviceButton = -1;
+  check(press(POWER) == "bar1", "tapping it again gives the activity its buttons back");
+  setUp();
+  activeActivity = 0;
+  bindActivity(R"({"Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  bindDevice(0, R"({"Volume Up":{"type":"command","deviceId":"tv","commandId":"removed"}})");
+  activeDeviceButton = 0;
+  check(press(VOLUME_UP) == "bar2", "a button whose command was removed counts as unassigned");
+  activeDevice = 0;
+  check(press(VOLUME_UP) == "", "an open device page never uses the activity's buttons");
+}
+
 void testAllOff() {
   setUp();
   activeActivity = 0;
@@ -351,6 +374,7 @@ int main() {
   testBluetoothActivities();
   testButtons();
   testMacros();
+  testDeviceButton();
   testAllOff();
   testAutomaticAssignment();
   testPowerMemory();
