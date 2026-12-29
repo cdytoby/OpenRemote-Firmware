@@ -6,8 +6,10 @@
 Takes the functions to test out of pio_src and compiles them with a
 pretend remote and the tests, so the tests always run the real code:
 
-    settings_test.cpp   the files on the SD card, and backups
-    buttons_test.cpp    physical buttons, macros on them, All Off, power memory,
+    settings_test.cpp   the files on the SD card, backups, and the device of a
+                        paired TV
+    buttons_test.cpp    physical buttons, macros on them, entering and leaving
+                        activities, power memory,
                         which activities need Bluetooth, the device limit
 
 Needs a C++ compiler (g++, clang++ or Visual Studio) and one finished firmware
@@ -40,6 +42,9 @@ SETTINGS = [
     ("power/battery_history.cpp", [
         "batteryHistoryEmpty", "loadBatteryHistoryFromCard", "saveBatteryHistoryToCard"]),
     ("backup/remote_records.cpp", ["addRemoteRecordsToBackup", "hasBluetoothPairing", "restoreRemoteRecords"]),
+    ("bluetooth/chromecast.h", ["BluetoothPresetCommand"]),
+    ("bluetooth/chromecast.cpp", [
+        "CHROMECAST_COMMANDS", "CHROMECAST_COMMAND_COUNT", "addDefaultPage", "ensureBluetoothRuntimeDevice"]),
     ("settings/settings_scheduler.cpp", [
         "scheduleBatteryHistorySave", "savePendingBatteryHistory", "scheduleSettingsSave",
         "scheduleBluetoothPairingsSave", "savePendingSettings", "savePendingPairings", "flushSettingsToCard"]),
@@ -64,25 +69,31 @@ STRUCTS = [
 ]
 BUTTONS = [
     ("model/device_lookup.cpp", ["findRuntimeDevice", "findRuntimeCommand"]),
-    ("model/activity_lookup.cpp", ["findRuntimeMacroIndex"]),
+    ("model/activity_lookup.cpp", ["findRuntimeMacroIndex", "findAutoStartActivity"]),
     ("input/physical_buttons.cpp", [
         "PHYSICAL_BUTTON_NAMES", "PHYSICAL_SWITCH_NUMBERS", "physicalButtonIndex", "physicalButtonIndexForSwitch"]),
     ("input/smart_bindings.cpp", [
         "SmartBindingAlias", "SMART_BINDING_ALIASES", "normaliseSmartCommandName", "smartBindingRepeats",
         "applySmartRuntimeBindings"]),
     ("control/command_dispatch.h", ["RuntimePowerRole", "RuntimeCommandResult", "transmitRuntimeCommand"]),
+    ("integrations/network_commands.h", ["startNetworkCommand"]),
     ("control/power_memory.cpp", [
-        "powerMemoryIndex", "rememberedDeviceOn", "rememberDevicePower", "anyRememberedDeviceOn"]),
+        "powerMemoryIndex", "rememberedDeviceOn", "rememberDevicePower"]),
     ("control/command_dispatch.cpp", [
-        "locateRuntimeCommand", "runtimePowerRole", "activityPowerTarget", "transmitRuntimeCommand"]),
-    ("control/activity_sequence.cpp", ["serviceActivitySequence", "activateMacro"]),
-    ("input/keypad.cpp", ["POWER_SWITCH_NUMBER", "activePhysicalBinding", "serviceKeypad"]),
-    ("control/all_off.cpp", ["handleHardwareAllOff"]),
+        "locateRuntimeCommand", "isPowerMemoryCommand", "runtimePowerRole", "transmitRuntimeCommand"]),
+    ("control/activity_sequence.cpp", [
+        "serviceActivitySequence", "queueSteps", "stepSends", "keepSharedDevicesOn", "startQueue",
+        "queueActivitySequences", "activateMacro"]),
+    ("input/keypad.cpp", [
+        "POWER_SWITCH_NUMBER", "serviceHardwarePowerHold", "activePhysicalBinding", "serviceKeypad"]),
+    ("control/leave_activity.cpp", ["leaveActivity"]),
     ("bluetooth/bluetooth_demand.cpp", [
         "stepsNeedBluetooth", "bindingsNeedBluetooth", "findActivitiesUsingBluetooth"]),
     ("infrared/ir_device_files.cpp", ["irFileDeviceLimit"]),
     ("web/command_api.cpp", ["handleDevicePowerApi"]),
-    ("model/page_loader.cpp", ["loadPowerTracking", "loadDeviceBindings"]),
+    ("model/page_loader.cpp", [
+        "leavesActivity", "loadPowerTracking", "LEAVE_COMMAND_ID", "addExtraCommand", "loadExtraDeviceCommands",
+        "loadDeviceBindings"]),
     ("model/activity_loader.cpp", ["loadActivityBindings"]),
 ]
 
@@ -184,7 +195,7 @@ def main():
         run("settings_test.cpp", {"battery.inc": take(BATTERY),
                                   "firmware.inc": take_parts(CREDENTIALS) + take(SETTINGS)}),
         run("buttons_test.cpp", {"structs.inc": take(STRUCTS),
-                                 "buttons.inc": "void handleHardwareAllOff();\n" + take(BUTTONS) +
+                                 "buttons.inc": "void leaveActivity();\n" + take(BUTTONS) +
                                                 take_parts(BUTTON_PARTS)}),
     ]
     return 1 if any(results) else 0

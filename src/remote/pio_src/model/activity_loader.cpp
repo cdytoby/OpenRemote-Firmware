@@ -19,10 +19,10 @@
 
 static void loadActivityTile(Activity &activity, Tile &tile, JsonObjectConst item, uint8_t &slotCursor) {
   const char *itemType = item["type"] | "button";
-  tile.kind = strcmp(itemType, "activity") == 0 ? Tile::ACTIVITY :
-    (strcmp(itemType, "macro") == 0 ? Tile::MACRO :
-     (strcmp(itemType, "widget") == 0 ? Tile::WIDGET :
-      (strcmp(itemType, "device") == 0 ? Tile::DEVICE : Tile::COMMAND)));
+  tile.kind = strcmp(itemType, "macro") == 0 ? Tile::MACRO :
+    (strcmp(itemType, "widget") == 0 ? Tile::WIDGET :
+     (strcmp(itemType, "device") == 0 ? Tile::DEVICE :
+      (strcmp(item["action"] | "", "allOff") == 0 ? Tile::LEAVE : Tile::COMMAND)));
   tile.widgetKind = WIDGET_MEDIA;
   tile.widgetCustom = WIDGET_NO_CUSTOM;
   tile.widgetSlim = false;
@@ -32,19 +32,16 @@ static void loadActivityTile(Activity &activity, Tile &tile, JsonObjectConst ite
     tile.widgetAutoHide = item["autoHide"] | false;
   }
   tile.slot = constrain((int)(item["slot"] | slotCursor), 0, 254);
-  if (tile.kind == Tile::WIDGET || tile.kind == Tile::ACTIVITY) {
-    tile.slot = alignSlotToRow(tile.slot);
-  }
+  if (tile.kind == Tile::WIDGET) tile.slot = alignSlotToRow(tile.slot);
   int nextSlot = (int)tile.slot +
-    (tile.kind == Tile::WIDGET ? (tile.widgetSlim ? 3 : 6)
-                               : (tile.kind == Tile::ACTIVITY ? 3 : 1));
+    (tile.kind == Tile::WIDGET ? (tile.widgetSlim ? 3 : 6) : 1);
   slotCursor = (uint8_t)constrain(max((int)slotCursor, nextSlot), 0, 254);
   const char *label = item["name"] | "";
   if (!label[0]) label = item["label"] |
-    (tile.kind == Tile::ACTIVITY ? "Activity" :
-     (tile.kind == Tile::MACRO ? "Macro" :
-      (tile.kind == Tile::WIDGET ? "Widget" :
-       (tile.kind == Tile::DEVICE ? "Device" : "Button"))));
+    (tile.kind == Tile::MACRO ? "Macro" :
+     (tile.kind == Tile::WIDGET ? "Widget" :
+      (tile.kind == Tile::DEVICE ? "Device" :
+       (tile.kind == Tile::LEAVE ? "Leave activity" : "Button"))));
   copyDisplayTextAscii(label, tile.label, sizeof(tile.label));
   if (tile.kind == Tile::WIDGET) {
     if (widgetShowsElement(tile.widgetKind, tile.widgetCustom, WIDGET_WEATHER)) {
@@ -59,10 +56,7 @@ static void loadActivityTile(Activity &activity, Tile &tile, JsonObjectConst ite
     tile.commandIndex = 0xFF;
     return;
   }
-  if (tile.kind == Tile::ACTIVITY) {
-    strlcpy(tile.targetActivityId, item["refId"] | "",
-            sizeof(tile.targetActivityId));
-  } else if (tile.kind == Tile::MACRO) {
+  if (tile.kind == Tile::MACRO) {
     strlcpy(tile.targetMacroId, item["refId"] | "",
             sizeof(tile.targetMacroId));
   }
@@ -73,7 +67,7 @@ static void loadActivityTile(Activity &activity, Tile &tile, JsonObjectConst ite
   const char *boxMode = item["boxMode"] | "global";
   tile.boxMode = strcmp(boxMode, "on") == 0 ? 1 : (strcmp(boxMode, "off") == 0 ? 2 : 0);
   tile.repeat = item["repeat"] | false;
-  if (tile.kind == Tile::ACTIVITY || tile.kind == Tile::MACRO) {
+  if (tile.kind == Tile::MACRO || tile.kind == Tile::LEAVE) {
     tile.deviceIndex = 0xFF;
     tile.commandIndex = 0xFF;
     return;
@@ -106,6 +100,8 @@ static void loadActivityTiles(Activity &activity, uint8_t activityIndex, JsonObj
       if (slotCursor < 254) slotCursor++;
       continue;
     }
+    // Older configurations can have links to other activities.
+    if (strcmp(item["type"] | "", "activity") == 0) continue;
     if (activityTileCounts[activityIndex] >= MAX_ACTIVITY_TILES) break;
     Tile &tile = activityTiles[activityIndex][activityTileCounts[activityIndex]++];
     loadActivityTile(activity, tile, item, slotCursor);
@@ -119,7 +115,7 @@ static void loadActivityBindings(Activity &activity, JsonObjectConst source) {
     if (buttonIndex < 0) continue;
     JsonObjectConst binding = pair.value().as<JsonObjectConst>();
     if (strcmp(binding["type"] | "", "allOff") == 0) {
-      activity.physicalBindings[buttonIndex].allOff = true;
+      activity.physicalBindings[buttonIndex].leavesActivity = true;
       continue;
     }
     if (strcmp(binding["type"] | "", "macro") == 0) {
@@ -155,12 +151,17 @@ void loadActivities(JsonDocument &doc) {
     const char *activityBoxMode = source["boxMode"] | "global";
     activity.boxMode = strcmp(activityBoxMode, "on") == 0 ? 1 :
       (strcmp(activityBoxMode, "off") == 0 ? 2 : 0);
+    activity.autoStart = source["autoStart"] | false;
     loadActivityTiles(activity, activityIndex, source);
     loadActivityBindings(activity, source);
     for (JsonObjectConst step : source["steps"].as<JsonArrayConst>()) {
       appendRuntimeSequenceStep(activity.steps, activity.stepCount,
                                 &activity.deviceMask, step, doc);
       if (activity.stepCount >= MAX_ACTIVITY_STEPS) break;
+    }
+    // Not in deviceMask: these devices are not necessarily part of the activity.
+    for (JsonObjectConst step : source["leaveSteps"].as<JsonArrayConst>()) {
+      appendRuntimeSequenceStep(activity.leaveSteps, activity.leaveStepCount, nullptr, step, doc);
     }
   }
 }

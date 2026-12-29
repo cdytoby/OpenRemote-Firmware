@@ -2,6 +2,48 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 7.3.0 - 2026-12-29
+
+- An active device button only takes over the physical buttons that are assigned
+  on its device's page. The others keep what the activity assigned to them;
+  before, they did nothing.
+- One activity can be auto-active: it starts whenever the remote starts, with its
+  commands, as if it was tapped. Mark it in WebConfig 4.3.0 under Activities.
+  Waking up continues where the remote was, as before. After a crash the activity
+  opens without sending commands.
+- An activity can have a leave sequence: a macro that runs when you leave the activity.
+  Leaving no longer turns off devices by itself.
+- Entering another activity first runs the leave sequence of the old one. Its *Power Off*
+  is left out for devices that the new activity turns on with *Power On*.
+- Enter and leave sequences always send a device's own power commands. Only *Power On* and
+  *Power Off* depend on what the remote remembers.
+- *All Off* is now called *Leave activity*, no longer turns off devices, and can also be a button on the screen.
+- Devices with power memory have two more commands, *Power On* and *Power Off*. They send
+  the chosen command only if the device is not already on or off, and work on buttons and
+  in macros.
+- Links to another activity on an activity's page are no longer shown.
+- Up to 48 macros instead of 24.
+- Fixed: power memory did not work with a power command after the 128th of a device.
+- Fixed: Bluetooth commands removed in WebConfig came back, with their buttons on
+  the device's page and on the remote, at the next start or connection. Missing
+  commands are now only added when a TV is paired, or if the paired TV has no
+  Bluetooth device at all.
+- Commands added by pairing work at once instead of after the next restart.
+- Commands for Home Assistant, MQTT and Homebridge no longer hold up the remote. Buttons,
+  screen, infrared and Bluetooth keep working while one is being sent. The status bar
+  flashes when it is sent.
+- Only one of these commands is sent at a time; others are ignored meanwhile. Macros and
+  activities wait for their turn instead, and continue once a command is sent. How long
+  the remote tries is a setting in WebConfig, 10 seconds by default.
+- The remote no longer waits until Home Assistant has finished a command, such as a scene
+  with a slow device.
+- States shown on tiles are read in the background too.
+- Fixed: the remote could restart by itself after pressing Power several times while Home
+  Assistant did not answer. It missed the releases and took the presses for holding
+  Power for seven seconds.
+- Fixed: an upload to the remote's web address in the wrong format crashed it.
+  WebConfig itself never sends one.
+
 ## 7.2.1 - 2026-12-27
 
 - Fixed: every restart of Bluetooth, for example by opening WebConfig, lost about

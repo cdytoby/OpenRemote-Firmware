@@ -4,23 +4,13 @@
 #include <ArduinoJson.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <NetworkClientSecure.h>
 
 #include "integrations/live_state.h"
 #include "model/device.h"
 #include "model/runtime_storage.h"
 #include "network/network_stack.h"
-#include "network/wifi_profiles.h"
-#include "power/display_sleep.h"
-#include "settings/user_settings.h"
 #include "storage/psram_json_allocator.h"
-
-/* Home Assistant's direct polling holds the radio the same way, and is
-   declared here for the same reason: scheduleNetworkShutdown() and
-   serviceNetworkPower() sit far above where the rest of the HA code lives. */
-bool haDirectOwnsRadio = false;
-static uint32_t haPollNextMs = 0;
-static uint8_t haPollCursor = 0;
-static const char *haRefreshNow = nullptr;   // Entity to re-read at the next chance.
 
 /*
   Home Assistant.
@@ -61,8 +51,7 @@ bool homeAssistantConfigured() {
 
 /*
   One authorised request. Kept small deliberately: everything this build asks
-  of Home Assistant is either a connectivity check, the entity list, or a
-  service call.
+  of Home Assistant from WebConfig is a connectivity check or the entity list.
 */
 int homeAssistantRequest(const char *method, const String &path, const String &body,
                          String &response, String &error) {
@@ -120,34 +109,71 @@ static String homeAssistantCallBody(const DeviceCommand &command) {
   return text;
 }
 
-static bool callHomeAssistantDirect(const DeviceCommand &command) {
+static void useLogin(HTTPClient &http, const HomeAssistantCall &call) {
+  http.addHeader("Authorization", "Bearer " + call.token);
+  http.addHeader("Content-Type", "application/json");
+}
+
+// Without a limit of its own, an https:// handshake may take two minutes.
+static bool beginHomeAssistant(HTTPClient &http, NetworkClientSecure &secure,
+                               const HomeAssistantCall &call, uint32_t limitMs) {
+  http.setConnectTimeout(limitMs);
+  if (!call.url.startsWith("https://")) return http.begin(call.url);
+  secure.setInsecure();
+  secure.setHandshakeTimeout(max(1UL, (unsigned long)limitMs / 1000UL));
+  return http.begin(secure, call.url);
+}
+
+bool prepareHomeAssistantCall(const DeviceCommand &command, HomeAssistantCall &call) {
+  if (!homeAssistantConfigured()) {
+    Serial.println("Home Assistant: not set up");
+    return false;
+  }
+  if (!command.haEntityId || !command.haService) return false;
   String domain, action;
   if (!splitHomeAssistantService(command.haService, domain, action)) {
-    Serial.printf("Home Assistant: '%s' is not a domain.service\n",
-                  command.haService ? command.haService : "");
+    Serial.printf("Home Assistant: '%s' is not a domain.service\n", command.haService);
     return false;
   }
-  String response, error;
-  int status = homeAssistantRequest("POST", "/api/services/" + domain + "/" + action,
-                                    homeAssistantCallBody(command), response, error);
-  if (status >= 200 && status < 300 && command.haShowState) {
-    // Confirm from the server at the next service tick rather than assuming.
-    haRefreshNow = command.haEntityId;
-  } else {
-    scheduleNetworkShutdown();
-  }
-  if (status < 200 || status >= 300) {
-    Serial.printf("Home Assistant: %s on %s failed - %s\n", command.haService,
-                  command.haEntityId, error.c_str());
-    return false;
-  }
-  Serial.printf("Home Assistant: %s on %s ok\n", command.haService, command.haEntityId);
+  call.url = normaliseHomeAssistantUrl(haBaseUrl) + "/api/services/" + domain + "/" + action;
+  call.token = haToken;
+  call.body = homeAssistantCallBody(command);
   return true;
+}
+
+HomeAssistantCall homeAssistantStateCall(const String &entityId) {
+  return {normaliseHomeAssistantUrl(haBaseUrl) + "/api/states/" + entityId, haToken, ""};
+}
+
+/*
+  Home Assistant answers a scene only once every device in it is done, which can
+  take long. It finishes a command that it has started even if the connection
+  closes, so one second is enough: a wrong token or an unknown entity is answered
+  at once.
+*/
+static const uint16_t HOME_ASSISTANT_ANSWER_MS = 1000;
+
+bool sendHomeAssistantCall(const HomeAssistantCall &call, uint32_t limitMs, String &error) {
+  NetworkClientSecure secure;
+  HTTPClient http;
+  if (!beginHomeAssistant(http, secure, call, limitMs)) {
+    error = "The Home Assistant address is not valid";
+    return false;
+  }
+  http.setTimeout(HOME_ASSISTANT_ANSWER_MS);
+  useLogin(http, call);
+  int status = http.POST(call.body);
+  http.end();
+  if (status == HTTPC_ERROR_READ_TIMEOUT || (status >= 200 && status < 300)) return true;
+  if (status <= 0) error = "Home Assistant not reached (" + HTTPClient::errorToString(status) + ")";
+  else if (status == 401 || status == 403) error = "Home Assistant rejected the access token";
+  else error = String("Home Assistant returned HTTP ") + status;
+  return false;
 }
 
 /* Every entity a tile on any page wants to watch. Deduplicated, because an
    On and an Off button for the same light both report it. */
-static uint8_t collectHomeAssistantEntities(const char *entities[], uint8_t maximum) {
+uint8_t collectHomeAssistantEntities(const char *entities[], uint8_t maximum) {
   uint8_t count = 0;
   for (uint8_t d = 0; d < DEVICE_COUNT && count < maximum; d++) {
     for (uint16_t c = 0; c < devices[d].commandCount && count < maximum; c++) {
@@ -164,93 +190,40 @@ static uint8_t collectHomeAssistantEntities(const char *entities[], uint8_t maxi
   return count;
 }
 
-static void releaseHomeAssistantRadio() {
-  if (!haDirectOwnsRadio) return;
-  haDirectOwnsRadio = false;
-  scheduleNetworkShutdown();
-}
-
 /*
   Reads one entity's current state over REST.
 
   Filtered to the single field that matters: a light with a colour wheel
   reports a long attribute block, and none of it belongs on a 68px tile.
 */
-static bool pollHomeAssistantEntity(const char *entityId) {
-  if (!entityId || !entityId[0]) return false;
-  String response, error;
-  int status = homeAssistantRequest("GET", String("/api/states/") + entityId, "",
-                                    response, error);
+bool readHomeAssistantState(const HomeAssistantCall &call, const String &entityId, String &error) {
+  NetworkClientSecure secure;
+  HTTPClient http;
+  // Short, because a command that is started meanwhile waits for this.
+  if (!beginHomeAssistant(http, secure, call, 3000)) {
+    error = "The Home Assistant address is not valid";
+    return false;
+  }
+  http.setTimeout(3000);
+  useLogin(http, call);
+  int status = http.GET();
+  String response = status > 0 ? http.getString() : String();
+  http.end();
   if (status < 200 || status >= 300) {
-    Serial.printf("Home Assistant: could not read %s - %s\n", entityId, error.c_str());
+    error = "Could not read " + entityId + " from Home Assistant (" + status + ")";
     return false;
   }
   JsonDocument filter;
   filter["state"] = true;
   JsonDocument doc(&psramJsonAllocator);
-  if (deserializeJson(doc, response, DeserializationOption::Filter(filter))) return false;
-  const char *state = doc["state"] | "";
-  if (!state[0]) return false;
-  setLiveState(entityId, state);
-  return true;
-}
-
-/*
-  Keeps Home Assistant tiles current.
-
-  The remote polls, but only while the screen is awake: a tile nobody is
-  looking at is not worth the radio.
-*/
-void serviceHomeAssistantLive(uint32_t now) {
-  if (!homeAssistantConfigured()) {
-    releaseHomeAssistantRadio();
-    return;
+  const char *state = "";
+  if (!deserializeJson(doc, response, DeserializationOption::Filter(filter))) {
+    state = doc["state"] | "";
   }
-
-  const char *entities[MAX_LIVE_STATES];
-  uint8_t count = collectHomeAssistantEntities(entities, MAX_LIVE_STATES);
-  if (!count || displaySleeping) {
-    releaseHomeAssistantRadio();
-    return;
-  }
-
-  /* A tile the user just pressed jumps the queue - waiting out the rotation
-     to confirm a light came on reads as the button not having worked. */
-  if (haRefreshNow) {
-    const char *entityId = haRefreshNow;
-    haRefreshNow = nullptr;
-    if (WiFi.status() == WL_CONNECTED) {
-      pollHomeAssistantEntity(entityId);
-      return;
-    }
-  }
-
-  if (haPollNextMs && (int32_t)(now - haPollNextMs) < 0) return;
-  haPollNextMs = now + 2500UL;
-
-  if (WiFi.status() != WL_CONNECTED) {
-    if (!hasAnyWifiProfile()) return;
-    wifiOn = true;
-    ensureSelectedWifiProfile();
-    haDirectOwnsRadio = true;
-    networkShutdownAtMs = 0;
-    if (!ensureStationConnected(12000UL)) {
-      releaseHomeAssistantRadio();
-      haPollNextMs = now + 30000UL;
-      return;
-    }
-  }
-  haDirectOwnsRadio = true;
-  if (haPollCursor >= count) haPollCursor = 0;
-  pollHomeAssistantEntity(entities[haPollCursor]);
-  haPollCursor++;
-}
-
-bool transmitHomeAssistantCommand(const DeviceCommand &command) {
-  if (!homeAssistantConfigured()) {
-    Serial.println("Home Assistant: not set up");
+  if (!state[0]) {
+    error = "Home Assistant gave no state for " + entityId;
     return false;
   }
-  if (!command.haEntityId || !command.haService) return false;
-  return callHomeAssistantDirect(command);
+  setLiveState(entityId.c_str(), state);
+  return true;
 }

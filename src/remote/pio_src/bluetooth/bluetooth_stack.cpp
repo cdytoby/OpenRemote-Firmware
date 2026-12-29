@@ -54,6 +54,8 @@ BLEServer *bleServer = nullptr;
 static BLESecurity *bleSecurity = nullptr;
 
 volatile bool bleDeviceProvisionPending = false;
+// The connection came from the pairing window, not from a TV that reconnects.
+volatile bool bleNewPairing = false;
 
 void stopBluetoothRadio(const char *reason) {
   if (!bleReady || bleSuspended) return;
@@ -343,7 +345,12 @@ void serviceBluetooth(unsigned long now) {
   }
   if (bleDeviceProvisionPending) {
     bleDeviceProvisionPending = false;
-    if (!ensureBluetoothRuntimeDevice()) {
+    // Only pairing completes the commands of a device that exists. This also
+    // runs at every start and reconnect, which must not bring back the ones
+    // removed in WebConfig.
+    bool newPairing = bleNewPairing;
+    bleNewPairing = false;
+    if (!ensureBluetoothRuntimeDevice(newPairing)) {
       Serial.println("BLE HID: could not provision Chromecast runtime device");
     }
   }

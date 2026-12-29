@@ -5,7 +5,7 @@
 
 #include "bluetooth/bluetooth_hid.h"
 #include "control/activity_sequence.h"
-#include "control/all_off.h"
+#include "control/leave_activity.h"
 #include "control/held_commands.h"
 #include "hardware/pins.h"
 #include "input/physical_buttons.h"
@@ -43,6 +43,16 @@ static const uint8_t POWER_SWITCH_NUMBER = 17;
 void serviceHardwarePowerHold(unsigned long now) {
   if (!hardwarePowerHeld || hardwarePowerLongTriggered ||
       (uint32_t)(now - hardwarePowerPressedMs) < 7000UL) return;
+  // The release may still be unread, or lost: the keypad chip keeps only ten
+  // events while the loop is held up. So ask whether the button is down now.
+  uint8_t unreadEvents = 0;
+  uint8_t rowLevels = 0;
+  if (!tcaReadRegister(0x03, unreadEvents) || (unreadEvents & 0x0F) ||
+      !tcaReadRegister(0x14, rowLevels)) return;
+  if (rowLevels & 0x20) {   // ROW5, low while pressed
+    hardwarePowerHeld = false;
+    return;
+  }
   hardwarePowerLongTriggered = true;
   Serial.println("Hardware power held for seven seconds: rebooting");
   flushSettingsToCard();
@@ -51,15 +61,17 @@ void serviceHardwarePowerHold(unsigned long now) {
   ESP.restart();
 }
 
-// Who the physical buttons belong to: an open device page first, then the
-// activity's active device button, then the activity itself.
+// Who a physical button belongs to: an open device page first, then the
+// activity's active device button if that device has the button assigned, then
+// the activity itself.
 static PhysicalBinding *activePhysicalBinding(uint8_t buttonIndex) {
   if (activeDevice >= 0 && activeDevice < DEVICE_COUNT) {
     return &devices[activeDevice].physicalBindings[buttonIndex];
   }
   if (activeActivity < 0 || activeActivity >= ACTIVITY_COUNT) return nullptr;
   if (activeDeviceButton >= 0 && activeDeviceButton < DEVICE_COUNT) {
-    return &devices[activeDeviceButton].physicalBindings[buttonIndex];
+    PhysicalBinding &binding = devices[activeDeviceButton].physicalBindings[buttonIndex];
+    if (binding.assigned()) return &binding;
   }
   return &activities[activeActivity].physicalBindings[buttonIndex];
 }
@@ -200,8 +212,8 @@ void serviceKeypad(unsigned long now) {
                         heldVoiceSearchPhysicalKey, key);
           endVoiceSearchHold();
         }
-        if (binding && binding->allOff) {
-          handleHardwareAllOff();
+        if (binding && binding->leavesActivity) {
+          leaveActivity();
           continue;
         }
         if (binding && binding->macroIndex < MACRO_COUNT) {

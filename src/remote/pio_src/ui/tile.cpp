@@ -19,6 +19,7 @@
 #include "ui/device_button_tile.h"
 #include "ui/icon_cache.h"
 #include "ui/live_tiles.h"
+#include "ui/navigation.h"
 #include "ui/page_layout.h"
 #include "ui/page_ui.h"
 
@@ -41,6 +42,12 @@ static void tileEvent(lv_event_t *e) {
       toggleDeviceButton(binding->deviceButton);
       return;
     }
+    if (binding && binding->leavesActivity) {
+      // From loop(), once the finger is up: it rebuilds the page this tile is on.
+      pendingLeaveActivity = true;
+      lastWakeMs = millis();
+      return;
+    }
     if (binding && binding->macro) {
       activateMacro((uint8_t)(binding->macro - macros));
       return;
@@ -50,14 +57,16 @@ static void tileEvent(lv_event_t *e) {
       return;
     }
     Serial.printf("IR command: %s\n", binding->command->label);
-    transmitRuntimeCommand(binding->command);
+    if (transmitRuntimeCommand(binding->command) == RUNTIME_COMMAND_BUSY) {
+      Serial.println("Ignored: another Wi-Fi command is being sent");
+    }
     lastWakeMs = millis();
   }
 }
 
 void makeTile(uint8_t slot, const char *label, const char *iconPath, bool showText,
               uint8_t boxMode, bool repeat, DeviceCommand *command, Macro *macro,
-              uint8_t deviceButton) {
+              uint8_t deviceButton, bool leavesActivity) {
   uint8_t col = slot % 3;
   uint8_t row = slot / 3;
   bool showsLiveState = command &&
@@ -93,6 +102,7 @@ void makeTile(uint8_t slot, const char *label, const char *iconPath, bool showTe
     binding->command = command;
     binding->macro = macro;
     binding->deviceButton = deviceButton;
+    binding->leavesActivity = leavesActivity;
     binding->repeat = repeat;
   }
   lv_obj_add_event_cb(tile, tileEvent, LV_EVENT_ALL, binding);

@@ -4,6 +4,7 @@
 
 #include "bluetooth/bluetooth_connection.h"
 #include "bluetooth/bluetooth_pairing.h"
+#include "control/activity_sequence.h"
 #include "input/physical_buttons.h"
 #include "model/activity.h"
 #include "model/activity_lookup.h"
@@ -61,7 +62,8 @@ void findActivitiesUsingBluetooth() {
   for (uint8_t index = 0; index < ACTIVITY_COUNT; index++) {
     Activity &activity = activities[index];
     bool needed = bindingsNeedBluetooth(activity.physicalBindings) ||
-                  stepsNeedBluetooth(activity.steps, activity.stepCount);
+                  stepsNeedBluetooth(activity.steps, activity.stepCount) ||
+                  stepsNeedBluetooth(activity.leaveSteps, activity.leaveStepCount);
     for (uint8_t i = 0; i < DEVICE_COUNT && !needed; i++) {
       needed = (activity.deviceMask & (1UL << i)) && runtimeDeviceNeedsBluetooth(i);
     }
@@ -87,6 +89,8 @@ bool bluetoothActivitySessionRequired() {
   if (activeDevice >= 0 && runtimeDeviceNeedsBluetooth((uint8_t)activeDevice)) {
     return true;
   }
+  if (activitySequenceActive && nextQueuedStep < queuedLeaveEnd &&
+      stepsNeedBluetooth(queuedSteps + nextQueuedStep, queuedLeaveEnd - nextQueuedStep)) return true;
   return activeActivity >= 0 && activeActivity < ACTIVITY_COUNT &&
          activities[activeActivity].needsBluetooth;
 }

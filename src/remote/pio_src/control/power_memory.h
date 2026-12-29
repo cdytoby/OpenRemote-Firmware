@@ -14,4 +14,3 @@ extern uint8_t powerMemoryCount;
 
 bool rememberedDeviceOn(const Device &device);
 bool rememberDevicePower(Device &device, bool on);
-bool anyRememberedDeviceOn();

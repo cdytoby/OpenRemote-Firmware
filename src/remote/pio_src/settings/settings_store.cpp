@@ -93,6 +93,7 @@ static void describeSettings(JsonDocument &settings) {
   settings["bluetoothSleepEnabled"] = bluetoothSleepEnabled;
   settings["mqttEnabled"] = mqttEnabled;
   settings["homeAssistantEnabled"] = haEnabled;
+  settings["networkTimeoutSeconds"] = networkTimeoutSeconds;
   if (irNameOverrideCount) {
     JsonObject irNamesOut = settings["irDeviceNames"].to<JsonObject>();
     for (uint8_t i = 0; i < irNameOverrideCount; i++) {

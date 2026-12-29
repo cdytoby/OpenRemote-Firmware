@@ -16,6 +16,7 @@
 #include "hardware/pins.h"
 #include "infrared/ir_transceiver.h"
 #include "input/keypad.h"
+#include "integrations/network_commands.h"
 #include "model/device.h"
 #include "model/device_lookup.h"
 #include "model/runtime_storage.h"
@@ -201,6 +202,7 @@ void restoreDeepSleepRuntimeState(esp_sleep_wakeup_cause_t wakeCause) {
 }
 
 bool enterDeepPowerSleep(bool allowQrPage) {
+  if (networkTaskBusy()) return false;   // seconds at most
   if (!lis3dhReady || !raiseToWake ||
       (webConfigQrPageActive() && !allowQrPage) ||
       webConfigTransferBusy() ||

@@ -1,4 +1,4 @@
-// Tests for the physical buttons, macros on them, All Off, and the power memory. Run with run.py,
+// Tests for the physical buttons, macros on them, entering and leaving activities, and the power memory. Run with run.py,
 // which explains how the firmware's own code gets in here.
 #define ARDUINOJSON_ENABLE_ARDUINO_STRING 1
 #define ARDUINOJSON_ENABLE_ARDUINO_STREAM 0
@@ -6,6 +6,7 @@
 #define ARDUINOJSON_ENABLE_PROGMEM 0
 #include "Arduino.h"
 #include <ArduinoJson.h>
+#include <functional>
 
 int failures = 0;
 void check(bool ok, const char *what) {
@@ -17,6 +18,7 @@ void check(bool ok, const char *what) {
 struct {
   template <class... Values> void printf(const char *, Values...) {}
   void println(const char *) {}
+  void flush() {}
 } Serial;
 bool locked = false;
 int webControlMux;
@@ -36,10 +38,13 @@ unsigned long millis() { return clockMs; }
 void delay(unsigned long ms) { clockMs += ms; }
 
 const uint8_t MAX_RUNTIME_DEVICES = 24, PHYSICAL_BUTTON_COUNT = 24, MAX_ACTIVITY_STEPS = 32;
+const uint8_t DEVICE_COMMAND_NOT_ON_PAGE = 0xFF;
 struct DeviceCommand {
   char label[28];
   char id[48];
-  bool repeatDefault;
+  uint8_t slot;
+  bool repeatDefault, showText;
+  enum Kind : uint8_t { NONE, PARSED, HOMEASSISTANT, POWER_ON, POWER_OFF, LEAVE_ACTIVITY } kind;
 };
 #include "structs.inc"
 struct Device {
@@ -48,7 +53,7 @@ struct Device {
   DeviceCommand commands[8];
   PhysicalBinding physicalBindings[PHYSICAL_BUTTON_COUNT];
   uint8_t commandCount;
-  int8_t powerOnCommandIndex, powerOffCommandIndex;
+  int16_t powerOnCommandIndex, powerOffCommandIndex;
   bool powerTrackingConfigured, powerTrackingEnabled;
 };
 Device devices[MAX_RUNTIME_DEVICES];
@@ -61,27 +66,41 @@ bool runtimeDeviceNeedsBluetooth(uint8_t index) { return index == bluetoothDevic
 uint8_t DEVICE_COUNT, ACTIVITY_COUNT, MACRO_COUNT;
 int activeActivity, activeDevice, activeDeviceButton;
 bool activitySequenceActive;
-int8_t activitySequenceMacro;
-uint8_t activitySequenceActivity, activitySequenceStep;
+const uint8_t MAX_QUEUED_STEPS = 4 * MAX_ACTIVITY_STEPS;
+ActivityStep queue[MAX_QUEUED_STEPS + 1], *queuedSteps = queue;
+uint8_t queuedStepCount, queuedLeaveEnd, nextQueuedStep;
 unsigned long activitySequenceNextMs;
-uint32_t activitySequencePoweredOnMask;
+uint32_t activitySequencePoweredOnMask, activitySequenceNetworkTicket;
 
 std::string sent;   // the ids of the infrared commands, in order
-bool transmitIrCommand(DeviceCommand &command) {
+bool transmitIrCommand(const DeviceCommand &command) {
   sent += (sent.empty() ? "" : " ") + std::string(command.id);
   return true;
 }
 
-// The keypad: one event at a time.
-const int LOW = 0, PIN_TCA_INT = 8;
-bool tca8418Ready = true;
-uint8_t keyEvent = 0;
-int digitalRead(int) { return LOW; }
+// The keypad chip: it keeps 10 events, and loses any more until they are read.
+const int LOW = 0, HIGH = 1, PIN_TCA_INT = 8;
+bool tca8418Ready = true, powerDown;
+std::vector<uint8_t> keyEvents;
+void key(uint8_t event) {
+  if ((event & 0x7F) == 102) powerDown = event & 0x80;
+  if (keyEvents.size() < 10) keyEvents.push_back(event);
+}
+int digitalRead(int) { return keyEvents.empty() ? HIGH : LOW; }
 bool tcaReadRegister(uint8_t reg, uint8_t &value) {
-  value = reg == 3 ? 1 : keyEvent;
+  value = 0;
+  if (reg == 0x03) value = (uint8_t)keyEvents.size();
+  if (reg == 0x14) value = powerDown ? 0xDF : 0xFF;
+  if (reg == 0x04 && !keyEvents.empty()) {
+    value = keyEvents.front();
+    keyEvents.erase(keyEvents.begin());
+  }
   return true;
 }
 void clearTca8418Interrupts() {}
+int restarts;
+struct { void restart() { restarts++; } } ESP;
+void flushSettingsToCard() {}
 
 bool displaySleeping, settingsShowing;
 bool hardwarePowerHeld, hardwarePowerLongTriggered;
@@ -124,7 +143,32 @@ struct { String arg(const char *) { return requestBody; } } webServer;
 bool requestAuthorized() { return authorized; }
 void sendJson(int code, const char *) { answered = code; }
 
+// Commands over Wi-Fi: one at a time, sent when networkDone() says so.
+uint32_t networkTicket;
+std::string networkPowerDevice;
+bool networkPowerOn;
+bool isNetworkCommand(const DeviceCommand &command) { return command.kind == DeviceCommand::HOMEASSISTANT; }
+bool networkCommandPending(uint32_t ticket) { return ticket && ticket == networkTicket; }
+
 #include "buttons.inc"
+
+RuntimeCommandResult startNetworkCommand(const DeviceCommand &command, uint32_t *ticket,
+                                         const char *powerDeviceId, bool on) {
+  static uint32_t tickets = 0;
+  if (networkTicket) return RUNTIME_COMMAND_BUSY;
+  sent += (sent.empty() ? "" : " ") + std::string(command.id);
+  networkTicket = ++tickets;
+  if (ticket) *ticket = networkTicket;
+  networkPowerDevice = powerDeviceId ? powerDeviceId : "";
+  networkPowerOn = on;
+  return RUNTIME_COMMAND_SENT;
+}
+void networkDone(bool ok = true) {
+  networkTicket = 0;
+  if (ok && !networkPowerDevice.empty()) {
+    rememberDevicePower(*findRuntimeDevice(networkPowerDevice.c_str()), networkPowerOn);
+  }
+}
 
 void beginHeldIrCommand(DeviceCommand *command, bool) {
   if (command) transmitRuntimeCommand(command);
@@ -157,6 +201,10 @@ void setUp() {
   loadPowerTracking(&devices[0], page.as<JsonObjectConst>());
   deserializeJson(page, R"({"powerTracking":{"enabled":true,"onCommandId":"bar1","offCommandId":"bar1"}})");
   loadPowerTracking(&devices[1], page.as<JsonObjectConst>());
+  deserializeJson(page, R"([
+    {"deviceId":"tv","powerTracking":{"enabled":true,"onCommandId":"tv1","offCommandId":"tv2"}},
+    {"deviceId":"bar","powerTracking":{"enabled":true,"onCommandId":"bar1","offCommandId":"bar1"}}])");
+  loadExtraDeviceCommands(page.as<JsonArrayConst>());
   ACTIVITY_COUNT = MACRO_COUNT = 1;
   activities[0] = {};
   for (PhysicalBinding &binding : activities[0].physicalBindings) binding = {0xFF, 0xFF, false, 0xFF, false};
@@ -179,9 +227,9 @@ void bindDevice(int index, const char *bindings) {
 const uint8_t POWER = 102, VOLUME_UP = 33;   // what the keypad chip calls them
 std::string press(uint8_t key) {
   sent.clear();
-  keyEvent = key | 0x80;
+  ::key(key | 0x80);
   serviceKeypad(clockMs);
-  keyEvent = key;
+  ::key(key);
   serviceKeypad(clockMs);
   while (activitySequenceActive) {
     clockMs += 200;
@@ -198,14 +246,121 @@ void testButtons() {
   bindActivity(R"({"Power":{"type":"command","deviceId":"bar","commandId":"bar1"}})");
   check(press(POWER) == "bar1" && activeActivity == 0, "Power sends the command it is assigned to");
   hardwarePowerHeld = false;
-  keyEvent = POWER | 0x80;
+  key(POWER | 0x80);
   serviceKeypad(clockMs);
   check(hardwarePowerHeld && hardwarePowerPressedMs == clockMs, "holding Power is still timed for the restart");
-  keyEvent = POWER;
+  key(POWER);
   serviceKeypad(clockMs);
   check(!hardwarePowerHeld, "until it is released");
   settingsShowing = true;
   check(press(POWER) == "", "buttons send nothing while Settings is open");
+}
+
+// The remote's loop, as far as it concerns the keypad.
+void runLoop(unsigned long ms) {
+  for (unsigned long end = clockMs + ms; clockMs < end; clockMs += 10) {
+    unsigned long now = clockMs;
+    serviceKeypad(now);
+    serviceHardwarePowerHold(now);
+  }
+}
+void testPowerHold() {
+  setUp();
+  activeActivity = 0;
+  bindActivity(R"({"Power":{"type":"command","deviceId":"bar","commandId":"bar1"},
+                   "Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  restarts = 0;
+  key(POWER | 0x80);
+  runLoop(6500);
+  check(restarts == 0, "holding Power for less than seven seconds does not restart");
+  runLoop(1000);
+  check(restarts == 1, "holding it for seven seconds does");
+  key(POWER);
+  runLoop(100);
+
+  // Something else holds up the loop meanwhile, and the chip loses events.
+  for (int more = 1; more <= 7; more++) {
+    restarts = 0;
+    key(POWER | 0x80);
+    serviceKeypad(clockMs);
+    key(POWER);
+    for (int i = 0; i < more; i++) { key(POWER | 0x80); key(POWER); }
+    clockMs += 10000;
+    runLoop(20000);
+    check(restarts == 0, ("pressing Power " + std::to_string(more) +
+                          " more times while the remote is held up does not restart").c_str());
+  }
+  check(press(VOLUME_UP) == "bar2" && press(POWER) == "bar1", "the next press works again");
+
+  restarts = 0;
+  key(POWER | 0x80);
+  serviceKeypad(clockMs);
+  clockMs += 10000;
+  runLoop(100);
+  check(restarts == 1, "holding Power meanwhile still restarts");
+  key(POWER);
+  runLoop(100);
+}
+
+// The TV's commands go over Wi-Fi, the soundbar's are infrared.
+void testNetworkCommands() {
+  setUp();
+  networkTicket = 0;
+  for (int i = 0; i < 3; i++) devices[0].commands[i].kind = DeviceCommand::HOMEASSISTANT;
+  activeActivity = 0;
+  bindActivity(R"({"Power":{"type":"command","deviceId":"tv","commandId":"tv3"},
+                   "Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  check(press(POWER) == "tv3", "a command over Wi-Fi is started");
+  check(press(POWER) == "" && press(POWER) == "", "pressing it again is ignored while it is being sent");
+  check(press(VOLUME_UP) == "bar2", "infrared works meanwhile");
+  networkDone(false);
+  check(press(POWER) == "tv3", "and once it is done, or has failed, the button works again");
+
+  sent.clear();
+  activateMacro(0);   // tv3, then bar2
+  auto wait = [](unsigned long ms) {
+    for (unsigned long end = clockMs + ms; clockMs < end; clockMs += 50) serviceActivitySequence(clockMs);
+  };
+  wait(3000);
+  check(sent == "", "a macro waits for the command that is being sent, instead of skipping its step");
+  networkDone();
+  wait(3000);
+  check(sent == "tv3", "then sends its own, and waits until that is sent");
+  networkDone();
+  wait(3000);
+  check(sent == "tv3 bar2" && !activitySequenceActive, "before it continues");
+
+  macros[0].steps[0] = {ActivityStep::COMMAND, 0, 2, 0, false};
+  macros[0].steps[1] = {ActivityStep::DELAY, 0, 0xFF, 2000, false};
+  macros[0].steps[2] = {ActivityStep::COMMAND, 1, 1, 0, false};
+  macros[0].stepCount = 3;
+  sent.clear();
+  activateMacro(0);
+  wait(5000);
+  networkDone();
+  wait(1500);
+  check(sent == "tv3", "a delay starts when the command is sent");
+  wait(1000);
+  check(sent == "tv3 bar2", "and then the macro goes on");
+
+  sent.clear();
+  activateMacro(0);
+  wait(100);
+  macros[0].steps[0] = {ActivityStep::COMMAND, 1, 0, 0, false};
+  macros[0].stepCount = 1;
+  activateMacro(0);
+  check(sent == "tv3 bar1", "a new macro does not wait for the one it replaces");
+  networkDone();
+
+  DeviceCommand *powerOn = findRuntimeCommand(&devices[0], "power:on");
+  sent.clear();
+  transmitRuntimeCommand(powerOn);
+  check(sent == "tv1" && !rememberedDeviceOn(devices[0]), "Power On over Wi-Fi is remembered only once it is sent");
+  networkDone(false);
+  check(!rememberedDeviceOn(devices[0]), "and not if that fails");
+  transmitRuntimeCommand(powerOn);
+  networkDone();
+  check(rememberedDeviceOn(devices[0]), "but if it works, it is");
 }
 
 void testMacros() {
@@ -219,13 +374,155 @@ void testMacros() {
   check(press(POWER) == "tv3 bar2", "a macro works on a button of a device too");
 }
 
-void testAllOff() {
+void testDeviceButton() {
+  setUp();
+  activeActivity = 0;
+  bindActivity(R"({"Power":{"type":"command","deviceId":"bar","commandId":"bar1"},
+                   "Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  bindDevice(0, R"({"Power":{"type":"command","deviceId":"tv","commandId":"tv2"}})");
+  activeDeviceButton = 0;
+  check(press(POWER) == "tv2", "an active device button takes over the buttons its device has assigned");
+  check(press(VOLUME_UP) == "bar2", "and leaves the others to the activity");
+  bindDevice(0, R"({"Volume Up":{"type":"macro","macroId":"m1"}})");
+  check(press(VOLUME_UP) == "tv3 bar2", "a macro on the device counts as assigned");
+  activeDeviceButton = -1;
+  check(press(POWER) == "bar1", "tapping it again gives the activity its buttons back");
+  setUp();
+  activeActivity = 0;
+  bindActivity(R"({"Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  bindDevice(0, R"({"Volume Up":{"type":"command","deviceId":"tv","commandId":"removed"}})");
+  activeDeviceButton = 0;
+  check(press(VOLUME_UP) == "bar2", "a button whose command was removed counts as unassigned");
+  activeDevice = 0;
+  check(press(VOLUME_UP) == "", "an open device page never uses the activity's buttons");
+}
+
+void testAutoStart() {
+  setUp();
+  check(findAutoStartActivity() == -1, "no activity starts with the remote unless one is marked");
+  activities[1] = activities[0];
+  ACTIVITY_COUNT = 2;
+  activities[1].autoStart = true;
+  check(findAutoStartActivity() == 1, "the marked one does");
+  activities[1].steps[0] = {ActivityStep::COMMAND, 0, 3, 0, false};   // Power On
+  activities[1].stepCount = 1;
+  queueActivitySequences(-1, 1);
+  serviceActivitySequence(clockMs);
+  check(sent == "tv1" && rememberedDeviceOn(devices[0]), "and turns its devices on");
+}
+
+// Lets a running sequence finish.
+std::string rest() {
+  while (activitySequenceActive) {
+    clockMs += 200;
+    serviceActivitySequence(clockMs);
+  }
+  return sent;
+}
+uint8_t commandIndex(int device, const char *id) {
+  return (uint8_t)(findRuntimeCommand(&devices[device], id) - devices[device].commands);
+}
+void testPowerCommands() {
+  setUp();
+  check(devices[0].commandCount == 5 && commandIndex(0, "power:on") == 3 && commandIndex(0, "power:off") == 4,
+        "a device with power memory has Power On and Power Off");
+  check(devices[0].commands[3].slot == DEVICE_COMMAND_NOT_ON_PAGE, "which its page shows only if they are placed there");
+  activeActivity = 0;
+  bindActivity(R"({"Power":{"type":"command","deviceId":"bar","commandId":"power:on"},
+                   "Volume Up":{"type":"command","deviceId":"bar","commandId":"power:off"}})");
+  check(press(POWER) == "bar1" && rememberedDeviceOn(devices[1]), "Power On sends the chosen command and remembers it");
+  check(press(POWER) == "", "and sends nothing while the device is on");
+  check(press(VOLUME_UP) == "bar1" && !rememberedDeviceOn(devices[1]), "Power Off turns it off with the same command");
+  check(press(VOLUME_UP) == "", "and sends nothing while the device is off");
+  macros[0].steps[0] = {ActivityStep::COMMAND, 0, commandIndex(0, "power:on"), 0, false};
+  macros[0].steps[1] = {ActivityStep::DELAY, 0, 0xFF, 5000, true};
+  macros[0].steps[2] = {ActivityStep::COMMAND, 1, 1, 0, false};
+  macros[0].stepCount = 3;
+  sent.clear();
+  unsigned long start = clockMs;
+  activateMacro(0);
+  check(rest() == "tv1 bar2" && clockMs - start >= 5000, "they work in a macro, which then waits for the device");
+  sent.clear();
+  start = clockMs;
+  activateMacro(0);
+  check(rest() == "bar2" && clockMs - start < 5000, "and does not send or wait if it was already on");
+
+  setUp();
+  DEVICE_COUNT = 0;
+  addDevice("tv", {"On", "Off"});
+  JsonDocument pages;
+  deserializeJson(pages, R"([{"deviceId":"tv","powerTracking":{"enabled":true,"onCommandId":"tv1","offCommandId":""},
+    "items":[{"type":"button","action":"allOff"},{"type":"button","action":"allOff"}]}])");
+  loadExtraDeviceCommands(pages.as<JsonArrayConst>());
+  check(devices[0].commandCount == 4 && !findRuntimeCommand(&devices[0], "power:off") &&
+        findRuntimeCommand(&devices[0], "leave:activity"), "a device gets only the extra commands it can use");
+  DEVICE_COUNT = 0;
+  addDevice("tv", {"On", "Off"});
+  deserializeJson(pages, R"([{"deviceId":"tv","powerTracking":{"enabled":false,"onCommandId":"tv1","offCommandId":"tv2"}}])");
+  loadExtraDeviceCommands(pages.as<JsonArrayConst>());
+  check(devices[0].commandCount == 2, "and none without power memory");
+}
+
+ActivityStep sends(int device, const char *id) {
+  return {ActivityStep::COMMAND, (uint8_t)device, commandIndex(device, id), 0, false};
+}
+void change(int from, int to) {
+  queueActivitySequences(from, to);
+  serviceActivitySequence(clockMs);
+}
+void testLeaveSequence() {
   setUp();
   activeActivity = 0;
   bindActivity(R"({"Power":{"type":"allOff"}})");
   rememberDevicePower(devices[0], true);
-  check(press(POWER) == "tv2", "All Off turns off only the devices that are on");
-  check(activeActivity == -1 && !anyRememberedDeviceOn(), "leaves the activity, and remembers them as off");
+  check(press(POWER) == "" && activeActivity == -1, "without a leave sequence, leaving sends nothing");
+  check(rememberedDeviceOn(devices[0]), "and leaves the devices on");
+  activeActivity = 0;
+  activities[0].leaveSteps[0] = sends(0, "power:off");
+  activities[0].leaveSteps[1] = sends(1, "power:off");
+  activities[0].leaveSteps[2] = sends(1, "bar1");
+  activities[0].leaveStepCount = 3;
+  check(press(POWER) == "tv2 bar1" && activeActivity == -1, "a leave sequence runs, Power Off only where it is needed");
+  check(!rememberedDeviceOn(devices[0]), "and is remembered");
+  check(press(POWER) == "", "with no activity open, there is nothing to leave");
+}
+
+void testChangeActivity() {
+  setUp();
+  ACTIVITY_COUNT = 2;
+  activities[1] = activities[0];
+  activities[0].leaveSteps[0] = sends(0, "power:off");
+  activities[0].leaveSteps[1] = sends(1, "power:off");
+  activities[0].leaveSteps[2] = sends(0, "tv3");
+  activities[0].leaveStepCount = 3;
+  activities[1].steps[0] = sends(0, "power:on");
+  activities[1].steps[1] = sends(1, "bar2");
+  activities[1].stepCount = 2;
+  rememberDevicePower(devices[0], true);
+  rememberDevicePower(devices[1], true);
+  change(0, 1);
+  check(rest() == "bar1 tv3 bar2", "changing the activity leaves the old one, then enters the new one");
+  check(rememberedDeviceOn(devices[0]) && !rememberedDeviceOn(devices[1]), "a device both use stays on");
+  rememberDevicePower(devices[0], false);
+  sent.clear();
+  change(0, 1);
+  check(rest() == "tv3 tv1 bar2", "and is turned on if it was off");
+
+  rememberDevicePower(devices[1], true);
+  sent.clear();
+  change(0, 1);   // sends the first step, the soundbar's Power Off
+  change(1, -1);
+  check(rest() == "bar1 tv3", "a quick second change finishes leaving, and does not finish entering");
+  sent.clear();
+  change(0, 1);
+  activateMacro(0);
+  check(rest() == "tv3 tv3 bar2", "and so does a macro");
+
+  activities[0].leaveStepCount = activities[1].stepCount = MAX_ACTIVITY_STEPS;
+  for (ActivityStep &step : activities[0].leaveSteps) step = sends(1, "bar2");
+  for (ActivityStep &step : activities[1].steps) step = sends(1, "bar2");
+  for (int i = 0; i < 10; i++) queueActivitySequences(0, 1);
+  check(queuedStepCount == MAX_QUEUED_STEPS, "too many quick changes do not write past the end");
 }
 
 void testAutomaticAssignment() {
@@ -238,8 +535,7 @@ void testAutomaticAssignment() {
   applySmartRuntimeBindings(devices[1]);
   activeDevice = 1;
   check(press(VOLUME_UP) == "tv3 bar2", "but not a button that has a macro");
-  rememberDevicePower(devices[0], true);
-  check(press(POWER) == "tv2", "or All Off");
+  check(press(POWER) == "" && activeDevice == -1, "or leaves the activity");
 }
 
 int correct(const char *body) {
@@ -260,11 +556,11 @@ void testPowerMemory() {
   check(poweredOn() == "[]", "the status lists no device while none is on");
   check(correct(R"({"deviceId":"tv","on":true})") == 200 && poweredOn() == R"(["tv"])", "Mark ON is remembered");
   check(sent == "", "and sends nothing to the device");
-  check(transmitRuntimeCommand(&devices[0].commands[0], 1) == RUNTIME_COMMAND_SKIPPED,
-        "an activity then does not turn it on again");
+  check(transmitRuntimeCommand(&devices[0].commands[3]) == RUNTIME_COMMAND_SKIPPED,
+        "Power On then does not turn it on again");
   check(correct(R"({"deviceId":"tv","on":false})") == 200 && poweredOn() == "[]", "Mark OFF is remembered");
-  check(transmitRuntimeCommand(&devices[0].commands[0], 1) == RUNTIME_COMMAND_SENT && poweredOn() == R"(["tv"])",
-        "an activity then turns it on");
+  check(transmitRuntimeCommand(&devices[0].commands[3]) == RUNTIME_COMMAND_SENT && poweredOn() == R"(["tv"])",
+        "Power On then turns it on");
   check(correct(R"({"deviceId":"new","on":true})") == 404, "an unknown device is refused");
   check(correct(R"({"deviceId":"tv"})") == 400 && correct("no JSON") == 400, "and so is an invalid request");
   authorized = false;
@@ -315,6 +611,10 @@ void testBluetoothActivities() {
   bindActivity(R"({"Power":{"type":"macro","macroId":"m1"}})");
   check(needsBluetooth(), "and so does one on a physical button");
   start();
+  activities[0].leaveSteps[0] = {ActivityStep::COMMAND, 1, 1, 0, false};
+  activities[0].leaveStepCount = 1;
+  check(needsBluetooth(), "and one that runs on leaving");
+  start();
   addTile(Tile::DEVICE, 0);
   check(!needsBluetooth(), "a device button for an infrared device does not");
   bindDevice(0, R"({"Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
@@ -350,8 +650,14 @@ int main() {
   testDeviceLimit();
   testBluetoothActivities();
   testButtons();
+  testPowerHold();
+  testNetworkCommands();
   testMacros();
-  testAllOff();
+  testDeviceButton();
+  testAutoStart();
+  testPowerCommands();
+  testLeaveSequence();
+  testChangeActivity();
   testAutomaticAssignment();
   testPowerMemory();
   testPowerSettings();

@@ -6,6 +6,7 @@
 #include "control/command_dispatch.h"
 #include "control/power_memory.h"
 #include "infrared/ir_signal_parser.h"
+#include "integrations/network_commands.h"
 #include "model/device.h"
 #include "model/device_lookup.h"
 #include "util/display_text.h"
@@ -130,9 +131,27 @@ void handleCommandTest() {
     sendJson(404, "{\"ok\":false,\"error\":\"Device command was not found\"}");
     return;
   }
-  if (transmitRuntimeCommand(command) != RUNTIME_COMMAND_SENT) {
+  uint32_t networkTicket = 0;
+  RuntimeCommandResult result = transmitRuntimeCommand(command, &networkTicket);
+  if (result == RUNTIME_COMMAND_BUSY) {
+    sendJson(409, "{\"ok\":false,\"error\":\"The remote is still sending another command\"}");
+    return;
+  }
+  String networkError;
+  if (networkTicket && !waitForNetworkCommand(networkTicket, networkError)) {
+    JsonDocument response;
+    response["ok"] = false;
+    response["error"] = networkError;
+    String body;
+    serializeJson(response, body);
+    sendJson(502, body);
+    return;
+  }
+  if (result == RUNTIME_COMMAND_FAILED) {
     sendJson(422, "{\"ok\":false,\"error\":\"This command cannot be transmitted by the installed firmware\"}");
     return;
   }
-  sendJson(200, "{\"ok\":true,\"sent\":true}");
+  // Not sent: the device is already remembered as on or off.
+  sendJson(200, result == RUNTIME_COMMAND_SENT ? "{\"ok\":true,\"sent\":true}"
+                                               : "{\"ok\":true,\"sent\":false}");
 }

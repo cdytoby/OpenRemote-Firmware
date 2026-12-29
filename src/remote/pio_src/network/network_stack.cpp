@@ -7,8 +7,7 @@
 #include "bluetooth/bluetooth_demand.h"
 #include "bluetooth/bluetooth_stack.h"
 #include "clock/wall_clock.h"
-#include "input/keypad.h"
-#include "integrations/home_assistant.h"
+#include "integrations/network_commands.h"
 #include "model/runtime_pages.h"
 #include "network/setup_access_point.h"
 #include "network/wifi_profiles.h"
@@ -38,10 +37,11 @@ void scheduleNetworkShutdown(uint32_t delayMs) {
     (settingsView == SETTINGS_WIFI || settingsView == SETTINGS_WIFI_PASSWORD ||
      settingsView == SETTINGS_WIFI_QR);
   if (wifiUiActive || ntpSyncPending || wifiScanPending || wifiConnectPending) return;
-  if (weatherOwnsRadio || haDirectOwnsRadio) return;
+  if (weatherOwnsRadio || networkCommandsNeedRadio()) return;
   networkShutdownAtMs = millis() + delayMs;
 }
 
+// Waits, so only the web server uses it.
 bool ensureStationConnected(uint32_t timeoutMs) {
   if (WiFi.status() == WL_CONNECTED) return true;
   if (!wifiOn || !hasSelectedWifiProfile()) return false;
@@ -49,8 +49,6 @@ bool ensureStationConnected(uint32_t timeoutMs) {
   unsigned long started = millis();
   while (WiFi.status() != WL_CONNECTED &&
          (uint32_t)(millis() - started) < timeoutMs) {
-    serviceKeypad(millis());
-    serviceHardwarePowerHold(millis());
     delay(20);
   }
   return WiFi.status() == WL_CONNECTED;
@@ -65,7 +63,7 @@ void serviceNetworkPower(unsigned long now) {
     (settingsView == SETTINGS_WIFI || settingsView == SETTINGS_WIFI_PASSWORD ||
      settingsView == SETTINGS_WIFI_QR);
   if (!wifiUiActive && !ntpSyncPending && !wifiScanPending && !wifiConnectPending &&
-      !weatherOwnsRadio && !haDirectOwnsRadio) {
+      !weatherOwnsRadio && !networkCommandsNeedRadio()) {
     if (bluetoothActivitySessionRequired()) parkNetworkStackForBle();
     else stopNetworkStack();
   }

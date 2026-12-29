@@ -59,6 +59,12 @@ void loadActivitiesPage(JsonArrayConst configuredPages) {
   }
 }
 
+static const char LEAVE_COMMAND_ID[] = "leave:activity";
+
+static bool leavesActivity(JsonObjectConst item) {
+  return strcmp(item["action"] | "", "allOff") == 0;
+}
+
 static void loadPowerTracking(Device *device, JsonObjectConst page) {
   JsonObjectConst powerTracking = page["powerTracking"].as<JsonObjectConst>();
   if (!powerTracking.isNull()) {
@@ -68,9 +74,43 @@ static void loadPowerTracking(Device *device, JsonObjectConst page) {
   if (device->powerTrackingEnabled) {
     DeviceCommand *powerOn = findRuntimeCommand(device, powerTracking["onCommandId"] | "");
     DeviceCommand *powerOff = findRuntimeCommand(device, powerTracking["offCommandId"] | "");
-    if (powerOn) device->powerOnCommandIndex = (int8_t)(powerOn - device->commands);
-    if (powerOff) device->powerOffCommandIndex = (int8_t)(powerOff - device->commands);
+    if (powerOn) device->powerOnCommandIndex = (int16_t)(powerOn - device->commands);
+    if (powerOff) device->powerOffCommandIndex = (int16_t)(powerOff - device->commands);
     device->powerTrackingEnabled = powerOn || powerOff;
+  }
+}
+
+static void addExtraCommand(Device *device, const char *id, const char *label,
+                            DeviceCommand::Kind kind) {
+  if (findRuntimeCommand(device, id)) return;
+  DeviceCommand &command = device->commands[device->commandCount++];
+  strlcpy(command.id, id, sizeof(command.id));
+  strlcpy(command.label, label, sizeof(command.label));
+  command.kind = kind;
+  command.slot = DEVICE_COMMAND_NOT_ON_PAGE;
+  command.showText = true;
+}
+
+// Runs before anything that can refer to a command is loaded. WebConfig uses
+// the same ids.
+void loadExtraDeviceCommands(JsonArrayConst configuredPages) {
+  for (JsonObjectConst page : configuredPages) {
+    Device *device = findRuntimeDevice(page["deviceId"] | "");
+    if (!device) continue;
+    loadPowerTracking(device, page);
+    if (device->powerTrackingEnabled) {
+      if (device->powerOnCommandIndex >= 0) {
+        addExtraCommand(device, "power:on", "Power On", DeviceCommand::POWER_ON);
+      }
+      if (device->powerOffCommandIndex >= 0) {
+        addExtraCommand(device, "power:off", "Power Off", DeviceCommand::POWER_OFF);
+      }
+    }
+    for (JsonObjectConst item : page["items"].as<JsonArrayConst>()) {
+      if (!leavesActivity(item)) continue;
+      addExtraCommand(device, LEAVE_COMMAND_ID, "Leave activity", DeviceCommand::LEAVE_ACTIVITY);
+      break;
+    }
   }
 }
 
@@ -118,7 +158,8 @@ static void loadDevicePageItems(Device *device, JsonObjectConst page) {
       if (widgetShowsElement(widgetKind, widgetCustom, WIDGET_WEATHER)) weatherWidgetPlaced = true;
       continue;
     }
-    DeviceCommand *command = findRuntimeCommand(device, item["commandId"] | "");
+    DeviceCommand *command = findRuntimeCommand(device, leavesActivity(item)
+      ? LEAVE_COMMAND_ID : (item["commandId"] | ""));
     uint8_t itemSlot = constrain((int)(item["slot"] | slotCursor), 0, 254);
     if (slotCursor < 254) slotCursor++;
     if (!command) continue;
@@ -141,7 +182,7 @@ static void loadDeviceBindings(Device *device, JsonObjectConst page) {
     if (buttonIndex < 0) continue;
     JsonObjectConst binding = pair.value().as<JsonObjectConst>();
     if (strcmp(binding["type"] | "", "allOff") == 0) {
-      device->physicalBindings[buttonIndex].allOff = true;
+      device->physicalBindings[buttonIndex].leavesActivity = true;
       continue;
     }
     if (strcmp(binding["type"] | "", "macro") == 0) {
@@ -175,7 +216,6 @@ void loadDevicePages(JsonArrayConst configuredPages, bool *smartBindingsApplied)
     // folded too.
     if (displayName[0]) copyDisplayTextAscii(displayName, device->name, sizeof(device->name));
     strlcpy(device->themePath, page["themePath"] | "", sizeof(device->themePath));
-    loadPowerTracking(device, page);
     loadDevicePageItems(device, page);
     loadDeviceBindings(device, page);
   }

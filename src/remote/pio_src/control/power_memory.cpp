@@ -38,10 +38,3 @@ bool rememberDevicePower(Device &device, bool on) {
   Serial.printf("Power memory: %s is %s\n", device.name, on ? "on" : "off");
   return true;
 }
-
-bool anyRememberedDeviceOn() {
-  for (uint8_t i = 0; i < powerMemoryCount; i++) {
-    if (powerMemory[i].on) return true;
-  }
-  return false;
-}

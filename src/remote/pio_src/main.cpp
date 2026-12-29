@@ -37,6 +37,7 @@
 #include "clock/wall_clock.h"
 #include "control/activity_sequence.h"
 #include "control/held_commands.h"
+#include "control/leave_activity.h"
 #include "core/version.h"
 #include "display/backlight.h"
 #include "display/display_drivers.h"
@@ -51,10 +52,11 @@
 #include "input/tca8418.h"
 #include "input/touch_controller.h"
 #include "input/touch_input.h"
-#include "integrations/home_assistant.h"
 #include "integrations/live_state.h"
-#include "integrations/mqtt.h"
+#include "integrations/network_commands.h"
 #include "irdb/irdb_metadata.h"
+#include "model/activity.h"
+#include "model/activity_lookup.h"
 #include "model/runtime_config.h"
 #include "model/runtime_pages.h"
 #include "model/runtime_storage.h"
@@ -166,7 +168,7 @@ void setup() {
 
   printBootBanner(bootWakeCause);
 
-  if (!allocateRuntimeStorage()) {
+  if (!allocateRuntimeStorage() || !allocateNetworkCommands()) {
     while (true) delay(1000);
   }
 
@@ -223,10 +225,15 @@ void setup() {
   const DisplayConfiguration startedDisplay = currentDisplayConfiguration();
   bool runtimeConfigLoaded = loadRuntimeConfig();
   restartIfDisplayChanged(startedDisplay);
-  // Refresh an existing bonded Android TV device immediately so newly added
-  // HID commands are visible in WebConfig without first opening a BLE page.
+  // A paired TV without a device gets one immediately, so that it is visible
+  // in WebConfig without first opening a BLE page.
   if (bleBonded) bleDeviceProvisionPending = true;
   restoreDeepSleepRuntimeState(bootWakeCause);
+  // Waking from deep sleep continues where the remote was; only a real start
+  // opens the auto-active activity.
+  int8_t autoStartActivity =
+    bootWakeCause == ESP_SLEEP_WAKEUP_UNDEFINED ? findAutoStartActivity() : -1;
+  if (autoStartActivity >= 0) activeActivity = autoStartActivity;
   Serial.printf("Touch 0x38: %s\n", touchFound ? "found" : "not found");
   Serial.printf("LIS3DH 0x19: %s\n", lis3dhReady ? "ready" : "not found");
   Serial.printf("SD storage: %s\n", sdReady ? "ready" : "unavailable");
@@ -316,6 +323,12 @@ void setup() {
   if (clockUseInternetTime &&
       (bootWakeCause != ESP_SLEEP_WAKEUP_EXT1 || time(nullptr) < 1700000000)) {
     requestInternetTimeSync();
+  }
+  // Not after a crash: what is on was forgotten, so a Power command could turn
+  // off what is being used.
+  if (autoStartActivity >= 0) {
+    Serial.printf("Auto-active activity: %s\n", activities[autoStartActivity].name);
+    if (!resetWasCrash(esp_reset_reason())) queueActivitySequences(-1, autoStartActivity);
   }
   if (scheduledNtpWake) {
     lastWakeMs = millis() - (uint32_t)deepSleepMinutes * 60UL * 1000UL;
@@ -415,7 +428,12 @@ static void servicePendingUiChanges() {
   if (pendingActivityOpen >= 0 && pageUiSettled) {
     int8_t activityIndex = pendingActivityOpen;
     pendingActivityOpen = -1;
-    LOOP_TIMED("activateActivity", activateActivity((uint8_t)activityIndex));
+    LOOP_TIMED("enterActivity", enterActivity((uint8_t)activityIndex));
+  }
+
+  if (pendingLeaveActivity && pageUiSettled) {
+    pendingLeaveActivity = false;
+    LOOP_TIMED("leaveActivity", leaveActivity());
   }
 
   if (pendingUiRefresh && pageUiSettled) {
@@ -551,8 +569,7 @@ void loop() {
   serviceSettingsBatteryCard(now);
   if (!displaySleeping) LOOP_TIMED("serviceWidgets", serviceWidgets(now));
   LOOP_TIMED("serviceWeatherWidget", serviceWeatherWidget(now));
-  LOOP_TIMED("serviceMqtt", serviceMqtt(now));
-  LOOP_TIMED("serviceHomeAssistantLive", serviceHomeAssistantLive(now));
+  LOOP_TIMED("serviceNetworkCommands", serviceNetworkCommands(millis()));
   if (liveStateDirty && !displaySleeping) {
     liveStateDirty = false;
     LOOP_TIMED("refreshLiveTiles", refreshLiveTiles());
@@ -570,7 +587,7 @@ void loop() {
     pendingBluetoothApply = false;
     applyBluetoothState();
   }
-  // All Off, for one, opens another page without closing WebConfig, which would
+  // Leaving an activity, for one, opens another page without closing WebConfig, which would
   // keep running and hold Bluetooth off.
   if (settingsView == SETTINGS_WIFI_QR && !webConfigQrPageActive()) {
     openSettingsView(SETTINGS_HOME);

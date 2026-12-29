@@ -21,23 +21,23 @@ DeviceCommand *findRuntimeCommand(Device *device, const char *id) {
   return nullptr;
 }
 
-static int8_t findPowerCommandIndex(Device &device, const char *const *names,
-                                    size_t nameCount) {
+static int16_t findPowerCommandIndex(Device &device, const char *const *names,
+                                     size_t nameCount) {
   for (size_t nameIndex = 0; nameIndex < nameCount; nameIndex++) {
     for (uint8_t i = 0; i < device.commandCount; i++) {
       String label(device.commands[i].label);
       label.trim();
-      if (label.equalsIgnoreCase(names[nameIndex])) return (int8_t)i;
+      if (label.equalsIgnoreCase(names[nameIndex])) return i;
     }
   }
   return -1;
 }
 
-int8_t inferPowerOnCommandIndex(Device &device) {
+int16_t inferPowerOnCommandIndex(Device &device) {
   static const char *explicitOnNames[] = {
     "power on", "turn on", "on"
   };
-  int8_t found = findPowerCommandIndex(device, explicitOnNames,
+  int16_t found = findPowerCommandIndex(device, explicitOnNames,
     sizeof(explicitOnNames) / sizeof(explicitOnNames[0]));
   if (found >= 0) return found;
   static const char *toggleNames[] = {
@@ -47,11 +47,11 @@ int8_t inferPowerOnCommandIndex(Device &device) {
     sizeof(toggleNames) / sizeof(toggleNames[0]));
 }
 
-int8_t inferPowerOffCommandIndex(Device &device) {
+int16_t inferPowerOffCommandIndex(Device &device) {
   static const char *explicitOffNames[] = {
     "power off", "turn off", "standby", "off"
   };
-  int8_t found = findPowerCommandIndex(device, explicitOffNames,
+  int16_t found = findPowerCommandIndex(device, explicitOffNames,
     sizeof(explicitOffNames) / sizeof(explicitOffNames[0]));
   if (found >= 0) return found;
   static const char *toggleNames[] = {
