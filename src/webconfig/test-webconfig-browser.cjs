@@ -331,6 +331,53 @@ const tests = {
       [['button', 'fan1', 0], ['button', 'fan2', 1], ['widget', 'battery', 3]]);
   },
 
+  async 'the Activities page always matches the list of activities'() {
+    const activity = (id, name) => ({...structuredClone(remote.config.activities[0]), id, name});
+    remote.config.activities.push(activity('a2', 'Listen'), activity('a3', 'Play'));
+    // One tile of a deleted activity, one twice, one missing, a gap, and a widget in the third row.
+    const tile = (id, refId) => ({id, type: 'activity', refId, name: 'Old name'});
+    remote.config.pages[1].items = [tile('i1', 'gone'), tile('i2', 'a2'), {id: 'w', type: 'widget', widget: 'battery', size: 'slim'},
+      {id: 's', type: 'spacer'}, tile('i3', 'a2'), tile('i4', 'a1')];
+    await open();
+    const shown = () => inPage(() => [...document.querySelectorAll('.designerRemoteLcd .lcdGridItem')].map(tile =>
+      tile.classList.contains('widget') ? '*' : tile.querySelector('.lcdGridLabel').textContent).join(' '));
+    const listed = () => inPage(() => [...document.querySelectorAll('#activityListPanel .activityName')].map(e => e.textContent).join(' '));
+    assert.equal(await shown(), 'Watch Listen * Play');
+    // Rename a tile.
+    await inPage(() => document.querySelector('.designerRemoteLcd .lcdGridItem').dispatchEvent(new MouseEvent('dblclick')));
+    assert.equal(await inPage(() => !!document.getElementById('canvasActivitySelect').offsetWidth), false);
+    assert.equal(await inPage(() => document.getElementById('canvasItemDeleteBtn').textContent), 'Delete activity');
+    await typeInto('#canvasItemName', 'Cinema');
+    await click('#canvasItemSaveBtn');
+    assert.equal(await shown(), 'Cinema Listen * Play');
+    assert.equal(await listed(), 'Cinema Listen Play');
+    // Drag the first tile onto the second.
+    await inPage(() => {
+      const [first, second] = [...document.querySelectorAll('.designerRemoteLcd .lcdGridItem')].map(tile => tile.getBoundingClientRect());
+      const at = (type, box, target) => target.dispatchEvent(new PointerEvent(type,
+        {bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: 1, clientX: box.left + box.width * .7, clientY: box.top + box.height / 2}));
+      const tile = document.querySelector('.designerRemoteLcd .lcdGridItem');
+      tile.setPointerCapture = () => {};
+      at('pointerdown', first, tile);
+      at('pointermove', second, document);
+      at('pointerup', second, document);
+    });
+    assert.equal(await shown(), 'Listen Cinema * Play');
+    assert.equal(await listed(), 'Listen Cinema Play');
+    // Delete one from the list, one from its tile.
+    await showTab('activities-buttons');
+    await inPage(() => document.querySelector('#activityListPanel .deviceSmallBtn.danger').click());
+    assert.equal(await shown(), 'Cinema Play *');
+    await showTab('home');
+    await inPage(() => document.querySelector('.designerRemoteLcd .lcdGridDelete').click());
+    assert.match(dialogs.at(-1), /Delete activity “Cinema” and its page/);
+    assert.equal(await listed(), 'Play');
+    await sync();
+    assert.deepEqual(remote.config.activities.map(entry => entry.name), ['Play']);
+    assert.deepEqual(remote.config.pages[1].items.filter(item => item.type !== 'spacer').map(item => [item.refId || item.widget, item.slot]),
+      [['a3', 0], ['battery', 6]]);
+  },
+
   async 'without activities, the Screen Designer says to create one'() {
     const noted = () => inPage(() => !!document.getElementById('designerFirstSteps').offsetWidth);
     await open();

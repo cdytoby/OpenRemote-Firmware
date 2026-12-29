@@ -48,6 +48,8 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
   macros, with *Power On* and *Power Off* in place of the power commands chosen under *Power
   memory*. Links to other activities are removed. Update the remote to 7.3.0 before you
   sync, because older firmware ignores *Power On* and *Power Off*
+- **Activities page:** in the Screen Designer it always matches the list of activities, as on
+  the remote. Moving, renaming or deleting a tile there does the same to the activity
 - **Leave activity:** an action for physical buttons and buttons on the screen, under
   *Remote*. It replaces *All Off*
 - **Power On and Power Off:** two extra commands for each device with *Power memory*. They
