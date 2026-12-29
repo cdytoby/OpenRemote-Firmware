@@ -57,7 +57,9 @@ static void tileEvent(lv_event_t *e) {
       return;
     }
     Serial.printf("IR command: %s\n", binding->command->label);
-    transmitRuntimeCommand(binding->command);
+    if (transmitRuntimeCommand(binding->command) == RUNTIME_COMMAND_BUSY) {
+      Serial.println("Ignored: another Wi-Fi command is being sent");
+    }
     lastWakeMs = millis();
   }
 }

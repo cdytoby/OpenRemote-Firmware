@@ -76,6 +76,7 @@ BUTTONS = [
         "SmartBindingAlias", "SMART_BINDING_ALIASES", "normaliseSmartCommandName", "smartBindingRepeats",
         "applySmartRuntimeBindings"]),
     ("control/command_dispatch.h", ["RuntimePowerRole", "RuntimeCommandResult", "transmitRuntimeCommand"]),
+    ("integrations/network_commands.h", ["startNetworkCommand"]),
     ("control/power_memory.cpp", [
         "powerMemoryIndex", "rememberedDeviceOn", "rememberDevicePower"]),
     ("control/command_dispatch.cpp", [
@@ -83,7 +84,8 @@ BUTTONS = [
     ("control/activity_sequence.cpp", [
         "serviceActivitySequence", "queueSteps", "stepSends", "keepSharedDevicesOn", "startQueue",
         "queueActivitySequences", "activateMacro"]),
-    ("input/keypad.cpp", ["POWER_SWITCH_NUMBER", "activePhysicalBinding", "serviceKeypad"]),
+    ("input/keypad.cpp", [
+        "POWER_SWITCH_NUMBER", "serviceHardwarePowerHold", "activePhysicalBinding", "serviceKeypad"]),
     ("control/leave_activity.cpp", ["leaveActivity"]),
     ("bluetooth/bluetooth_demand.cpp", [
         "stepsNeedBluetooth", "bindingsNeedBluetooth", "findActivitiesUsingBluetooth"]),

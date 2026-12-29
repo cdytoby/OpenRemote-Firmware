@@ -21,8 +21,8 @@ struct LiveStateEntry {
 static const uint8_t MAX_LIVE_STATES = 16;
 
 extern LiveStateEntry liveStates[MAX_LIVE_STATES];
-extern uint8_t liveStateCount;
-extern bool liveStateDirty;
+extern volatile uint8_t liveStateCount;
+extern volatile bool liveStateDirty;
 
 const char *liveStateFor(const char *topic);
 void setLiveState(const char *topic, const char *value);

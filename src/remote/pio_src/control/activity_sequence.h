@@ -16,6 +16,7 @@ extern uint8_t queuedLeaveEnd;
 extern uint8_t nextQueuedStep;
 extern unsigned long activitySequenceNextMs;
 extern uint32_t activitySequencePoweredOnMask;
+extern uint32_t activitySequenceNetworkTicket;
 
 void serviceActivitySequence(unsigned long now);
 // Queues the leave sequence of one activity and the enter sequence of another; -1

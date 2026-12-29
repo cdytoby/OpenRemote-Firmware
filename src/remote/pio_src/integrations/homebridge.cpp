@@ -5,16 +5,38 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ESPmDNS.h>
+#include <mutex>
 
 #include "model/device.h"
-#include "network/network_stack.h"
 #include "storage/psram_json_allocator.h"
-#include "ui/command_feedback.h"
 
 String homebridgeAddress;
 String homebridgeUsername;
 String homebridgePassword;
-String homebridgeToken;
+
+static std::mutex homebridgeTokenLock;
+static String homebridgeToken;
+
+static String currentHomebridgeToken() {
+  std::lock_guard<std::mutex> lock(homebridgeTokenLock);
+  return homebridgeToken;
+}
+
+void setHomebridgeToken(const String &token) {
+  std::lock_guard<std::mutex> lock(homebridgeTokenLock);
+  homebridgeToken = token;
+}
+
+HomebridgeLogin savedHomebridgeLogin() {
+  return {homebridgeAddress, homebridgeUsername, homebridgePassword};
+}
+
+// A command takes several requests, which share its time. deadlineMs 0: no limit.
+static uint32_t timeLeft(uint32_t wantedMs, unsigned long deadlineMs) {
+  if (!deadlineMs) return wantedMs;
+  int32_t left = (int32_t)(deadlineMs - millis());
+  return left < 500 ? 500UL : min(wantedMs, (uint32_t)left);
+}
 
 String normaliseHomebridgeAddress(String address) {
   address.trim();
@@ -50,10 +72,11 @@ static String resolvedHomebridgeAddress(const String &address) {
 }
 
 static int homebridgeHttpOnce(const String &base, const char *method, const String &path,
-                              const String &payload, const String &token, String &response) {
+                              const String &payload, const String &token, String &response,
+                              unsigned long deadlineMs) {
   HTTPClient http;
-  http.setConnectTimeout(4000);
-  http.setTimeout(8000);
+  http.setConnectTimeout(timeLeft(4000, deadlineMs));
+  http.setTimeout(timeLeft(8000, deadlineMs));
   if (!http.begin(base + path)) return HTTPC_ERROR_CONNECTION_REFUSED;
   http.addHeader("Accept", "application/json");
   if (payload.length()) http.addHeader("Content-Type", "application/json");
@@ -66,16 +89,17 @@ static int homebridgeHttpOnce(const String &base, const char *method, const Stri
 }
 
 static int homebridgeHttp(const String &address, const char *method, const String &path,
-                          const String &payload, const String &token, String &response) {
+                          const String &payload, const String &token, String &response,
+                          unsigned long deadlineMs) {
   String base = normaliseHomebridgeAddress(address);
   if (!base.length()) {
     response = "Homebridge address is empty";
     return HTTPC_ERROR_CONNECTION_REFUSED;
   }
   String resolved = resolvedHomebridgeAddress(base);
-  int status = homebridgeHttpOnce(resolved, method, path, payload, token, response);
+  int status = homebridgeHttpOnce(resolved, method, path, payload, token, response, deadlineMs);
   if (status < 0 && resolved != base) {
-    status = homebridgeHttpOnce(base, method, path, payload, token, response);
+    status = homebridgeHttpOnce(base, method, path, payload, token, response, deadlineMs);
   }
   return status;
 }
@@ -91,7 +115,8 @@ static String homebridgeResponseError(const String &response, const String &fall
 }
 
 bool homebridgeLogin(const String &address, const String &username,
-                     const String &password, String &token, String &error) {
+                     const String &password, String &token, String &error,
+                     unsigned long deadlineMs) {
   if (WiFi.status() != WL_CONNECTED) {
     error = "Connect OpenRemote to Wi-Fi before using Homebridge";
     return false;
@@ -106,7 +131,8 @@ bool homebridgeLogin(const String &address, const String &username,
   String payload;
   serializeJson(request, payload);
   String response;
-  int status = homebridgeHttp(address, "POST", "/api/auth/login", payload, "", response);
+  int status = homebridgeHttp(address, "POST", "/api/auth/login", payload, "", response,
+                              deadlineMs);
   if (status != 200 && status != 201) {
     error = homebridgeResponseError(response, String("Homebridge login failed (HTTP ") + status + ")");
     return false;
@@ -120,52 +146,45 @@ bool homebridgeLogin(const String &address, const String &username,
   return true;
 }
 
-bool homebridgeAuthorizedRequest(const char *method, const String &path,
-                                 const String &payload, String &response,
-                                 int &status, String &error) {
-  if (!homebridgeAddress.length() || !homebridgeUsername.length() ||
-      !homebridgePassword.length()) {
+bool homebridgeAuthorizedRequest(const HomebridgeLogin &login, const char *method,
+                                 const String &path, const String &payload, String &response,
+                                 int &status, String &error, uint32_t limitMs) {
+  if (!login.address.length() || !login.username.length() || !login.password.length()) {
     error = "Homebridge has not been configured in WebConfig";
     return false;
   }
-  if (!ensureStationConnected()) {
-    error = "Could not connect OpenRemote to its saved Wi-Fi network";
-    scheduleNetworkShutdown();
-    return false;
+  unsigned long deadlineMs = limitMs ? millis() + limitMs : 0;
+  if (limitMs && !deadlineMs) deadlineMs = 1;
+  String token = currentHomebridgeToken();
+  if (!token.length()) {
+    if (!homebridgeLogin(login.address, login.username, login.password, token, error,
+                         deadlineMs)) return false;
+    setHomebridgeToken(token);
   }
-  if (!homebridgeToken.length() && !homebridgeLogin(homebridgeAddress,
-      homebridgeUsername, homebridgePassword, homebridgeToken, error)) {
-    scheduleNetworkShutdown();
-    return false;
-  }
-  status = homebridgeHttp(homebridgeAddress, method, path, payload,
-                          homebridgeToken, response);
+  status = homebridgeHttp(login.address, method, path, payload, token, response, deadlineMs);
   if (status == 401 || status == 403) {
-    homebridgeToken = "";
-    if (!homebridgeLogin(homebridgeAddress, homebridgeUsername,
-                         homebridgePassword, homebridgeToken, error)) {
-      scheduleNetworkShutdown();
-      return false;
-    }
-    status = homebridgeHttp(homebridgeAddress, method, path, payload,
-                            homebridgeToken, response);
+    setHomebridgeToken("");
+    if (!homebridgeLogin(login.address, login.username, login.password, token, error,
+                         deadlineMs)) return false;
+    setHomebridgeToken(token);
+    status = homebridgeHttp(login.address, method, path, payload, token, response, deadlineMs);
   }
   if (status < 200 || status >= 300) {
     error = homebridgeResponseError(response,
       String("Homebridge request failed (HTTP ") + status + ")");
-    scheduleNetworkShutdown();
     return false;
   }
-  scheduleNetworkShutdown();
   return true;
 }
 
-static bool readHomebridgeCharacteristic(const DeviceCommand &command, JsonVariant value,
-                                         String &error) {
+static bool readHomebridgeCharacteristic(const HomebridgeLogin &login,
+                                         const DeviceCommand &command, JsonVariant value,
+                                         uint32_t limitMs, String &error) {
   String response;
   int status = 0;
   String path = String("/api/accessories/") + command.homebridgeAccessoryId;
-  if (!homebridgeAuthorizedRequest("GET", path, "", response, status, error)) return false;
+  if (!homebridgeAuthorizedRequest(login, "GET", path, "", response, status, error,
+                                   limitMs)) return false;
   JsonDocument accessory(&psramJsonAllocator);
   if (deserializeJson(accessory, response)) {
     error = "Homebridge returned invalid accessory data";
@@ -180,17 +199,15 @@ static bool readHomebridgeCharacteristic(const DeviceCommand &command, JsonVaria
   return false;
 }
 
-bool transmitHomebridgeCommand(const DeviceCommand &command) {
-  if (!command.homebridgeAccessoryId[0] || !command.homebridgeCharacteristic[0]) return false;
+bool sendHomebridgeCommand(const HomebridgeLogin &login, const DeviceCommand &command,
+                           uint32_t limitMs, String &error) {
+  unsigned long started = millis();
   JsonDocument body;
   body["characteristicType"] = command.homebridgeCharacteristic;
   if (command.homebridgeOperation == 1 || command.homebridgeOperation == 2) {
     JsonDocument current;
-    String error;
-    if (!readHomebridgeCharacteristic(command, current["value"], error)) {
-      Serial.printf("Homebridge read failed: %s\n", error.c_str());
-      return false;
-    }
+    if (!readHomebridgeCharacteristic(login, command, current["value"].to<JsonVariant>(),
+                                      limitMs, error)) return false;
     if (command.homebridgeOperation == 1) {
       body["value"] = !current["value"].as<bool>();
     } else {
@@ -208,13 +225,9 @@ bool transmitHomebridgeCommand(const DeviceCommand &command) {
   String payload;
   serializeJson(body, payload);
   String response;
-  String error;
   int status = 0;
   String path = String("/api/accessories/") + command.homebridgeAccessoryId;
-  if (!homebridgeAuthorizedRequest("PUT", path, payload, response, status, error)) {
-    Serial.printf("Homebridge command failed: %s\n", error.c_str());
-    return false;
-  }
-  flashCommandFeedback();
-  return true;
+  uint32_t used = millis() - started;
+  return homebridgeAuthorizedRequest(login, "PUT", path, payload, response, status, error,
+                                     used + 500UL < limitMs ? limitMs - used : 500UL);
 }

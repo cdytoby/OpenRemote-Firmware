@@ -3,8 +3,8 @@
 #include <Arduino.h>
 
 LiveStateEntry liveStates[MAX_LIVE_STATES];
-uint8_t liveStateCount = 0;
-bool liveStateDirty = false;
+volatile uint8_t liveStateCount = 0;
+volatile bool liveStateDirty = false;
 
 const char *liveStateFor(const char *topic) {
   if (!topic || !topic[0]) return nullptr;
@@ -27,9 +27,10 @@ void setLiveState(const char *topic, const char *value) {
     return;
   }
   if (liveStateCount >= MAX_LIVE_STATES) return;
-  LiveStateEntry &entry = liveStates[liveStateCount++];
+  LiveStateEntry &entry = liveStates[liveStateCount];
   strlcpy(entry.topic, topic, sizeof(entry.topic));
   strlcpy(entry.value, value ? value : "", sizeof(entry.value));
   entry.valid = true;
+  liveStateCount = liveStateCount + 1;   // last: the loop reads while the network task writes
   liveStateDirty = true;
 }

@@ -29,6 +29,20 @@ Newest first. The version itself is set in `version.ini`.
   commands are now only added when a TV is paired, or if the paired TV has no
   Bluetooth device at all.
 - Commands added by pairing work at once instead of after the next restart.
+- Commands for Home Assistant, MQTT and Homebridge no longer hold up the remote. Buttons,
+  screen, infrared and Bluetooth keep working while one is being sent. The status bar
+  flashes when it is sent.
+- Only one of these commands is sent at a time; others are ignored meanwhile. Macros and
+  activities wait for their turn instead, and continue once a command is sent. How long
+  the remote tries is a setting in WebConfig, 10 seconds by default.
+- The remote no longer waits until Home Assistant has finished a command, such as a scene
+  with a slow device.
+- States shown on tiles are read in the background too.
+- Fixed: the remote could restart by itself after pressing Power several times while Home
+  Assistant did not answer. It missed the releases and took the presses for holding
+  Power for seven seconds.
+- Fixed: an upload to the remote's web address in the wrong format crashed it.
+  WebConfig itself never sends one.
 
 ## 7.2.1 - 2026-12-27
 

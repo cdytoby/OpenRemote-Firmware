@@ -82,6 +82,9 @@ void beginHeldIrCommand(DeviceCommand *command, bool repeat, bool fromTouch) {
     return;
   }
   RuntimeCommandResult result = transmitRuntimeCommand(command);
+  if (result == RUNTIME_COMMAND_BUSY) {
+    Serial.printf("%s ignored: another Wi-Fi command is being sent\n", command->label);
+  }
   uint8_t deviceIndex = 0;
   uint8_t commandIndex = 0;
   bool trackedPower = locateRuntimeCommand(command, deviceIndex, commandIndex) &&

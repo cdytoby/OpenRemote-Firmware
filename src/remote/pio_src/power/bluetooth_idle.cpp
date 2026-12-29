@@ -16,6 +16,7 @@
 #include "hardware/pins.h"
 #include "input/keypad.h"
 #include "input/tca8418.h"
+#include "integrations/network_commands.h"
 #include "network/network_stack.h"
 #include "network/setup_access_point.h"
 #include "network/wifi_profiles.h"
@@ -61,7 +62,7 @@ void enterBleConnectedIdle() {
       !connectedIdleRequired() || webConfigQrPageActive() ||
       webConfigTransferBusy() ||
       usbSdTransferActive() || usbStudioLinkActive() || ntpSyncPending ||
-      wifiConnectPending) return;
+      wifiConnectPending || networkTaskBusy()) return;
 
   // ESP-IDF's Bluetooth controller owns a power-management lock while radio
   // work is due. Between connection events, tickless idle may stop the CPU
@@ -183,7 +184,7 @@ void releaseBleActivitySessionForSleep() {
 void enterLowPowerWait() {
   if (!displaySleeping || chargeWakePending || webConfigQrPageActive() || webConfigTransferBusy() ||
       usbSdTransferActive() || usbStudioLinkActive() || ntpSyncPending || wifiConnectPending ||
-      connectedIdleRequired()) return;
+      networkTaskBusy() || connectedIdleRequired()) return;
   // The display may sleep during pairing - that costs nothing - but the radio
   // may not, and this path suspends it below.
   if (bluetoothPairingWindowOpen() || bluetoothSettingsPageActive()) {

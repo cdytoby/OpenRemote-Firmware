@@ -105,6 +105,9 @@ void applySettingsJson(JsonVariantConst settings) {
   bluetoothSleepEnabled = settings["bluetoothSleepEnabled"] | bluetoothSleepEnabled;
   mqttEnabled = settings["mqttEnabled"] | mqttEnabled;
   haEnabled = settings["homeAssistantEnabled"] | haEnabled;
+  networkTimeoutSeconds = constrain(
+    (int)(settings["networkTimeoutSeconds"] | (int)networkTimeoutSeconds),
+    (int)NETWORK_TIMEOUT_MIN_SECONDS, (int)NETWORK_TIMEOUT_MAX_SECONDS);
   debugTouchEnabled = settings["debugTouch"] | debugTouchEnabled;
   debugCpuRamEnabled = settings["debugCpuRam"] | debugCpuRamEnabled;
   debugAccelerometerEnabled =
