@@ -2,7 +2,7 @@
 
 Newest first. The version itself is set in `version.ini`.
 
-## 7.4.0 - unreleased
+## 7.4.0 - 2026-12-30
 
 - A minimum touch time against ghost touches: a shorter press on the screen does nothing.
   Set it in WebConfig 4.4.0 under Settings > Touchscreen and Buttons, up to 500 ms. It is

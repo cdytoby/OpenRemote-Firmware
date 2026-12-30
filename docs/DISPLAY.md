@@ -1,6 +1,4 @@
-> **Note:** this documentation was generated and summarized by AI, from the source code,
-> the linked pages and the project's earlier notes. Nothing in it was measured for this
-> document. Check the linked sources before you buy or solder anything.
+**Note:** **this documentation was generated and summarized by AI, from the source code, the linked pages and the project's earlier notes. Nothing in it was measured for this document. Check the linked sources before you buy or solder anything.**
 
 # Display hardware
 
