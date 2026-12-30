@@ -100,7 +100,7 @@ void enterDisplaySleep() {
   sleepTouchController();
   lv_obj_add_flag(uiRoot, LV_OBJ_FLAG_HIDDEN);
   lv_refr_now(nullptr);
-  if (activeDisplayDriver == 1) agfx->fillScreen(0x0000); else tft.fillScreen(TFT_BLACK);
+  if (activeDisplayDriver != DISPLAY_DRIVER_LOVYAN) agfx->fillScreen(0x0000); else tft.fillScreen(TFT_BLACK);
   setLcdControllerSleeping(true);
   stopIrReceiver();
   digitalWrite(PIN_IR_VCC, LOW);

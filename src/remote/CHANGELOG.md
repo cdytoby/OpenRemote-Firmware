@@ -14,6 +14,11 @@ Newest first. The version itself is set in `version.ini`.
   button acts when it is released and no longer repeats while held. Settings navigation and
   the button shortcuts are not affected, and voice search has no maximum.
 - The log shows presses that were too short, and buttons held too long.
+- A third display driver, Arduino DMA, under Settings > Debug > LCD Driver. OMOTE reports
+  that it can make ghost touches disappear and is nearly as fast as LovyanGFX. LovyanGFX
+  stays the default. The clock can be set for it as well.
+- If the new driver does not start twice in a row, the remote uses Arduino_GFX without DMA
+  from then on. Holding Red + Blue for 7 seconds resets the display settings as before.
 
 ## 7.3.0 - 2026-12-29
 

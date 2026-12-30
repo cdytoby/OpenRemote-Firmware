@@ -97,7 +97,7 @@ These work from any page:
 |---|---|
 | Power for 7 seconds | Restarts the remote |
 | Stop + Forward | Opens Settings and turns touch off, to navigate with the buttons. Back leaves it |
-| Red + Blue for 7 seconds | Resets the display settings and restarts, without asking. For a screen you cannot read; nothing else is changed |
+| Red + Blue for 7 seconds | Resets the display settings and restarts, without asking. For a screen you cannot read; nothing else is changed. More in [Display hardware](../../docs/DISPLAY.md#if-the-screen-stays-dark-or-unreadable) |
 
 All three also send the buttons' normal commands, except while Settings is open.
 

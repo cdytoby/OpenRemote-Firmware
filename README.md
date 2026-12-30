@@ -32,7 +32,8 @@ Also, if you need dock feature, stay on the original.
 > between Rev 5 and Rev 6. Check the polarity before moving a battery from one to
 > the other.
 
-The remote also needs a microSD card. More in [Hardware compatibility](docs/HARDWARE.md).
+The remote also needs a microSD card. More in [Hardware compatibility](docs/HARDWARE.md)
+and [Display hardware](docs/DISPLAY.md), which screens fit and what to do about ghost touches.
 
 ## Components
 

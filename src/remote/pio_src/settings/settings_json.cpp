@@ -149,7 +149,8 @@ void applySettingsJson(JsonVariantConst settings) {
     (int)(settings["displayModule"] | displayModuleChoice),
     (int)DISPLAY_MODULE_ADAFRUIT, (int)DISPLAY_MODULE_ST7789);
   displayDriverChoice = constrain(
-    (int)(settings["displayDriver"] | displayDriverChoice), 0, 1);
+    (int)(settings["displayDriver"] | displayDriverChoice),
+    (int)DISPLAY_DRIVER_LOVYAN, (int)DISPLAY_DRIVER_ARDUINO_DMA);
   uint32_t restoredBusHz = settings["lcdBusHz"] | lcdFreqHz;
   if (lcdBusFrequencyValid(restoredBusHz)) lcdFreqHz = restoredBusHz;
   lcdBufferMode = constrain((int)(settings["lcdBufferMode"] | lcdBufferMode), 0, 1);

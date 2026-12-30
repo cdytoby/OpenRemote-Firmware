@@ -116,9 +116,12 @@ static void renderDebugPageOmote() {
 
   // One row taller than before: Invert Colours joins Module and LCD Driver
   // rather than being written silently by the module dropdown.
-  int driverRows = displayDriverChoice == 0
-                     ? (displayModuleChoice == DISPLAY_MODULE_ST7789 ? 5 : 6)
-                     : 3;
+  // The clock is for both DMA drivers, but fixed on the ST-7789. Buffering and
+  // Pressure are for LovyanGFX only.
+  bool showClock = displayDriverChoice != DISPLAY_DRIVER_ARDUINO &&
+                   displayModuleChoice != DISPLAY_MODULE_ST7789;
+  bool showLovyanRows = displayDriverChoice == DISPLAY_DRIVER_LOVYAN;
+  int driverRows = 3 + (showClock ? 1 : 0) + (showLovyanRows ? 2 : 0);
   lv_obj_t *driverCard = makeOmoteCard(content, y, driverRows * calibRowH + (driverRows - 1));
   lv_obj_t *moduleDropdown = makeOmoteDropdownRow(driverCard, "Module", 0, calibRowH, 112);
   lv_dropdown_set_options(moduleDropdown, "Adafruit\nBuyDisplay\nST-7789");
@@ -131,28 +134,26 @@ static void renderDebugPageOmote() {
 
   makeOmoteDivider(driverCard, 2 * calibRowH + 1);
   lv_obj_t *driverDropdown = makeOmoteDropdownRow(driverCard, "LCD Driver", 2 * (calibRowH + 1), calibRowH, 112);
-  lv_dropdown_set_options(driverDropdown, "LovyanGFX\nArduino_GFX");
+  lv_dropdown_set_options(driverDropdown, "LovyanGFX\nArduino_GFX\nArduino DMA");
   lv_dropdown_set_selected(driverDropdown, displayDriverChoice);
   lv_obj_add_event_cb(driverDropdown, displayDriverDropdownEvent, LV_EVENT_VALUE_CHANGED, nullptr);
 
   int rowIndex = 3;
-  if (displayDriverChoice == 0) {
-    // Hidden on the ST-7789, whose clock is fixed at 20MHz. The divider that
-    // separates this row from the one above belongs INSIDE the check: left
-    // outside it drew a stray line where the hidden row used to be, and
-    // pairing it with a second divider drew two when the row was shown.
-    if (displayModuleChoice != DISPLAY_MODULE_ST7789) {
-      makeOmoteDivider(driverCard, rowIndex * (calibRowH + 1) - 1);
-      lv_obj_t *freqDropdown = makeOmoteDropdownRow(driverCard, "LCD Clock", rowIndex * (calibRowH + 1), calibRowH, 112);
-      lv_dropdown_set_options(freqDropdown, "40 MHz\n27 MHz\n20 MHz\n16 MHz\n10 MHz");
-      static const uint32_t freqOptions[] = {40000000UL, 27000000UL, 20000000UL, 16000000UL, 10000000UL};
-      uint16_t selectedFreqIndex = 0;
-      for (uint16_t i = 0; i < 5; i++) if (freqOptions[i] == lcdFreqHz) { selectedFreqIndex = i; break; }
-      lv_dropdown_set_selected(freqDropdown, selectedFreqIndex);
-      lv_obj_add_event_cb(freqDropdown, lcdFreqDropdownEvent, LV_EVENT_VALUE_CHANGED, nullptr);
-      rowIndex++;
-    }
-
+  if (showClock) {
+    // The divider that separates this row from the one above belongs INSIDE the
+    // check: left outside it drew a stray line where the hidden row used to be,
+    // and pairing it with a second divider drew two when the row was shown.
+    makeOmoteDivider(driverCard, rowIndex * (calibRowH + 1) - 1);
+    lv_obj_t *freqDropdown = makeOmoteDropdownRow(driverCard, "LCD Clock", rowIndex * (calibRowH + 1), calibRowH, 112);
+    lv_dropdown_set_options(freqDropdown, "40 MHz\n27 MHz\n20 MHz\n16 MHz\n10 MHz");
+    static const uint32_t freqOptions[] = {40000000UL, 27000000UL, 20000000UL, 16000000UL, 10000000UL};
+    uint16_t selectedFreqIndex = 0;
+    for (uint16_t i = 0; i < 5; i++) if (freqOptions[i] == lcdFreqHz) { selectedFreqIndex = i; break; }
+    lv_dropdown_set_selected(freqDropdown, selectedFreqIndex);
+    lv_obj_add_event_cb(freqDropdown, lcdFreqDropdownEvent, LV_EVENT_VALUE_CHANGED, nullptr);
+    rowIndex++;
+  }
+  if (showLovyanRows) {
     makeOmoteDivider(driverCard, rowIndex * (calibRowH + 1) - 1);
     lv_obj_t *bufferDropdown = makeOmoteDropdownRow(driverCard, "Buffering", rowIndex * (calibRowH + 1), calibRowH, 112);
     lv_dropdown_set_options(bufferDropdown, "Single\nDouble");
