@@ -122,6 +122,10 @@ static void describeSettings(JsonDocument &settings) {
   settings["menuStyle"] = menuStyle;
   settings["pageSwipeStyle"] = pageSwipeStyle;
   settings["pageSwipeMs"] = pageSwipeMs;
+  settings["touchMinHoldMs"] = touchMinHoldMs;
+  settings["touchMaxHoldMs"] = touchMaxHoldMs;
+  settings["buttonMinPressMs"] = buttonMinPressMs;
+  settings["buttonMaxPressMs"] = buttonMaxPressMs;
   settings["displayModule"] = displayModuleChoice;
   settings["displayDriver"] = displayDriverChoice;
   settings["lcdBusHz"] = lcdFreqHz;

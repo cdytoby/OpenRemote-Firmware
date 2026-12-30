@@ -594,6 +594,44 @@ const tests = {
     }
   },
 
+  async 'press times are loaded and sent'() {
+    const shown = () => inPage(() => ['touchMinHold', 'touchMaxHold', 'buttonMinPress', 'buttonMaxPress']
+      .map(id => document.getElementById(id + 'Val').textContent));
+    const hidden = () => inPage(() => document.getElementById('pressTimesSection').hidden);
+    // With the keyboard: only real input counts as a change to sync.
+    const press = async (id, key, times = 1) => {
+      await showTab('settings');
+      await inPage(id => document.getElementById(id).focus(), id);
+      const code = {ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35}[key];
+      for (let i = 0; i < times; i++) {
+        for (const type of ['rawKeyDown', 'keyUp']) {
+          await send('Input.dispatchKeyEvent', {type, key, code: key, windowsVirtualKeyCode: code});
+        }
+      }
+    };
+    const saved = () => ['touchMinHoldMs', 'touchMaxHoldMs', 'buttonMinPressMs', 'buttonMaxPressMs']
+      .map(name => remote.config.settings[name]);
+    remote.config.settings = {brightness: 72};
+    await open();
+    assert.equal(await hidden(), true);   // older firmware
+    Object.assign(remote.config.settings,
+      {touchMinHoldMs: 0, touchMaxHoldMs: 420, buttonMinPressMs: 0, buttonMaxPressMs: 0});
+    await open();
+    assert.equal(await hidden(), false);
+    assert.deepEqual(await shown(), ['Off', '420 ms', 'Off', 'No limit']);
+    await press('touchMinHold', 'ArrowRight', 8);
+    await press('touchMaxHold', 'End');
+    await press('buttonMinPress', 'End');
+    await press('buttonMaxPress', 'Home');   // pushes the minimum down
+    await press('buttonMinPress', 'ArrowRight', 5);   // and this the maximum up
+    const expected = ['80 ms', 'No limit', '50 ms', '250 ms'];
+    assert.deepEqual(await shown(), expected);
+    await sync();
+    assert.deepEqual(saved(), [80, 0, 50, 250]);
+    await open();
+    assert.deepEqual(await shown(), expected);
+  },
+
   async 'power memory settings are loaded'() {
     await open();
     assert.deepEqual(await powerMemory(), [[false, 'tv1', 'tv2'], [true, 'amp3', ''],

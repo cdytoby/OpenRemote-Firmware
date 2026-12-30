@@ -60,6 +60,8 @@ before deep sleep, and reads that copy only when its flash has been erased.
   everything off and leaving the activity
 - **Stay connected**: an option in *Settings → Wi-Fi* that keeps Wi-Fi on all the
   time, at the cost of battery life
+- **Minimum and maximum press time**, for the screen and for the physical buttons: ignores
+  presses that are too short, such as ghost touches, or too long. Set them in WebConfig
 - **Wi-Fi symbol** in the status bar while connected
 - **SD card formatting** inside the remote, started from Studio
 

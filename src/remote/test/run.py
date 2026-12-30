@@ -64,6 +64,7 @@ STRUCTS = [
     ("model/activity.h", ["ActivityStep", "Activity"]),
     ("model/macro.h", ["Macro"]),
     ("model/tile.h", ["Tile"]),
+    ("settings/user_settings.h", ["PRESS_MIN_MS_LIMIT", "PRESS_MAX_MS_LIMIT", "PRESS_WINDOW_MS"]),
     ("control/power_memory.h", ["PowerMemoryEntry"]),
     ("control/power_memory.cpp", ["powerMemory", "powerMemoryCount"]),
 ]
@@ -85,7 +86,10 @@ BUTTONS = [
         "serviceActivitySequence", "queueSteps", "stepSends", "keepSharedDevicesOn", "startQueue",
         "queueActivitySequences", "activateMacro"]),
     ("input/keypad.cpp", [
-        "POWER_SWITCH_NUMBER", "serviceHardwarePowerHold", "activePhysicalBinding", "serviceKeypad"]),
+        "POWER_SWITCH_NUMBER", "serviceHardwarePowerHold", "activePhysicalBinding", "boundCommand",
+        "startButtonAction", "WaitingPress", "waitingPresses", "actsOnRelease", "serviceWaitingPresses",
+        "releasedInTime", "serviceKeypad"]),
+    ("settings/user_settings.cpp", ["setPressTimes"]),
     ("control/leave_activity.cpp", ["leaveActivity"]),
     ("bluetooth/bluetooth_demand.cpp", [
         "stepsNeedBluetooth", "bindingsNeedBluetooth", "findActivitiesUsingBluetooth"]),

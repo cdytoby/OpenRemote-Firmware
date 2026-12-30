@@ -65,6 +65,10 @@ void loadSettings() {
   if (pageSwipeStyle >= PAGE_SWIPE_STYLE_COUNT) pageSwipeStyle = PAGE_SWIPE_GLIDE;
   pageSwipeMs = constrain((int)preferences.getUShort("swipeMs", PAGE_SWIPE_MS_DEFAULT),
                           (int)PAGE_SWIPE_MS_MIN, (int)PAGE_SWIPE_MS_MAX);
+  setPressTimes(touchMinHoldMs, touchMaxHoldMs, preferences.getUShort("touchHold", 0),
+                preferences.getUShort("touchMax", TOUCH_MAX_HOLD_MS_DEFAULT));
+  setPressTimes(buttonMinPressMs, buttonMaxPressMs, preferences.getUShort("btnMin", 0),
+                preferences.getUShort("btnMax", 0));
   bool legacyRepeatEnabled = preferences.getBool("btnRpt", true);
   irRepeatEnabled = preferences.getBool("irRpt", legacyRepeatEnabled);
   chromecastRepeatEnabled = preferences.getBool("castRpt", legacyRepeatEnabled);
@@ -279,6 +283,10 @@ void cacheSettings() {
   preferences.putUChar("menuStyle", menuStyle);
   preferences.putUChar("swipeStyle", pageSwipeStyle);
   preferences.putUShort("swipeMs", pageSwipeMs);
+  preferences.putUShort("touchHold", touchMinHoldMs);
+  preferences.putUShort("touchMax", touchMaxHoldMs);
+  preferences.putUShort("btnMin", buttonMinPressMs);
+  preferences.putUShort("btnMax", buttonMaxPressMs);
   preferences.putUChar("dispMod", displayModuleChoice);
   preferences.putUChar("dispDrv", displayDriverChoice);
   preferences.putULong("lcdFreqHz", lcdFreqHz);

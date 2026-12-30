@@ -4402,6 +4402,16 @@
             </div>
           </div>
 
+          <div class="settingsSection" id="pressTimesSection">
+            <div class="settingsGroupBox">
+              <div class="settingsGroupTitle">Touchscreen and Buttons</div>
+              <div class="sliderItem settingsGroupSlider"><div class="sliderHead"><span>Minimum touch time</span><b id="touchMinHoldVal">Off</b></div><input class="range" id="touchMinHold" type="range" min="0" max="500" step="10" value="0"><div class="settingHint">Shorter presses on the remote's screen do nothing. Raise it if buttons are pressed by themselves: start with about 50 ms. Swiping is not affected.</div></div>
+              <div class="sliderItem settingsGroupSlider"><div class="sliderHead"><span>Maximum touch time</span><b id="touchMaxHoldVal">420 ms</b></div><input class="range" id="touchMaxHold" type="range" min="200" max="2010" step="10" value="420"><div class="settingHint">Buttons and activities on the screen ignore longer presses.</div></div>
+              <div class="sliderItem settingsGroupSlider"><div class="sliderHead"><span>Minimum press time</span><b id="buttonMinPressVal">Off</b></div><input class="range" id="buttonMinPress" type="range" min="0" max="500" step="10" value="0"><div class="settingHint">Physical buttons do nothing until they are held this long.</div></div>
+              <div class="sliderItem settingsGroupSlider"><div class="sliderHead"><span>Maximum press time</span><b id="buttonMaxPressVal">No limit</b></div><input class="range" id="buttonMaxPress" type="range" min="200" max="2010" step="10" value="2010"><div class="settingHint">Physical buttons ignore longer presses. With a limit, they act when you let go and do not repeat while held.</div></div>
+            </div>
+          </div>
+
           <div class="settingsSection">
             <div class="settingsGroupBox">
               <div class="settingsGroupTitle">Button / Macros</div>
@@ -7417,6 +7427,42 @@
   bindRange("sleepTimer","sleepVal"," sec");
   bindRange("networkTimeout","networkTimeoutVal"," sec");
   /*
+    The shortest and longest press the remote accepts. The end of the maximum's
+    slider means no limit, which the remote knows as 0. The maximum stays at
+    least 200 ms above the minimum, as the remote would make it: moving one
+    slider pushes the other.
+  */
+  function bindPressTimes(minId,maxId){
+    var min=document.getElementById(minId), max=document.getElementById(maxId);
+    function update(moved){
+      if(Number(max.value)<Number(min.value)+200){
+        if(moved===max) min.value=Number(max.value)-200;
+        else max.value=Number(min.value)+200;
+      }
+      document.getElementById(minId+"Val").textContent=min.value==="0" ? "Off" : min.value+" ms";
+      document.getElementById(maxId+"Val").textContent=max.value===max.max ? "No limit" : max.value+" ms";
+    }
+    [min,max].forEach(function(slider){
+      ["input","change"].forEach(function(type){ slider.addEventListener(type,function(){ update(slider); },false); });
+    });
+    update(min);
+  }
+  function showPressTimes(settings){
+    [["touchMinHold","touchMaxHold",settings.touchMinHoldMs,settings.touchMaxHoldMs],
+     ["buttonMinPress","buttonMaxPress",settings.buttonMinPressMs,settings.buttonMaxPressMs]].forEach(function(pair){
+      var min=document.getElementById(pair[0]), max=document.getElementById(pair[1]);
+      min.value=pair[2] || 0;
+      max.value=pair[3] || max.max;
+      min.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+  }
+  function maxPressTime(id){
+    var slider=document.getElementById(id);
+    return slider && slider.value!==slider.max ? Number(slider.value) : 0;
+  }
+  bindPressTimes("touchMinHold","touchMaxHold");
+  bindPressTimes("buttonMinPress","buttonMaxPress");
+  /*
     The remote's own LCD slider (Settings > Display > Motion sensitivity)
     drags across the same stored 1-100 wakeSensitivity value but labels it
     as a pickup angle in degrees (motionWakeAngleDegrees(), firmware) -
@@ -8419,6 +8465,10 @@
       brightness:Number((document.getElementById("brightness")||{}).value)||72,
       sleepSeconds:Number((document.getElementById("sleepTimer")||{}).value)||25,
       networkTimeoutSeconds:Number((document.getElementById("networkTimeout")||{}).value)||10,
+      touchMinHoldMs:Number((document.getElementById("touchMinHold")||{}).value)||0,
+      touchMaxHoldMs:maxPressTime("touchMaxHold"),
+      buttonMinPressMs:Number((document.getElementById("buttonMinPress")||{}).value)||0,
+      buttonMaxPressMs:maxPressTime("buttonMaxPress"),
       wakeSensitivity:Number((document.getElementById("wakeSensitivity")||{}).value)||58,
       wakeMode:(wakeModeSelect && wakeModeSelect.value==="button") ? 1 : 0,
       remoteName:(remoteNameInput && remoteNameInput.value.trim()) || "OpenRemote",
@@ -19545,6 +19595,7 @@
     if(brightness) brightness.value="72";
     if(sleepTimer) sleepTimer.value="25";
     document.getElementById("networkTimeout").value="10";
+    showPressTimes({touchMaxHoldMs:420});
     if(wake) wake.value="58";
     if(buttonBoxes) buttonBoxes.checked=true;
     if(buttonIcon) buttonIcon.value="52";
@@ -21083,6 +21134,9 @@
         networkTimeout.dispatchEvent(new Event("input",{bubbles:true}));
         // Firmware before 7.3.0 does not have it.
         document.getElementById("networkCommandsCard").hidden=data.settings.networkTimeoutSeconds===undefined;
+        showPressTimes(data.settings);
+        // Firmware before 7.4.0 does not have them.
+        document.getElementById("pressTimesSection").hidden=data.settings.touchMaxHoldMs===undefined;
         if(remoteNameInput && data.settings.remoteName) remoteNameInput.value=data.settings.remoteName;
         [
           [buttonIconSizeRange,data.settings.buttonIconSize],

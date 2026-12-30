@@ -67,7 +67,6 @@ void setupLvgl() {
   lv_indev_drv_init(&touchDrv);
   touchDrv.type = LV_INDEV_TYPE_POINTER;
   touchDrv.read_cb = lvTouchRead;
-  touchDrv.long_press_time = IR_REPEAT_DELAY_MS;
   touchDrv.long_press_repeat_time = IR_REPEAT_INTERVAL_MS;
   touchDrv.scroll_limit = LV_INDEV_DEF_SCROLL_LIMIT;
   touchDrv.scroll_throw = LV_INDEV_DEF_SCROLL_THROW;

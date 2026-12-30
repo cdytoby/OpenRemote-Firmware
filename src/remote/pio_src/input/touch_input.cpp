@@ -32,7 +32,7 @@ unsigned long touchReleasedSinceMs = 0;
 unsigned long touchQuarantineStartedMs = 0;
 bool touchQuarantineActive = true;
 
-void lvTouchRead(lv_indev_drv_t *drv, lv_indev_data_t *data) {
+static void readTouchState(lv_indev_data_t *data) {
   uint16_t x = 0;
   uint16_t y = 0;
   unsigned long now = millis();
@@ -201,4 +201,32 @@ void lvTouchRead(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     }
     if (touchDot && !debugTouchEnabled) lv_obj_add_flag(touchDot, LV_OBJ_FLAG_HIDDEN);
   }
+}
+
+bool touchHeldLongEnough() {
+  return !touchMinHoldMs || !touchInputDevice ||
+    lv_tick_elaps(touchInputDevice->proc.pr_timestamp) >= touchMinHoldMs;
+}
+
+// Called when the finger is up, before LVGL turns that into a click. Waiting for
+// a release makes LVGL end the press with PRESS_LOST instead, so no button,
+// switch or list acts on it. Swipes and scrolling are not clicks, and a slider
+// is dragged: a quick drag has to keep its value.
+static void ignoreShortPress() {
+  if (!touchInputDevice || touchHeldLongEnough()) return;
+  const _lv_indev_proc_t &press = touchInputDevice->proc;
+  lv_obj_t *pressed = press.types.pointer.act_obj;
+  if (!pressed || press.types.pointer.scroll_obj || press.wait_until_release ||
+      lv_obj_check_type(pressed, &lv_slider_class)) return;
+  Serial.printf("Touch: press of %lu ms ignored, the minimum is %u ms\n",
+                (unsigned long)lv_tick_elaps(press.pr_timestamp), (unsigned)touchMinHoldMs);
+  lv_indev_wait_release(touchInputDevice);
+}
+
+void lvTouchRead(lv_indev_drv_t *drv, lv_indev_data_t *data) {
+  // The maximum touch time: tiles and activities act on LVGL's short click,
+  // which it does not send after a long press.
+  drv->long_press_time = touchMaxHoldMs ? touchMaxHoldMs : UINT16_MAX;
+  readTouchState(data);
+  if (data->state == LV_INDEV_STATE_REL) ignoreShortPress();
 }
