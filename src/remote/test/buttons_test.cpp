@@ -126,7 +126,14 @@ bool heldVoiceSearchFromTouch;
 uint8_t heldVoiceSearchPhysicalKey;
 void endVoiceSearchHold() {}
 void beginHeldIrCommand(DeviceCommand *command, bool);
-void endHeldIrCommand(DeviceCommand *command = nullptr) {}
+int releases;
+void endHeldIrCommand(DeviceCommand *command = nullptr) { if (command) releases++; }
+const DeviceCommand *voiceCommand;
+bool isVoiceSearchCommand(const DeviceCommand *command) { return command && command == voiceCommand; }
+uint16_t buttonMinPressMs, buttonMaxPressMs;
+template <class Value> Value constrain(Value value, int low, int high) {
+  return value < low ? low : value > high ? high : value;
+}
 
 int8_t pendingDeviceOpen;
 uint8_t deviceReturnPage, currentPage, pageCount = 2;
@@ -300,6 +307,76 @@ void testPowerHold() {
   check(restarts == 1, "holding Power meanwhile still restarts");
   key(POWER);
   runLoop(100);
+}
+
+// The minimum and maximum press time.
+void testPressTimes() {
+  setUp();
+  activeActivity = 0;
+  bindActivity(R"({"Power":{"type":"macro","macroId":"m1"},
+                   "Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
+  auto hold = [](unsigned long ms) {
+    runLoop(100);
+    sent.clear();
+    releases = 0;
+    key(VOLUME_UP | 0x80);
+    runLoop(ms);
+    std::string whileDown = sent;
+    key(VOLUME_UP);
+    runLoop(50);
+    return whileDown + "/" + sent;
+  };
+  check(hold(10) == "bar2/bar2" && releases == 1, "without press times a button acts at once");
+  check(hold(5000) == "bar2/bar2", "however long it is held");
+
+  buttonMinPressMs = 100;
+  check(hold(50) == "/", "a press shorter than the minimum does nothing");
+  check(hold(150) == "bar2/bar2" && releases == 1, "a longer one acts once, while the button is down");
+  check(press(VOLUME_UP) == "", "a press and release read together count as short");
+  clockMs += 500;
+  check(press(VOLUME_UP) == "bar2", "unless the remote did not look at the keypad for longer than that");
+  runLoop(100);
+  sent.clear();
+  key(VOLUME_UP | 0x80);
+  runLoop(50);
+  key(POWER | 0x80);
+  runLoop(70);
+  check(sent == "bar2", "each of two buttons has its own time");
+  settingsShowing = true;
+  runLoop(200);
+  settingsShowing = false;
+  key(VOLUME_UP);
+  key(POWER);
+  runLoop(50);
+  check(sent == "bar2" && !activitySequenceActive, "one that is still waiting when Settings opens does nothing");
+
+  buttonMaxPressMs = 400;
+  check(hold(50) == "/", "with a maximum too, a short press does nothing");
+  check(hold(200) == "/bar2" && releases == 1, "a press in between acts when the button is released");
+  check(hold(500) == "/", "a press longer than the maximum does nothing");
+  voiceCommand = &devices[1].commands[1];
+  check(hold(1000) == "bar2/bar2", "voice search starts while the button is down, and has no maximum");
+  voiceCommand = nullptr;
+  buttonMinPressMs = 0;
+  check(hold(10) == "/bar2", "a maximum works without a minimum");
+  restarts = 0;
+  runLoop(100);
+  sent.clear();
+  key(POWER | 0x80);
+  runLoop(7500);
+  key(POWER);
+  runLoop(50);
+  check(restarts == 1 && !activitySequenceActive, "holding Power still restarts, without its own action");
+  buttonMaxPressMs = 0;
+
+  uint16_t low, high;
+  auto times = [&](int newLow, int newHigh) {
+    setPressTimes(low, high, newLow, newHigh);
+    return std::to_string(low) + " " + std::to_string(high);
+  };
+  check(times(0, 0) == "0 0" && times(50, 420) == "50 420", "valid press times are kept");
+  check(times(500, 300) == "500 700" && times(-5, 99999) == "0 2000" && times(9999, -1) == "500 0",
+        "others are corrected, and the maximum stays above the minimum");
 }
 
 // The TV's commands go over Wi-Fi, the soundbar's are infrared.
@@ -651,6 +728,7 @@ int main() {
   testBluetoothActivities();
   testButtons();
   testPowerHold();
+  testPressTimes();
   testNetworkCommands();
   testMacros();
   testDeviceButton();

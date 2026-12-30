@@ -4,6 +4,7 @@
 #include <lvgl.h>
 
 #include "display/lcd_panel.h"
+#include "input/touch_input.h"
 #include "power/battery_gauge.h"
 #include "power/charging_state.h"
 #include "power/display_sleep.h"
@@ -68,6 +69,7 @@ static void chargeOverlayTextOpaAnim(void *obj, int32_t value) {
 
 static void chargeOverlayPressed(lv_event_t *e) {
   (void)e;
+  if (!touchHeldLongEnough()) return;
   // Swallow the rest of this touch, so lifting the finger cannot click
   // whatever sits underneath once the overlay has gone.
   lv_indev_t *indev = lv_indev_get_act();
@@ -99,6 +101,7 @@ void showChargeOverlay() {
   lv_obj_clear_flag(chargeOverlay, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(chargeOverlay, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(chargeOverlay, chargeOverlayPressed, LV_EVENT_PRESSED, nullptr);
+  lv_obj_add_event_cb(chargeOverlay, chargeOverlayPressed, LV_EVENT_PRESSING, nullptr);
 
   // The battery: a rounded terminal cap, then the rounded shell drawn over its
   // lower edge so the two read as one piece.
@@ -201,6 +204,8 @@ void serviceChargeOverlay(unsigned long now) {
     if (chargeOverlayTouchDismissed || timedOut) {
       bool touched = chargeOverlayTouchDismissed;
       chargeOverlayTouchDismissed = false;
+      // Also if it times out under a finger that was not down long enough yet.
+      if (lvTouchDown) lv_indev_wait_release(touchInputDevice);
       hideChargeOverlay();
       // A tap is someone picking the remote up, so the screen stays on with a
       // fresh sleep timer. Left alone, it goes back to how it was - dark if it

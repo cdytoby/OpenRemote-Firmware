@@ -7,6 +7,7 @@
 #include "control/activity_sequence.h"
 #include "control/command_dispatch.h"
 #include "control/held_commands.h"
+#include "input/touch_input.h"
 #include "model/device.h"
 #include "model/macro.h"
 #include "model/runtime_storage.h"
@@ -30,7 +31,15 @@ static void tileEvent(lv_event_t *e) {
   UiCommandBinding *binding = static_cast<UiCommandBinding *>(lv_event_get_user_data(e));
   lv_event_code_t code = lv_event_get_code(e);
   if (binding && isVoiceSearchCommand(binding->command)) {
-    if (code == LV_EVENT_PRESSED) {
+    // Starts while the finger is down, so it waits for the minimum touch time
+    // itself. LVGL also reports PRESSING while a page is swiped.
+    static bool started = false;
+    if (code == LV_EVENT_PRESSED) started = false;
+    if ((code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING) && !started) {
+      lv_indev_t *indev = lv_event_get_indev(e);
+      if (indev == touchInputDevice &&
+          (!touchHeldLongEnough() || lv_indev_get_scroll_obj(indev))) return;
+      started = true;
       beginHeldIrCommand(binding->command, false, true);
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
       endHeldIrCommand(binding->command);

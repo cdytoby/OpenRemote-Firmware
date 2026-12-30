@@ -13,3 +13,6 @@ extern unsigned long touchQuarantineStartedMs;
 extern bool touchQuarantineActive;
 
 void lvTouchRead(lv_indev_drv_t *drv, lv_indev_data_t *data);
+// Whether the current press has lasted for the minimum touch time. For actions
+// that start while the finger is still down; clicks are checked in lvTouchRead().
+bool touchHeldLongEnough();

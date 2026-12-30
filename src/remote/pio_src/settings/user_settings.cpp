@@ -10,6 +10,10 @@
 uint8_t menuStyle = 0;
 uint8_t pageSwipeStyle = PAGE_SWIPE_GLIDE;
 uint16_t pageSwipeMs = PAGE_SWIPE_MS_DEFAULT;
+uint16_t touchMinHoldMs = 0;
+uint16_t touchMaxHoldMs = TOUCH_MAX_HOLD_MS_DEFAULT;
+uint16_t buttonMinPressMs = 0;
+uint16_t buttonMaxPressMs = 0;
 
 uint8_t buttonIconSize = 52;
 uint8_t buttonTextSize = 16;
@@ -74,3 +78,9 @@ String remoteName = "OpenRemote";
 // an explicit opt-in rather than the default because that trade-off was
 // judged unacceptable as a default in 2.94 - some users may still want it.
 bool bluetoothSleepEnabled = false;
+
+void setPressTimes(uint16_t &minimum, uint16_t &maximum, int newMinimum, int newMaximum) {
+  minimum = constrain(newMinimum, 0, (int)PRESS_MIN_MS_LIMIT);
+  maximum = newMaximum <= 0 ? 0
+    : constrain(newMaximum, (int)minimum + (int)PRESS_WINDOW_MS, (int)PRESS_MAX_MS_LIMIT);
+}

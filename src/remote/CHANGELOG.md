@@ -2,6 +2,19 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 7.4.0 - unreleased
+
+- A minimum touch time against ghost touches: a shorter press on the screen does nothing.
+  Set it in WebConfig 4.4.0 under Settings > Touchscreen and Buttons, up to 500 ms. It is
+  off by default, which is how it was before. Swiping, scrolling and sliders are not
+  affected. Voice search starts after this time instead of at once.
+- The maximum touch time is a setting too: tiles and activities ignore a longer press. It
+  was always 420 ms, which is still the default. It can also be switched off.
+- The same two settings for the physical buttons, both off by default. With a maximum, a
+  button acts when it is released and no longer repeats while held. Settings navigation and
+  the button shortcuts are not affected, and voice search has no maximum.
+- The log shows presses that were too short, and buttons held too long.
+
 ## 7.3.0 - 2026-12-29
 
 - An active device button only takes over the physical buttons that are assigned

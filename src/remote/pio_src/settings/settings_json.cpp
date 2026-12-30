@@ -139,6 +139,12 @@ void applySettingsJson(JsonVariantConst settings) {
     pageSwipeMs = constrain((int)(settings["pageSwipeMs"] | (int)pageSwipeMs),
                             (int)PAGE_SWIPE_MS_MIN, (int)PAGE_SWIPE_MS_MAX);
   }
+  setPressTimes(touchMinHoldMs, touchMaxHoldMs,
+                settings["touchMinHoldMs"] | (int)touchMinHoldMs,
+                settings["touchMaxHoldMs"] | (int)touchMaxHoldMs);
+  setPressTimes(buttonMinPressMs, buttonMaxPressMs,
+                settings["buttonMinPressMs"] | (int)buttonMinPressMs,
+                settings["buttonMaxPressMs"] | (int)buttonMaxPressMs);
   displayModuleChoice = constrain(
     (int)(settings["displayModule"] | displayModuleChoice),
     (int)DISPLAY_MODULE_ADAFRUIT, (int)DISPLAY_MODULE_ST7789);

@@ -54,6 +54,16 @@ WebConfig*. If the page no longer opens, use *Recovery → Install WebConfig* in
   *Remote*. It replaces *All Off*
 - **Wi-Fi Commands:** under *Settings*, how long the remote tries to send a command to Home
   Assistant, Homebridge or MQTT; 10 seconds by default. Needs remote firmware 7.3.0
+- **Touchscreen and Buttons:** under *Settings*, which presses the remote ignores. Needs
+  remote firmware 7.4.0
+  - **Minimum touch time:** ignores shorter presses on the screen. Off by default. If buttons
+    are pressed by themselves (ghost touches), start with about 50 ms and raise it if needed;
+    quick taps are often only 50 to 100 ms long. Swipes and sliders are not affected
+  - **Maximum touch time:** buttons and activities on the screen ignore longer presses;
+    420 ms by default
+  - **Minimum press time** and **Maximum press time:** the same for the physical buttons, both
+    off by default. With a maximum, a button acts when you let go and does not repeat while
+    held. Voice search has no maximum
 - **Power On and Power Off:** two extra commands for each device with *Power memory*. They
   send the command chosen there, but only if the device is not already on or off
 
@@ -153,7 +163,7 @@ automatically.
 
 | Firmware | Works? |
 |---|---|
-| This fork's | Yes. Leave sequences, *Leave activity* on the screen, *Power On* and *Power Off* need 7.3.0. Assigning the Power button, *Leave activity* on physical buttons, and the ON/OFF state under *Power memory* need 7.1.0 |
+| This fork's | Yes. Leave sequences, *Leave activity* on the screen, *Power On* and *Power Off* need 7.3.0, *Touchscreen and Buttons* 7.4.0. Assigning the Power button, *Leave activity* on physical buttons, and the ON/OFF state under *Power memory* need 7.1.0 |
 | The original's 6.12 | Yes, except device buttons, which need 6.14, and everything listed above |
 
 The infrared database needs firmware 5.86 or newer. More in
