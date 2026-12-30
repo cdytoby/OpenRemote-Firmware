@@ -10,8 +10,10 @@ pretend remote and the tests, so the tests always run the real code:
                         paired TV
     buttons_test.cpp    physical buttons, macros on them, entering and leaving
                         activities, power memory,
-                        which activities need Bluetooth, the device limit
+                        which activities need Bluetooth or Wi-Fi, the device limit
     display_test.cpp    which display driver starts, and what reaches its bus
+    battery_test.cpp    when connections give way to deep sleep, the search for a
+                        TV, which Home Assistant tiles are read
 
 Needs a C++ compiler (g++, clang++ or Visual Studio) and one finished firmware
 build, which downloads the ArduinoJson library.
@@ -93,7 +95,8 @@ BUTTONS = [
     ("settings/user_settings.cpp", ["setPressTimes"]),
     ("control/leave_activity.cpp", ["leaveActivity"]),
     ("bluetooth/bluetooth_demand.cpp", [
-        "stepsNeedBluetooth", "bindingsNeedBluetooth", "findActivitiesUsingBluetooth"]),
+        "DeviceTest", "stepsUse", "bindingsUse", "activityUses", "findActivityConnections",
+        "openPageNeedsWifi"]),
     ("infrared/ir_device_files.cpp", ["irFileDeviceLimit"]),
     ("web/command_api.cpp", ["handleDevicePowerApi"]),
     ("model/page_loader.cpp", [
@@ -112,6 +115,19 @@ DISPLAY = [
     ("display/display_startup.cpp", [
         "UNFINISHED_STARTS_KEY", "MAX_UNFINISHED_STARTS", "displayDriverFellBack", "saveUnfinishedStarts",
         "beginDisplayStart", "finishDisplayStart", "keepFallbackDisplayDriver"]),
+]
+
+# The same for battery_test.cpp.
+BATTERY_SAVING = [
+    ("model/runtime_pages.h", ["PageKind", "RuntimePage"]),
+    ("model/tile.h", ["Tile"]),
+    ("network/wifi_profiles.cpp", ["wifiKeepAliveWanted"]),
+    ("power/bluetooth_idle.cpp", ["CONNECTED_TV_HOLD_MS", "connectionsHeldLongEnough"]),
+    ("bluetooth/bluetooth_connection.cpp", [
+        "BLE_PAIRING_MIN_INTERVAL", "BLE_PAIRING_MAX_INTERVAL", "BLE_SEARCH_INTERVAL",
+        "BLE_SLOW_SEARCH_INTERVAL", "BLE_SLOW_SEARCH_AFTER_MS", "bleSearchRestart",
+        "startAdvertisingEvery", "advertiseBluetoothHid", "serviceBluetoothSearch"]),
+    ("integrations/home_assistant.cpp", ["addShownEntity", "collectHomeAssistantEntities"]),
 ]
 
 # Parts of a function whose rest needs the whole remote. Each becomes a function
@@ -215,6 +231,7 @@ def main():
                                  "buttons.inc": "void leaveActivity();\n" + take(BUTTONS) +
                                                 take_parts(BUTTON_PARTS)}),
         run("display_test.cpp", {"display.inc": take(DISPLAY)}),
+        run("battery_test.cpp", {"battery.inc": take(BATTERY_SAVING)}),
     ]
     return 1 if any(results) else 0
 

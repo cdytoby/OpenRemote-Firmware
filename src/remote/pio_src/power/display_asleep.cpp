@@ -9,32 +9,27 @@
 #include "bluetooth/bluetooth_pairing.h"
 #include "clock/wall_clock.h"
 #include "input/keypad.h"
+#include "integrations/network_commands.h"
 #include "network/network_stack.h"
-#include "network/wifi_profiles.h"
 #include "power/bluetooth_idle.h"
 #include "power/deep_sleep.h"
 #include "power/display_sleep.h"
 #include "power/power_mode.h"
 #include "sensors/accelerometer.h"
 #include "settings/user_settings.h"
-#include "ui/settings/settings_navigation.h"
 #include "usb/usb_serial.h"
 #include "web/web_transfer.h"
 
 void serviceDisplayAsleep(unsigned long now) {
-  // Settings > Debug "Bluetooth Sleep": once the screen has been off for
-  // the Deep Sleep interval, stop letting a selected BLE activity hold the
-  // remote out of sleep. Off by default - see bluetoothSleepEnabled's own
-  // comment. Pairing and an in-flight voice capture are real work and are
-  // left alone.
-  if (bluetoothSleepEnabled && !bleActivitySessionReleased &&
-      displaySleepStartedMs && !blePairingMode && !atvvAudioStarted &&
-      !webConfigQrPageActive() && !webConfigTransferBusy() &&
+  // Pairing and an in-flight voice capture are real work and are left alone.
+  // Called every time, because it also notes when the TV was last connected.
+  bool heldLongEnough = connectionsHeldLongEnough(now);
+  if (heldLongEnough && connectedIdleRequired() && !blePairingMode &&
+      !atvvAudioStarted && !webConfigQrPageActive() && !webConfigTransferBusy() &&
       !usbSdTransferActive() && !usbStudioLinkActive() && !ntpSyncPending &&
-      !wifiConnectPending && bluetoothActivitySessionRequired() &&
-      (uint32_t)(now - displaySleepStartedMs) >=
-        (uint32_t)deepSleepMinutes * 60UL * 1000UL) {
-    releaseBleActivitySessionForSleep();
+      !wifiConnectPending && !networkTaskBusy()) {
+    releaseIdleConnections();
+    enterDeepPowerSleep();   // Returns only if something still prevents it.
     now = millis();
   }
   bool connectedActivityIdle = !webConfigQrPageActive() &&
@@ -93,10 +88,11 @@ void serviceDisplayAsleep(unsigned long now) {
   if (webConfigQrPageActive() && nextDeepSleepAttemptMs &&
       (int32_t)(now - nextDeepSleepAttemptMs) >= 0) {
     nextDeepSleepAttemptMs = now + 5000UL;
-    // No deep sleep with "Stay connected" on, so end the forgotten WebConfig
-    // session instead; the remote then idles with Wi-Fi up.
-    if (wifiKeepAliveWanted()) openSettingsView(SETTINGS_HOME);
-    else enterDeepPowerSleep(true);
+    // A forgotten WebConfig session.
+    if (!webConfigTransferBusy()) {
+      releaseIdleConnections();
+      enterDeepPowerSleep(true);
+    }
   }
 #if CONFIG_PM_PROFILING
   // Test builds: once a minute in BLE-connected idle, print how the time

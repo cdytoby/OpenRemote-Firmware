@@ -64,7 +64,7 @@ void serviceWebControlRequests(unsigned long now) {
     WiFi.scanDelete();
     wifiScanKeepSetupAp = setupApActive;
     WiFi.persistent(false);
-    setWifiSleepForBluetooth();
+    applyWifiPowerSave();
     WiFi.setAutoReconnect(true);
     if (setupApActive) {
       WiFi.mode(WIFI_AP_STA);
@@ -128,7 +128,7 @@ void serviceWebControlRequests(unsigned long now) {
   wifiScanStartPending = false;
   WiFi.scanDelete();
   WiFi.persistent(false);
-  setWifiSleepForBluetooth();
+  applyWifiPowerSave();
   WiFi.setAutoReconnect(true);
   if (setupApActive) {
     WiFi.mode(WIFI_AP_STA);
@@ -137,7 +137,7 @@ void serviceWebControlRequests(unsigned long now) {
     WiFi.mode(WIFI_STA);
     networkStackActive = true;
   }
-  WiFi.begin(ssid.c_str(), password.c_str());
+  beginStation(ssid, password);
   wifiConnectPending = true;
   wifiConnectStartedMs = now;
   snprintf(webWifiStatusText, sizeof(webWifiStatusText),

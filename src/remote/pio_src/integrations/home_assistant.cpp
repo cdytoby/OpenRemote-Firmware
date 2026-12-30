@@ -8,9 +8,12 @@
 
 #include "integrations/live_state.h"
 #include "model/device.h"
+#include "model/runtime_pages.h"
 #include "model/runtime_storage.h"
+#include "model/tile.h"
 #include "network/network_stack.h"
 #include "storage/psram_json_allocator.h"
+#include "ui/navigation.h"
 
 /*
   Home Assistant.
@@ -171,20 +174,34 @@ bool sendHomeAssistantCall(const HomeAssistantCall &call, uint32_t limitMs, Stri
   return false;
 }
 
-/* Every entity a tile on any page wants to watch. Deduplicated, because an
-   On and an Off button for the same light both report it. */
+static void addShownEntity(const DeviceCommand &command, const char *entities[], uint8_t &count,
+                           uint8_t maximum) {
+  if (command.kind != DeviceCommand::HOMEASSISTANT || !command.haShowState ||
+      !command.haEntityId || !command.haEntityId[0] || count >= maximum) return;
+  for (uint8_t i = 0; i < count; i++) {
+    if (strcmp(entities[i], command.haEntityId) == 0) return;
+  }
+  entities[count++] = command.haEntityId;
+}
+
+/* Every entity a tile on the current page shows; the others are not worth the
+   radio. Deduplicated, because an On and an Off button for the same light both
+   report it. */
 uint8_t collectHomeAssistantEntities(const char *entities[], uint8_t maximum) {
   uint8_t count = 0;
-  for (uint8_t d = 0; d < DEVICE_COUNT && count < maximum; d++) {
-    for (uint16_t c = 0; c < devices[d].commandCount && count < maximum; c++) {
-      const DeviceCommand &command = devices[d].commands[c];
-      if (command.kind != DeviceCommand::HOMEASSISTANT) continue;
-      if (!command.haShowState || !command.haEntityId || !command.haEntityId[0]) continue;
-      bool seen = false;
-      for (uint8_t i = 0; i < count; i++) {
-        if (strcmp(entities[i], command.haEntityId) == 0) { seen = true; break; }
-      }
-      if (!seen) entities[count++] = command.haEntityId;
+  if (pages[currentPage].kind == PAGE_DEVICE && activeDevice >= 0 && activeDevice < DEVICE_COUNT) {
+    const Device &device = devices[activeDevice];
+    for (uint8_t i = 0; i < device.commandCount; i++) {
+      if (device.commands[i].slot == DEVICE_COMMAND_NOT_ON_PAGE) continue;
+      addShownEntity(device.commands[i], entities, count, maximum);
+    }
+  } else if (pages[currentPage].kind == PAGE_ACTIVITY && activeActivity >= 0 &&
+             activeActivity < ACTIVITY_COUNT) {
+    for (uint8_t i = 0; i < activityTileCounts[activeActivity]; i++) {
+      const Tile &tile = activityTiles[activeActivity][i];
+      if (tile.kind != Tile::COMMAND || tile.deviceIndex >= DEVICE_COUNT ||
+          tile.commandIndex >= devices[tile.deviceIndex].commandCount) continue;
+      addShownEntity(devices[tile.deviceIndex].commands[tile.commandIndex], entities, count, maximum);
     }
   }
   return count;

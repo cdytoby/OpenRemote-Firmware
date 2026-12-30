@@ -63,6 +63,8 @@ Tile activityTiles[2][4];
 uint8_t activityTileCounts[2];
 int bluetoothDevice = -1;
 bool runtimeDeviceNeedsBluetooth(uint8_t index) { return index == bluetoothDevice; }
+int wifiDevice = -1;
+bool runtimeDeviceNeedsWifi(uint8_t index) { return index == wifiDevice; }
 uint8_t DEVICE_COUNT, ACTIVITY_COUNT, MACRO_COUNT;
 int activeActivity, activeDevice, activeDeviceButton;
 bool activitySequenceActive;
@@ -660,7 +662,7 @@ void testPowerSettings() {
 }
 
 bool needsBluetooth() {
-  findActivitiesUsingBluetooth();
+  findActivityConnections();
   return activities[0].needsBluetooth;
 }
 void addTile(Tile::Kind kind, uint8_t device, const char *macro = "") {
@@ -697,6 +699,26 @@ void testBluetoothActivities() {
   bindDevice(0, R"({"Volume Up":{"type":"command","deviceId":"bar","commandId":"bar2"}})");
   check(needsBluetooth(), "unless one of its buttons controls the Bluetooth device");
 }
+void testWifiActivities() {
+  setUp();
+  activityTileCounts[0] = 0;
+  bluetoothDevice = -1;
+  wifiDevice = 1;
+  activeActivity = 0;
+  activeDevice = -1;
+  activities[0].deviceMask = 1;
+  findActivityConnections();
+  check(!openPageNeedsWifi(), "an activity without Wi-Fi commands does not connect on waking");
+  activities[0].deviceMask = 2;
+  findActivityConnections();
+  check(openPageNeedsWifi() && !activities[0].needsBluetooth, "one with them does, and needs no Bluetooth");
+  activeActivity = -1;
+  check(!openPageNeedsWifi(), "only while it is open");
+  activeDevice = 1;
+  check(openPageNeedsWifi(), "and so does the page of such a device");
+  activeDevice = -1;
+  wifiDevice = -1;
+}
 
 // The .ir files are loaded first and must leave room for the other devices.
 void testDeviceLimit() {
@@ -726,6 +748,7 @@ void testDeviceLimit() {
 int main() {
   testDeviceLimit();
   testBluetoothActivities();
+  testWifiActivities();
   testButtons();
   testPowerHold();
   testPressTimes();

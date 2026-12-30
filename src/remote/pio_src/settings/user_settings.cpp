@@ -68,15 +68,9 @@ int16_t clockUtcOffsetMinutes = 600;
 String clockCityName = "Canberra";
 String remoteName = "OpenRemote";
 
-// Settings > Debug "Bluetooth Sleep". Off (default) keeps the idle
-// connection profile from requestBluetoothConnectionProfile()/2.95 - the
-// link stays connected the whole time, just quieter. On brings back the
-// 2.93 behaviour that was reverted in 2.94: release the BLE session after
-// the screen has been idle for the Deep Sleep interval so the remote can
-// reach real light/deep sleep, at the cost of a disconnect that pauses
-// Chromecast playback and a ~3s cold boot to reconnect on wake. Exposed as
-// an explicit opt-in rather than the default because that trade-off was
-// judged unacceptable as a default in 2.94 - some users may still want it.
+// Settings > Debug "Bluetooth Sleep". On, a connected TV no longer delays deep
+// sleep beyond the Deep Sleep setting. Off by default, because the disconnect
+// can pause Chromecast playback; see connectionsHeldLongEnough().
 bool bluetoothSleepEnabled = false;
 
 void setPressTimes(uint16_t &minimum, uint16_t &maximum, int newMinimum, int newMaximum) {

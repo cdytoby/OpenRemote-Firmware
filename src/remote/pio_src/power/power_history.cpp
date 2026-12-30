@@ -6,7 +6,6 @@
 
 #include "bluetooth/bluetooth_connection.h"
 #include "network/network_stack.h"
-#include "network/wifi_profiles.h"
 #include "power/battery_gauge.h"
 #include "power/battery_log.h"
 #include "power/battery_statistics.h"
@@ -16,6 +15,7 @@
 #include "power/power_profiling.h"
 #include "settings/user_settings.h"
 #include "storage/sd_card.h"
+#include "web/web_transfer.h"
 #include "widgets/power_widget.h"
 
 /* ------------------------------------------------------- power history *
@@ -139,7 +139,7 @@ static float awakeEstimateMa() {
   float mA = displaySleeping ? POWER_MA_SCREEN_OFF_AWAKE
     : POWER_MA_AWAKE_BASE + POWER_MA_BACKLIGHT_FULL * brightness / 100.0f;
   if (WiFi.getMode() != WIFI_OFF) {
-    mA += wifiKeepAliveWanted() && !webConfigQrPageActive() ? POWER_MA_WIFI_KEPT : POWER_MA_WIFI;
+    mA += !webConfigQrPageActive() && !webConfigTransferBusy() ? POWER_MA_WIFI_KEPT : POWER_MA_WIFI;
   }
   if (bleConnected) mA += POWER_MA_BLE_LINK;
   return mA;

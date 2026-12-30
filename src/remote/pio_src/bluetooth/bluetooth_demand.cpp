@@ -5,6 +5,7 @@
 #include "bluetooth/bluetooth_connection.h"
 #include "bluetooth/bluetooth_pairing.h"
 #include "control/activity_sequence.h"
+#include "integrations/network_commands.h"
 #include "input/physical_buttons.h"
 #include "model/activity.h"
 #include "model/activity_lookup.h"
@@ -17,11 +18,10 @@
 #include "ui/navigation.h"
 #include "ui/settings/settings_navigation.h"
 
-// Set when a BLE activity has been idle long enough (with Bluetooth Sleep
-// on) that holding its link open is no longer worth the standby cost.
-// Cleared by wakeDisplay(), so any button or motion brings the link
-// straight back.
-bool bleActivitySessionReleased = false;
+// Set once the screen has been off so long that keeping Bluetooth and Wi-Fi
+// connected is no longer worth the battery; see connectionsHeldLongEnough().
+// Cleared by wakeDisplay(), which brings both back.
+bool idleConnectionsReleased = false;
 
 volatile unsigned long bleKeepAliveUntilMs = 0;
 
@@ -36,68 +36,91 @@ static bool runtimeDeviceNeedsBluetooth(uint8_t index) {
   return false;
 }
 
-static bool stepsNeedBluetooth(const ActivityStep *steps, uint8_t stepCount) {
-  for (uint8_t i = 0; i < stepCount; i++) {
-    if (steps[i].kind == ActivityStep::COMMAND &&
-        runtimeDeviceNeedsBluetooth(steps[i].deviceIndex)) return true;
+static bool runtimeDeviceNeedsWifi(uint8_t index) {
+  if (index >= DEVICE_COUNT) return false;
+  for (uint8_t i = 0; i < devices[index].commandCount; i++) {
+    if (isNetworkCommand(devices[index].commands[i])) return true;
   }
   return false;
 }
 
-static bool bindingsNeedBluetooth(const PhysicalBinding *bindings) {
+using DeviceTest = bool (*)(uint8_t deviceIndex);
+
+static bool stepsUse(const ActivityStep *steps, uint8_t stepCount, DeviceTest device) {
+  for (uint8_t i = 0; i < stepCount; i++) {
+    if (steps[i].kind == ActivityStep::COMMAND && device(steps[i].deviceIndex)) return true;
+  }
+  return false;
+}
+
+static bool bindingsUse(const PhysicalBinding *bindings, DeviceTest device) {
   for (uint8_t i = 0; i < PHYSICAL_BUTTON_COUNT; i++) {
-    if (runtimeDeviceNeedsBluetooth(bindings[i].deviceIndex)) return true;
+    if (device(bindings[i].deviceIndex)) return true;
     uint8_t macro = bindings[i].macroIndex;
     if (macro < MACRO_COUNT &&
-        stepsNeedBluetooth(macros[macro].steps, macros[macro].stepCount)) return true;
+        stepsUse(macros[macro].steps, macros[macro].stepCount, device)) return true;
   }
   return false;
 }
 
-// Everything on an activity that can send a Bluetooth command. deviceMask alone
-// misses macros, and the devices that a device button's own buttons control;
-// the link was then dropped while the activity was open. Runs once the devices,
-// macros, activities and device pages are all loaded.
-void findActivitiesUsingBluetooth() {
-  for (uint8_t index = 0; index < ACTIVITY_COUNT; index++) {
-    Activity &activity = activities[index];
-    bool needed = bindingsNeedBluetooth(activity.physicalBindings) ||
-                  stepsNeedBluetooth(activity.steps, activity.stepCount) ||
-                  stepsNeedBluetooth(activity.leaveSteps, activity.leaveStepCount);
-    for (uint8_t i = 0; i < DEVICE_COUNT && !needed; i++) {
-      needed = (activity.deviceMask & (1UL << i)) && runtimeDeviceNeedsBluetooth(i);
-    }
-    for (uint8_t i = 0; i < activityTileCounts[index] && !needed; i++) {
-      const Tile &tile = activityTiles[index][i];
-      if (tile.kind == Tile::DEVICE && tile.deviceIndex < DEVICE_COUNT) {
-        needed = bindingsNeedBluetooth(devices[tile.deviceIndex].physicalBindings);
-      } else if (tile.kind == Tile::MACRO) {
-        int8_t macro = findRuntimeMacroIndex(tile.targetMacroId);
-        needed = macro >= 0 && stepsNeedBluetooth(macros[macro].steps, macros[macro].stepCount);
-      }
-    }
-    activity.needsBluetooth = needed;
+// Everything on an activity that can send a command. deviceMask alone misses
+// macros, and the devices that a device button's own buttons control; the
+// link was then dropped while the activity was open.
+static bool activityUses(uint8_t index, DeviceTest device) {
+  const Activity &activity = activities[index];
+  if (bindingsUse(activity.physicalBindings, device) ||
+      stepsUse(activity.steps, activity.stepCount, device) ||
+      stepsUse(activity.leaveSteps, activity.leaveStepCount, device)) return true;
+  for (uint8_t i = 0; i < DEVICE_COUNT; i++) {
+    if ((activity.deviceMask & (1UL << i)) && device(i)) return true;
   }
+  for (uint8_t i = 0; i < activityTileCounts[index]; i++) {
+    const Tile &tile = activityTiles[index][i];
+    if (tile.kind == Tile::DEVICE && tile.deviceIndex < DEVICE_COUNT) {
+      if (bindingsUse(devices[tile.deviceIndex].physicalBindings, device)) return true;
+    } else if (tile.kind == Tile::MACRO) {
+      int8_t macro = findRuntimeMacroIndex(tile.targetMacroId);
+      if (macro >= 0 && stepsUse(macros[macro].steps, macros[macro].stepCount, device)) return true;
+    }
+  }
+  return false;
+}
+
+// Runs once the devices, macros, activities and device pages are all loaded.
+void findActivityConnections() {
+  for (uint8_t index = 0; index < ACTIVITY_COUNT; index++) {
+    activities[index].needsBluetooth = activityUses(index, runtimeDeviceNeedsBluetooth);
+    activities[index].needsWifi = activityUses(index, runtimeDeviceNeedsWifi);
+  }
+}
+
+// What is open now has commands for Home Assistant, MQTT or Homebridge.
+bool openPageNeedsWifi() {
+  if (activeDevice >= 0 && runtimeDeviceNeedsWifi((uint8_t)activeDevice)) return true;
+  return activeActivity >= 0 && activeActivity < ACTIVITY_COUNT &&
+         activities[activeActivity].needsWifi;
 }
 
 bool bluetoothActivitySessionRequired() {
   // A released session is treated as "no BLE activity" so every existing
   // sleep guard that consults this - light sleep, deep sleep, BLE connected
   // idle - stops being vetoed at once, rather than each having to learn
-  // about the release separately. Only reachable with Bluetooth Sleep on.
-  if (bleActivitySessionReleased) return false;
+  // about the release separately.
+  if (idleConnectionsReleased) return false;
   if (activeDevice >= 0 && runtimeDeviceNeedsBluetooth((uint8_t)activeDevice)) {
     return true;
   }
   if (activitySequenceActive && nextQueuedStep < queuedLeaveEnd &&
-      stepsNeedBluetooth(queuedSteps + nextQueuedStep, queuedLeaveEnd - nextQueuedStep)) return true;
+      stepsUse(queuedSteps + nextQueuedStep, queuedLeaveEnd - nextQueuedStep,
+               runtimeDeviceNeedsBluetooth)) return true;
   return activeActivity >= 0 && activeActivity < ACTIVITY_COUNT &&
          activities[activeActivity].needsBluetooth;
 }
 
-// A radio link has to survive the screen being off, so the remote idles with
-// automatic light sleep (enterBleConnectedIdle()) rather than entering light
-// or deep sleep, which both power the radios down.
+// A radio link has to survive the screen being off for a while, so the remote
+// idles with automatic light sleep (enterBleConnectedIdle()) rather than
+// entering light or deep sleep, which both power the radios down. Ends with
+// releaseIdleConnections().
 bool connectedIdleRequired() {
   return bluetoothActivitySessionRequired() || wifiKeepAliveWanted();
 }

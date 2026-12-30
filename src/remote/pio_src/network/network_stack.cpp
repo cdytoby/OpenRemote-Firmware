@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
+#include <esp_wifi.h>
+#include <nvs.h>
 
 #include "bluetooth/bluetooth_demand.h"
 #include "bluetooth/bluetooth_stack.h"
@@ -12,10 +14,13 @@
 #include "network/setup_access_point.h"
 #include "network/wifi_profiles.h"
 #include "network/wifi_scan.h"
+#include "power/bluetooth_idle.h"
 #include "settings/user_settings.h"
 #include "ui/settings/settings_navigation.h"
 #include "weather/weather_service.h"
+#include "web/chunk_upload.h"
 #include "web/web_server.h"
+#include "web/web_transfer.h"
 
 bool networkStackActive = false;
 
@@ -69,10 +74,88 @@ void serviceNetworkPower(unsigned long now) {
   }
 }
 
-// Wi-Fi and Bluetooth share one radio. Without modem sleep Wi-Fi never lets go
-// of it, and neither can hold a connection. Alone, Wi-Fi is faster without it.
-void setWifiSleepForBluetooth() {
-  WiFi.setSleep(bleReady);
+/*
+  In power saving the radio naps between the router's beacons, which costs about
+  a third as much. Only WebConfig and transfers need full speed, and not beside
+  Bluetooth: the two share one radio, and without the naps Wi-Fi never lets go
+  of it. With the screen off nobody waits for an answer, so it naps longer.
+*/
+static wifi_ps_type_t wantedWifiPowerSave() {
+  if (!bleReady && (webServerStarted || webConfigQrPageActive() || setupApActive ||
+                    webConfigTransferBusy())) return WIFI_PS_NONE;
+  return bleConnectedIdleActive ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM;
+}
+
+void applyWifiPowerSave() {
+  WiFi.setSleep(wantedWifiPowerSave());
+}
+
+void serviceWifiPowerSave(unsigned long now) {
+  static unsigned long nextCheckMs = 0;
+  if ((int32_t)(now - nextCheckMs) < 0 || chunkUploadRadioBoosted) return;
+  nextCheckMs = now + 1000UL;
+  if (!(WiFi.getMode() & WIFI_MODE_STA)) return;
+  wifi_ps_type_t mode = WIFI_PS_NONE;
+  if (esp_wifi_get_ps(&mode) == ESP_OK && mode != wantedWifiPowerSave()) applyWifiPowerSave();
+}
+
+/*
+  The channel the network was last found on, so that connecting does not begin
+  with a scan of all of them. Survives deep sleep. It is only where the scan
+  starts, not a fixed access point, so the remote can still use another one.
+*/
+struct LastStation {
+  char ssid[33];
+  uint8_t channel;
+};
+static RTC_DATA_ATTR LastStation lastStation = {};
+static const uint32_t STATION_CHANNEL_TRY_MS = 4000UL;
+static bool stationChannelTried = false;
+static unsigned long stationBeginMs = 0;
+
+void beginStation(const String &ssid, const String &password) {
+  uint8_t channel = ssid == lastStation.ssid ? lastStation.channel : 0;
+  stationChannelTried = channel != 0;
+  stationBeginMs = millis();
+  WiFi.begin(ssid.c_str(), password.c_str(), channel);
+}
+
+// Remembers the channel, and connects without it if it did not help.
+void serviceStationChannel(unsigned long now) {
+  static bool wasConnected = false;
+  bool connected = WiFi.status() == WL_CONNECTED;
+  if (connected && !wasConnected) {
+    stationChannelTried = false;
+    strlcpy(lastStation.ssid, WiFi.SSID().c_str(), sizeof(lastStation.ssid));
+    lastStation.channel = (uint8_t)WiFi.channel();
+    Serial.printf("Wi-Fi: connected on channel %u after %lu ms\n",
+                  (unsigned)lastStation.channel, now - stationBeginMs);
+  }
+  wasConnected = connected;
+  if (connected || !stationChannelTried ||
+      (int32_t)(now - stationBeginMs) < (int32_t)STATION_CHANNEL_TRY_MS) return;
+  stationChannelTried = false;
+  if (!networkStackActive || !(WiFi.getMode() & WIFI_MODE_STA) || wifiScanPending) return;
+  Serial.printf("Wi-Fi: not found from channel %u, trying all\n", (unsigned)lastStation.channel);
+  lastStation.channel = 0;
+  // The driver still has the network and its password, which may be a new one
+  // that is not saved yet.
+  wifi_config_t config;
+  if (esp_wifi_get_config(WIFI_IF_STA, &config) != ESP_OK) return;
+  config.sta.channel = 0;
+  esp_wifi_disconnect();
+  esp_wifi_set_config(WIFI_IF_STA, &config);
+  esp_wifi_connect();
+}
+
+// The address the network library remembers (CONFIG_LWIP_DHCP_RESTORE_LAST_IP).
+// It only asks the router for it again, but after a real restart the router
+// should choose; deep sleep is what it is remembered for.
+void forgetLastIpAddress() {
+  nvs_handle_t storage;
+  if (nvs_open("dhcp_state", NVS_READWRITE, &storage) != ESP_OK) return;
+  if (nvs_erase_all(storage) == ESP_OK) nvs_commit(storage);
+  nvs_close(storage);
 }
 
 // Bluetooth that was only suspended keeps its memory, and Wi-Fi then could not
@@ -102,18 +185,21 @@ bool recoverWifiRadio(wifi_mode_t targetMode, const char *reason) {
   // Always perform a cold radio transition. Leaving STA partially alive while
   // BLE owns the shared RF hardware is what made scans/AP startup remain dead
   // until a physical ESP32 reset.
-  WiFi.disconnect(false, false);
-  WiFi.softAPdisconnect(true);
-  WiFi.mode(WIFI_OFF);
+  // Already off, there is nothing to end or to wait for.
+  if (WiFi.getMode() != WIFI_OFF) {
+    WiFi.disconnect(false, false);
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_OFF);
+    delay(180);
+  }
   networkStackActive = false;
-  delay(180);
   makeInternalRamForWifi();
 
   for (uint8_t attempt = 1; attempt <= 3; attempt++) {
     if (WiFi.mode(targetMode)) {
-      delay(120);
+      if (targetMode != WIFI_STA || attempt > 1) delay(120);
       if (WiFi.getMode() == targetMode) {
-        setWifiSleepForBluetooth();
+        applyWifiPowerSave();
         Serial.printf("Wi-Fi: radio recovered for %s on attempt %u\n",
                       reason ? reason : "operation", (unsigned)attempt);
         return true;
@@ -133,7 +219,7 @@ void startNetworkStack() {
 
   networkShutdownAtMs = 0;
   WiFi.persistent(false);
-  setWifiSleepForBluetooth();
+  applyWifiPowerSave();
   WiFi.setAutoReconnect(true);
 
   wifi_mode_t actualMode = WiFi.getMode();
@@ -149,7 +235,7 @@ void startNetworkStack() {
 
   if (hasSelectedWifiProfile()) {
     String password = savedWifiPassword(selectedWifiSsid);
-    WiFi.begin(selectedWifiSsid.c_str(), password.c_str());
+    beginStation(selectedWifiSsid, password);
     wifiConnectStartedMs = millis();
   }
   networkStackActive = true;

@@ -157,8 +157,8 @@ This fork is based on these versions of the original:
 - *Power On* and *Power Off* for each device, which send nothing if it is already on or off
 - Home Assistant scripts, scenes and other entities can be the commands of one device.
   Before, each became a device of its own
-- *Stay connected* in the remote's Wi-Fi settings keeps Wi-Fi on all the time, at
-  the cost of battery life
+- *Stay connected* in the remote's Wi-Fi settings keeps Wi-Fi on until the remote goes
+  into deep sleep, at the cost of battery life
 - Minimum and maximum press times in WebConfig, for the screen and for the physical buttons,
   ignore presses that are too short, such as ghost touches, or too long
 - Wi-Fi and Bluetooth symbols in the remote's status bar

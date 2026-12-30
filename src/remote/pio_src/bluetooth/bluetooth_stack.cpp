@@ -302,12 +302,6 @@ void applyBluetoothState() {
     advertising->addServiceUUID(bleHid->hidService()->getUUID());
     if (atvvReady) advertising->addServiceUUID(BLEUUID(String(ATVV_SERVICE_UUID)));
     advertising->setScanResponse(true);
-    // Only affects the disconnected pairing/reconnect window (never the
-    // active-connection interval, which stays untouched to keep Chromecast
-    // HID responsive) - 100-200ms is plenty fast for a host to find us while
-    // costing less radio-on time than the library's fast default.
-    advertising->setMinInterval(160);
-    advertising->setMaxInterval(320);
     advertising->setMinPreferred(0x06);
     advertising->setMaxPreferred(0x12);
     bleReady = true;
