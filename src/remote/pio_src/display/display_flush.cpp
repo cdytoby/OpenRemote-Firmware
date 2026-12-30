@@ -129,12 +129,12 @@ void lvFlush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *colour) {
     }
   }
 
-  if (activeDisplayDriver == 1) {
+  if (activeDisplayDriver != DISPLAY_DRIVER_LOVYAN) {
     if (displayColourLutActive && ensureDisplayFlushBuffers(pixelCount)) {
       for (uint32_t i = 0; i < pixelCount; i++) displayFlush565[i] = displayColourLut[source[i]];
       source = displayFlush565;
     }
-    agfx->draw16bitRGBBitmap(area->x1, area->y1, source, w, h);
+    drawArduinoBitmap(area->x1, area->y1, source, w, h);
     lv_disp_flush_ready(disp);
     return;
   }

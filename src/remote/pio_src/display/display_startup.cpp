@@ -6,19 +6,68 @@
 #include "display/display_drivers.h"
 #include "display/lcd_panel.h"
 #include "settings/settings_cache.h"
+#include "settings/settings_scheduler.h"
 
 DisplayConfiguration currentDisplayConfiguration() {
   return {displayDriverChoice, displayModuleChoice, lcdFreqHz, lcdBufferMode, lcdDriveStrength};
 }
 
+/*
+  Holding Red + Blue rescues an unreadable screen, but only once loop() runs. If
+  the Arduino_GFX DMA driver crashed or hung the remote before that, no button
+  could undo the choice. So its starts are counted until one succeeds, and after
+  two that did not, the remote starts with the driver without DMA.
+*/
+static const char *const UNFINISHED_STARTS_KEY = "dispStarts";
+static const uint8_t MAX_UNFINISHED_STARTS = 2;
+static bool displayDriverFellBack = false;
+
+static void saveUnfinishedStarts(uint8_t count) {
+  preferences.begin(PREFERENCES_NAMESPACE, false);
+  preferences.putUChar(UNFINISHED_STARTS_KEY, count);
+  preferences.end();
+}
+
+// Chooses the driver to start with.
+void beginDisplayStart() {
+  if (displayDriverChoice == DISPLAY_DRIVER_ARDUINO_DMA) {
+    preferences.begin(PREFERENCES_NAMESPACE, true);
+    uint8_t unfinished = preferences.getUChar(UNFINISHED_STARTS_KEY, 0);
+    preferences.end();
+    displayDriverFellBack = unfinished >= MAX_UNFINISHED_STARTS;
+    if (displayDriverFellBack) displayDriverChoice = DISPLAY_DRIVER_ARDUINO;
+    saveUnfinishedStarts(displayDriverFellBack ? 0 : unfinished + 1);
+  }
+  activeDisplayDriver = displayDriverChoice;
+}
+
+// Called once the first picture is on the screen.
+void finishDisplayStart() {
+  if (activeDisplayDriver == DISPLAY_DRIVER_ARDUINO_DMA) saveUnfinishedStarts(0);
+}
+
+// The card still holds the driver that did not start. Called after loading it.
+void keepFallbackDisplayDriver() {
+  if (!displayDriverFellBack) return;
+  Serial.println("LCD: the DMA driver of Arduino_GFX did not start twice, using the one without DMA");
+  displayDriverChoice = DISPLAY_DRIVER_ARDUINO;
+  saveSettings();
+  flushSettingsToCard();
+}
+
 void startDisplayPanel() {
-  if (activeDisplayDriver == 1) {
-    if (!agfx->begin()) {
+  if (activeDisplayDriver != DISPLAY_DRIVER_LOVYAN) {
+    lcdControllerReady = startArduinoDisplay();
+    if (!lcdControllerReady) {
       Serial.println("LCD init failed (Arduino_GFX)");
-    } else {
-      lcdControllerReady = true;
+      Serial.flush();
+      // Nothing can be drawn. The next start counts this one as unfinished.
+      if (activeDisplayDriver == DISPLAY_DRIVER_ARDUINO_DMA) {
+        delay(100);
+        esp_rom_software_reset_system();
+        while (true) delay(1000);
+      }
     }
-    agfx->fillScreen(0x0000);
   } else {
     // Before setBusFrequency()/init(): LovyanGFX binds whichever panel is set
     // when the bus starts, so choosing it afterwards would have no effect.
@@ -34,9 +83,11 @@ void startDisplayPanel() {
 }
 
 void logDisplayConfiguration() {
-  Serial.printf("LCD driver: %s%s\n",
-                displayDriverChoice == 1 ? "Arduino_GFX (synchronous)" : "LovyanGFX (DMA)",
-                displayDriverChoice == 1 ? "" :
+  if (displayDriverChoice == DISPLAY_DRIVER_ARDUINO_DMA) {
+    Serial.printf("LCD driver: Arduino_GFX (DMA), %.1fMHz\n", arduinoDmaBusHz() / 1000000.0f);
+  } else Serial.printf("LCD driver: %s%s\n",
+                displayDriverChoice == DISPLAY_DRIVER_ARDUINO ? "Arduino_GFX (synchronous)" : "LovyanGFX (DMA)",
+                displayDriverChoice == DISPLAY_DRIVER_ARDUINO ? "" :
                   (String(", ") + String(effectiveLcdBusHz() / 1000000UL) + "MHz" +
                    (effectiveLcdBusHz() != lcdFreqHz ? " (locked for ST-7789)" : "") + ", " +
                    (lcdBufferMode ? "double buffer" : "single buffer") +

@@ -11,6 +11,7 @@ pretend remote and the tests, so the tests always run the real code:
     buttons_test.cpp    physical buttons, macros on them, entering and leaving
                         activities, power memory,
                         which activities need Bluetooth, the device limit
+    display_test.cpp    which display driver starts, and what reaches its bus
 
 Needs a C++ compiler (g++, clang++ or Visual Studio) and one finished firmware
 build, which downloads the ArduinoJson library.
@@ -101,6 +102,18 @@ BUTTONS = [
     ("model/activity_loader.cpp", ["loadActivityBindings"]),
 ]
 
+# The same for display_test.cpp.
+DISPLAY = [
+    ("display/lcd_panel.h", [
+        "DISPLAY_MODULE_ST7789", "ST7789_BUS_HZ", "DISPLAY_DRIVER_LOVYAN", "DISPLAY_DRIVER_ARDUINO",
+        "DISPLAY_DRIVER_ARDUINO_DMA"]),
+    ("display/lcd_panel.cpp", ["effectiveLcdBusHz", "arduinoDmaBusHz"]),
+    ("display/display_drivers.cpp", ["waitForArduinoDma", "drawArduinoBitmap"]),
+    ("display/display_startup.cpp", [
+        "UNFINISHED_STARTS_KEY", "MAX_UNFINISHED_STARTS", "displayDriverFellBack", "saveUnfinishedStarts",
+        "beginDisplayStart", "finishDisplayStart", "keepFallbackDisplayDriver"]),
+]
+
 # Parts of a function whose rest needs the whole remote. Each becomes a function
 # of its own: (its signature, file, from, up to but not including).
 CREDENTIALS = [
@@ -128,7 +141,7 @@ def definition(file, name):
         if not re.match(rf"(?!//|/?\*|#)\S.*\b{name}\b(?!\.)", line):
             continue
         last = first
-        while not lines[last].endswith((";", "{", "}")):
+        while not lines[last].split("  //")[0].rstrip().endswith((";", "{", "}")):
             last += 1
         if lines[last].endswith("{"):
             while not lines[last].startswith("}"):
@@ -201,6 +214,7 @@ def main():
         run("buttons_test.cpp", {"structs.inc": take(STRUCTS),
                                  "buttons.inc": "void leaveActivity();\n" + take(BUTTONS) +
                                                 take_parts(BUTTON_PARTS)}),
+        run("display_test.cpp", {"display.inc": take(DISPLAY)}),
     ]
     return 1 if any(results) else 0
 

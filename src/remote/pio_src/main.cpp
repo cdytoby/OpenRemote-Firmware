@@ -173,7 +173,7 @@ void setup() {
   }
 
   loadSettings();
-  activeDisplayDriver = displayDriverChoice;
+  beginDisplayStart();
   loadBatteryHistory();
   if (configureApplicationPowerMode(false)) {
     Serial.println("Power manager: 240 MHz awake; auto light sleep + BLE modem sleep in BLE idle");
@@ -224,6 +224,7 @@ void setup() {
   loadBatteryHistoryFromCard();
   const DisplayConfiguration startedDisplay = currentDisplayConfiguration();
   bool runtimeConfigLoaded = loadRuntimeConfig();
+  keepFallbackDisplayDriver();
   restartIfDisplayChanged(startedDisplay);
   // A paired TV without a device gets one immediately, so that it is visible
   // in WebConfig without first opening a BLE page.
@@ -302,6 +303,7 @@ void setup() {
   // deep sleep - that part is unchanged.
   lv_refr_now(nullptr);
   uint32_t firstFrameMs = millis();
+  finishDisplayStart();
   if (!scheduledNtpWake) lcdBacklight(true);
   Serial.printf("Boot stages (ms from start): panel_black=%lu config=%lu calibrated=%lu "
                 "ui_built=%lu first_frame=%lu\n",

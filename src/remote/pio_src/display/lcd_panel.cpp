@@ -10,8 +10,7 @@
 #include "power/deep_sleep.h"
 #include "settings/user_settings.h"
 
-// 0 = LovyanGFX (DMA), 1 = Arduino_GFX (synchronous, no DMA). Loaded from
-// Preferences at boot; changing it requires a reboot to take effect.
+// One of DISPLAY_DRIVER_*. Loaded from Preferences at boot; changing it requires a reboot to take effect.
 uint8_t displayDriverChoice = 0;
 
 // Settings > Debug "Module": which physical LCD panel is fitted, not which
@@ -24,8 +23,8 @@ uint8_t displayDriverChoice = 0;
 // in this section.
 uint8_t displayModuleChoice = 0;
 
-// LovyanGFX parallel-bus write clock in Hz. Arduino_GFX has no equivalent
-// setting (its ESP32 8-bit parallel bus runs at a fixed rate).
+// Parallel-bus write clock in Hz, for both DMA drivers. Arduino_GFX without DMA
+// has no such setting: it switches the pins as fast as the CPU manages.
 uint32_t lcdFreqHz = 20000000;
 
 // The clock the bus is really driven at. Everything that starts or reports the
@@ -39,6 +38,14 @@ uint32_t effectiveLcdBusHz() {
     return ST7789_BUS_HZ;
   }
   return lcdFreqHz;
+}
+
+// The same for the Arduino_GFX DMA driver. ESP-IDF divides 80 MHz by a whole
+// number that it rounds down, so asking for 27 MHz would run the bus at 40.
+uint32_t arduinoDmaBusHz() {
+  const uint32_t source = 80000000UL;
+  uint32_t wanted = effectiveLcdBusHz();
+  return source / ((source + wanted - 1) / wanted);
 }
 
 // LovyanGFX only: 0 = single draw buffer, 1 = double draw buffer. Arduino_GFX
@@ -126,7 +133,7 @@ void lcdPowerOn() {
 void applyDisplayControllerSettings() {
   if (!lcdControllerReady) return;
   ensureDisplayFlushBuffers();
-  if (activeDisplayDriver == 1) {
+  if (activeDisplayDriver != DISPLAY_DRIVER_LOVYAN) {
     // Arduino_GFX's draw16bitRGBBitmap() is always RGB565 with no runtime
     // pixel-format switch; RGB666 is LovyanGFX-only in this build.
     agfx->invertDisplay(displayInverted);
@@ -143,7 +150,7 @@ void applyDisplayControllerSettings() {
 
 void setLcdControllerSleeping(bool sleeping) {
   if (!lcdControllerReady) return;
-  if (activeDisplayDriver == 1) {
+  if (activeDisplayDriver != DISPLAY_DRIVER_LOVYAN) {
     // Arduino_GFX has no sleep()/wakeup() of its own; send the same ILI9341
     // sleep-in/out + display off/on commands firmware 2.06 used directly.
     if (sleeping) {

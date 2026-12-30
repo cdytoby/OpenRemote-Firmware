@@ -39,6 +39,19 @@ current versions have not been tested on one.
 so a battery that is right for one board is wrong for the other. Check the
 markings on the board and the wires of the battery before plugging it in.
 
+The screens that fit, their drivers and ghost touches are in [Display hardware](DISPLAY.md).
+
+## Limits of Rev 5 and Rev 6
+
+From the original author's notes, who checked them in the board files:
+
+- **The remote cannot appear as a USB drive.** Its USB port goes to a CH340C serial chip.
+  The processor's own USB pins, GPIO 19 and 20, are used for I2C.
+- **The SD card is limited to the slower SPI mode.** The lines for the faster 4-bit mode are
+  not connected, and the microphone shares three of the card's pins.
+- **Display and touch chip share one power switch**, GPIO 38, so the touch chip restarts
+  whenever the display is switched off and on.
+
 ## OMOTE Rev 4 and older
 
 The firmware is built for the ESP32-S3. The original ESP32 on these boards cannot
