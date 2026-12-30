@@ -21,7 +21,7 @@ volatile bool bleBonded = false;
 bool blePairingMode = false;
 
 // Set by forgetBluetoothPairing(), completed in serviceBluetooth().
-static bool bleForgetPairingPending = false;
+bool bleForgetPairingPending = false;
 static unsigned long bleForgetPairingDeadlineMs = 0;
 unsigned long blePairingUntilMs = 0;
 bool blePairingSleepHeld = false;

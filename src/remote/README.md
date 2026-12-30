@@ -58,8 +58,8 @@ before deep sleep, and reads that copy only when its flash has been erased.
 - **Tap to enter**: an activity starts with a tap instead of a slide
 - **Power button**: assignable like the other buttons, instead of always turning
   everything off and leaving the activity
-- **Stay connected**: an option in *Settings → Wi-Fi* that keeps Wi-Fi on all the
-  time, at the cost of battery life
+- **Stay connected**: an option in *Settings → Wi-Fi* that keeps Wi-Fi on until the
+  remote goes into deep sleep, at the cost of battery life
 - **Minimum and maximum press time**, for the screen and for the physical buttons: ignores
   presses that are too short, such as ghost touches, or too long. Set them in WebConfig
 - **Wi-Fi symbol** in the status bar while connected

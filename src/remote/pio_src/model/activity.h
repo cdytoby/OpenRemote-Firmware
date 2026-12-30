@@ -24,7 +24,8 @@ struct Activity {
   uint16_t accent;
   uint32_t deviceMask;
   bool autoStart;        // see findAutoStartActivity()
-  bool needsBluetooth;   // see findActivitiesUsingBluetooth()
+  bool needsBluetooth;   // see findActivityConnections()
+  bool needsWifi;        // the same for Home Assistant, MQTT and Homebridge
   uint8_t boxMode;
   ActivityStep steps[MAX_ACTIVITY_STEPS];   // sent on entering it
   uint8_t stepCount;

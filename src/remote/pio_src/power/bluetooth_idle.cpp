@@ -159,26 +159,39 @@ void leaveBleConnectedIdle() {
                 (unsigned long)getCpuFrequencyMhz());
 }
 
-// Give up a BLE activity's link once the remote has been sitting idle with
-// the screen off for the user's Deep Sleep interval. Only reachable when
-// Settings > Debug "Bluetooth Sleep" is on - see the flag's own comment for
-// why this exists as an opt-in rather than the default.
-//
-// The link is dropped rather than the sleep skipped. The remote is bonded,
-// so wakeDisplay() clears the flag and applyBluetoothState() reconnects; the
-// cost is a reconnect delay on the first keypress after a long idle, which
-// is why this is tied to the Deep Sleep slider the user already controls
-// instead of being a fixed timeout. Raise Deep Sleep to hold the link
-// longer.
-void releaseBleActivitySessionForSleep() {
-  if (bleActivitySessionReleased) return;
-  bleActivitySessionReleased = true;
+/*
+  Whether Bluetooth and Wi-Fi have kept the remote out of deep sleep for long
+  enough. The Deep Sleep setting counts from when the screen went off, or from
+  when the TV was last connected.
+
+  A TV that is still connected gets longer: dropping the link can pause what a
+  Chromecast is playing, so that should not happen in the middle of a film.
+  Settings > Debug "Bluetooth Sleep" gives up that exception.
+*/
+static const uint32_t CONNECTED_TV_HOLD_MS = 4UL * 60UL * 60UL * 1000UL;
+
+bool connectionsHeldLongEnough(unsigned long now) {
+  static unsigned long tvLastConnectedMs = 0;
+  if (bleConnected) tvLastConnectedMs = now;
+  const uint32_t deepSleepMs = (uint32_t)deepSleepMinutes * 60UL * 1000UL;
+  const uint32_t darkMs = now - displaySleepStartedMs;
+  if (!displaySleepStartedMs || darkMs < deepSleepMs) return false;
+  if (!bluetoothActivitySessionRequired() || bluetoothSleepEnabled) return true;
+  if (bleConnected) return darkMs >= CONNECTED_TV_HOLD_MS;
+  return (uint32_t)(now - tvLastConnectedMs) >= deepSleepMs;
+}
+
+// Lets go of Bluetooth and "Stay connected" so that the remote can sleep
+// deeply. The remote is bonded, and wakeDisplay() or the start after deep sleep
+// connects both again.
+void releaseIdleConnections() {
+  if (idleConnectionsReleased) return;
+  idleConnectionsReleased = true;
   leaveBleConnectedIdle();
   // bluetoothActivitySessionRequired() now reports false, so this tears the
   // radio down instead of leaving it advertising or connected.
   applyBluetoothState();
-  Serial.printf("BLE activity session released after %u min idle; normal sleep resumes\n",
-                (unsigned)deepSleepMinutes);
+  Serial.println("Idle connections released; deep sleep is next");
 }
 
 void enterLowPowerWait() {

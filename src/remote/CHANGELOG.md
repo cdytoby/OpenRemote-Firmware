@@ -19,6 +19,33 @@ Newest first. The version itself is set in `version.ini`.
   stays the default. The clock can be set for it as well.
 - If the new driver does not start twice in a row, the remote uses Arduino_GFX without DMA
   from then on. Holding Red + Blue for 7 seconds resets the display settings as before.
+- Longer battery life: an open Bluetooth activity and "Stay connected" no longer keep the
+  remote out of deep sleep.
+  - Wi-Fi, and a TV that is not connected, give way after the Deep Sleep time.
+  - A TV that is connected gives way after 4 hours with the screen off, because
+    disconnecting can pause a Chromecast. Settings > Debug > Bluetooth Sleep drops this
+    exception.
+  - Both connect again when the remote wakes up. Waking from deep sleep takes about 3
+    seconds.
+  - The same goes for a forgotten WebConfig page, and for the clock update at 3 am, which
+    goes back to deep sleep at once.
+- While a paired TV is not found, the remote advertises once a second, and every 10 seconds
+  after two minutes, instead of 5 to 10 times a second for ever. Waking the remote starts
+  again with once a second. Pairing is as fast as before.
+- Wi-Fi connects faster: it starts on the channel used last, asks the router for the same
+  address again after deep sleep (a restart forgets it), and skips fixed waiting times and a check of the address of 1 to 2 seconds.
+- Wi-Fi stays on for 15 seconds after a command for Home Assistant, MQTT or Homebridge
+  instead of about one, so that the next one is sent at once.
+- Wi-Fi connects when the remote wakes up, if the open activity or device has such commands.
+- Wi-Fi uses power saving except in WebConfig and transfers, and a deeper one with the
+  screen off.
+- Only the Home Assistant states on the current page are read. A tile on any page kept
+  Wi-Fi on whenever the screen was on.
+- Fewer attempts while Wi-Fi cannot be reached: "Stay connected" up to 30 minutes apart
+  with the screen off, the weather up to an hour apart.
+- Fixed: a clock update that failed at 3 am was repeated without a pause for up to an hour
+  while a connection kept the remote out of deep sleep.
+- Fixed: Bluetooth stayed off if the remote was picked up during the clock update at 3 am.
 
 ## 7.3.0 - 2026-12-29
 

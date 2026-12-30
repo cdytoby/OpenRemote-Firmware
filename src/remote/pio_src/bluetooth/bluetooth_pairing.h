@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 
+extern bool bleForgetPairingPending;
 extern volatile bool bleBonded;
 extern bool blePairingMode;
 extern unsigned long blePairingUntilMs;

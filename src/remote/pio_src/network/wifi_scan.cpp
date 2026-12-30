@@ -30,7 +30,7 @@ void beginWifiScan(lv_event_t *e) {
   WiFi.scanDelete();
   networkShutdownAtMs = 0;
   startNetworkStack();
-  setWifiSleepForBluetooth();
+  applyWifiPowerSave();
   WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);
   networkStackActive = true;

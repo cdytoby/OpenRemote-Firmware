@@ -44,7 +44,7 @@ static void chooseWifiNetwork(lv_event_t *e) {
     WiFi.disconnect(false, false);
     WiFi.setAutoReconnect(true);
     WiFi.mode(WIFI_STA);
-    WiFi.begin(selectedWifiSsid.c_str());
+    beginStation(selectedWifiSsid, "");
     networkStackActive = true;
     wifiConnectPending = true;
     wifiConnectStartedMs = millis();
@@ -113,10 +113,10 @@ void connectSelectedWifi(const String &password, bool saveCredential) {
   stopSetupAccessPoint(false);
   WiFi.disconnect(false, false);
   makeInternalRamForWifi();
-  setWifiSleepForBluetooth();
+  applyWifiPowerSave();
   WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);
-  WiFi.begin(selectedWifiSsid.c_str(), password.c_str());
+  beginStation(selectedWifiSsid, password);
   networkStackActive = true;
   wifiConnectPending = true;
   wifiConnectStartedMs = millis();

@@ -158,6 +158,16 @@ static void releaseWeatherRadio() {
   scheduleNetworkShutdown();
 }
 
+// 5 minutes after the first failure, then twice as long each time, up to an
+// hour. Every attempt keeps the radio on for up to 45 seconds.
+static uint8_t weatherFailures = 0;
+
+static void retryWeatherLater(uint32_t now) {
+  uint32_t minutes = min(5U << weatherFailures, 60U);
+  if (weatherFailures < 4) weatherFailures++;
+  weatherNextAttemptMs = now + minutes * 60UL * 1000UL;
+}
+
 /*
   Open-Meteo needs no API key and takes plain coordinates, which is why
   WebConfig resolves the town name to a latitude and longitude at setup time
@@ -171,7 +181,6 @@ static void releaseWeatherRadio() {
   so a 2am slot is not missed simply because nobody is holding the remote.
 */
 void serviceWeatherWidget(uint32_t now) {
-  static const uint32_t WEATHER_RETRY_MS = 5UL * 60UL * 1000UL;
   static const uint32_t WEATHER_RADIO_TIMEOUT_MS = 45000UL;
 
   if (!weatherWidgetPlaced || !widgetSettings.weatherValidLocation) {
@@ -231,12 +240,12 @@ void serviceWeatherWidget(uint32_t now) {
     if (!weatherOwnsRadio) {
       requestWeatherRadio();
       // hasAnyWifiProfile() may have refused. Back off rather than spin.
-      if (!weatherOwnsRadio) weatherNextAttemptMs = now + WEATHER_RETRY_MS;
+      if (!weatherOwnsRadio) retryWeatherLater(now);
       return;
     }
     if ((uint32_t)(now - weatherRadioStartedMs) > WEATHER_RADIO_TIMEOUT_MS) {
       Serial.println("Weather: gave up waiting for Wi-Fi to associate");
-      weatherNextAttemptMs = now + WEATHER_RETRY_MS;
+      retryWeatherLater(now);
       releaseWeatherRadio();
     }
     return;
@@ -259,7 +268,7 @@ void serviceWeatherWidget(uint32_t now) {
   http.setConnectTimeout(4000);
   http.setTimeout(8000);
   if (!http.begin(secure, url)) {
-    weatherNextAttemptMs = now + WEATHER_RETRY_MS;
+    retryWeatherLater(now);
     releaseWeatherRadio();
     Serial.println("Weather: could not open the forecast connection");
     return;
@@ -268,7 +277,7 @@ void serviceWeatherWidget(uint32_t now) {
   int status = http.GET();
   if (status < 200 || status >= 300) {
     http.end();
-    weatherNextAttemptMs = now + WEATHER_RETRY_MS;
+    retryWeatherLater(now);
     releaseWeatherRadio();
     Serial.printf("Weather: forecast request failed (HTTP %d)\n", status);
     return;
@@ -304,7 +313,7 @@ void serviceWeatherWidget(uint32_t now) {
   DeserializationError parse = deserializeJson(doc, body,
                                                DeserializationOption::Filter(filter));
   if (parse) {
-    weatherNextAttemptMs = now + WEATHER_RETRY_MS;
+    retryWeatherLater(now);
     releaseWeatherRadio();
     Serial.printf("Weather: unreadable forecast (%s), %u bytes\n",
                   parse.c_str(), (unsigned)body.length());
@@ -313,7 +322,7 @@ void serviceWeatherWidget(uint32_t now) {
 
   JsonObjectConst readings = doc["current"].as<JsonObjectConst>();
   if (readings.isNull() || !readings["temperature_2m"].is<float>()) {
-    weatherNextAttemptMs = now + WEATHER_RETRY_MS;
+    retryWeatherLater(now);
     releaseWeatherRadio();
     // The length distinguishes a truncated or empty reply from a well-formed
     // one that simply does not carry the field.
@@ -339,6 +348,7 @@ void serviceWeatherWidget(uint32_t now) {
   weatherReading.valid = true;
   weatherReading.fetchedAtMs = now;
   weatherReading.fetchedThisSession = true;
+  weatherFailures = 0;
   weatherNextAttemptMs = 0;
   weatherFetchWanted = false;
   /*
