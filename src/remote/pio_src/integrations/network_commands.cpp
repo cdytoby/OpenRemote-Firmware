@@ -56,6 +56,8 @@ static const uint32_t STATUS_LIMIT_MS = 12000UL;
 static const uint32_t STATUS_RETRY_MS = 30000UL;
 static const uint32_t HOME_ASSISTANT_POLL_MS = 2500UL;
 static const uint32_t MQTT_SESSION_MS = 20000UL;
+// Wi-Fi stays connected this long, so that the next command is sent at once.
+static const uint32_t NETWORK_LINGER_MS = 15000UL;
 
 // The user's command. Any task may claim a free one; then only the loop has it.
 enum CommandState : uint8_t { COMMAND_FREE, COMMAND_CLAIMED, COMMAND_QUEUED };
@@ -85,6 +87,8 @@ static unsigned long nextHomeAssistantPollMs = 0;
 static unsigned long nextMqttConnectMs = 0;
 static unsigned long mqttLastPublishMs = 0;
 static uint8_t homeAssistantPollCursor = 0;
+static uint8_t homeAssistantFirstReads = 0;   // tiles that just appeared
+static bool homeAssistantUnreachable = false;
 static String refreshEntity;
 static std::atomic<bool> mqttRestartWanted{false};
 
@@ -319,19 +323,32 @@ static void finishStatus(unsigned long now) {
   if (!job.ok) Serial.printf("Live tiles: %s\n", job.error.c_str());
   if (job.kind == NetworkJob::HOME_ASSISTANT_STATE) {
     // Not again at once if it could not be reached; commands wait for this.
-    bool unreachable = !job.ok &&
+    homeAssistantUnreachable = !job.ok &&
       (WiFi.status() != WL_CONNECTED || now - job.startedMs >= 1000UL);
-    nextHomeAssistantPollMs = now + (unreachable ? STATUS_RETRY_MS : HOME_ASSISTANT_POLL_MS);
+    if (homeAssistantUnreachable) {
+      nextHomeAssistantPollMs = now + STATUS_RETRY_MS;
+    } else if (homeAssistantFirstReads) {
+      homeAssistantFirstReads--;
+      nextHomeAssistantPollMs = now;
+    } else {
+      nextHomeAssistantPollMs = now + HOME_ASSISTANT_POLL_MS;
+    }
   } else if (job.kind == NetworkJob::MQTT_WATCH && !job.ok) {
     nextMqttConnectMs = now + STATUS_RETRY_MS;
   }
   statusJobReady = false;
 }
 
+static void letWifiLinger(bool reached) {
+  scheduleNetworkShutdown(reached && !displaySleeping ? NETWORK_LINGER_MS
+                                                      : NETWORK_IDLE_SHUTDOWN_MS);
+}
+
 static void finishJob(NetworkJob &job, unsigned long now) {
+  bool reached = job.ok;
   if (&job == commandJob) finishCommand(now);
   else finishStatus(now);
-  scheduleNetworkShutdown();
+  letWifiLinger(reached);
 }
 
 static void prepareStatusJob(NetworkJob::Kind kind, unsigned long now) {
@@ -343,7 +360,20 @@ static void prepareStatusJob(NetworkJob::Kind kind, unsigned long now) {
   statusJobReady = true;
 }
 
-// Tiles show a state only while the screen is on.
+// Tiles that came into view are read one after the other, without the pause.
+static void noteShownEntities(const char *const entities[], uint8_t count, unsigned long now) {
+  static const char *shownFirst = nullptr;
+  static uint8_t shownCount = 0;
+  const char *first = count ? entities[0] : nullptr;
+  if (first == shownFirst && count == shownCount) return;
+  shownFirst = first;
+  shownCount = count;
+  homeAssistantPollCursor = 0;
+  homeAssistantFirstReads = count;
+  if (count && !homeAssistantUnreachable) nextHomeAssistantPollMs = now;
+}
+
+// Only the page on the screen, and only while the screen is on.
 static void chooseStatusJob(unsigned long now) {
   static unsigned long nextLookMs = 0;
   static const char *entities[MAX_LIVE_STATES];
@@ -359,9 +389,10 @@ static void chooseStatusJob(unsigned long now) {
     ? collectHomeAssistantEntities(entities, MAX_LIVE_STATES) : 0;
   watchingMqtt = !displaySleeping && mqttConfigured() &&
     collectMqttStateTopics(topics, MAX_LIVE_STATES);
+  noteShownEntities(entities, entityCount, now);
   bool wasWatching = watchingHomeAssistant;
   watchingHomeAssistant = entityCount > 0;
-  if (wasWatching && !watchingHomeAssistant) scheduleNetworkShutdown();
+  if (wasWatching && !watchingHomeAssistant) letWifiLinger(true);
 
   if (mqttRestartWanted.exchange(false)) {
     nextMqttConnectMs = now;

@@ -10,7 +10,10 @@ pretend remote and the tests, so the tests always run the real code:
                         paired TV
     buttons_test.cpp    physical buttons, macros on them, entering and leaving
                         activities, power memory,
-                        which activities need Bluetooth, the device limit
+                        which activities need Bluetooth or Wi-Fi, the device limit
+    display_test.cpp    which display driver starts, and what reaches its bus
+    battery_test.cpp    when connections give way to deep sleep, the search for a
+                        TV, which Home Assistant tiles are read
 
 Needs a C++ compiler (g++, clang++ or Visual Studio) and one finished firmware
 build, which downloads the ArduinoJson library.
@@ -64,6 +67,7 @@ STRUCTS = [
     ("model/activity.h", ["ActivityStep", "Activity"]),
     ("model/macro.h", ["Macro"]),
     ("model/tile.h", ["Tile"]),
+    ("settings/user_settings.h", ["PRESS_MIN_MS_LIMIT", "PRESS_MAX_MS_LIMIT", "PRESS_WINDOW_MS"]),
     ("control/power_memory.h", ["PowerMemoryEntry"]),
     ("control/power_memory.cpp", ["powerMemory", "powerMemoryCount"]),
 ]
@@ -85,16 +89,45 @@ BUTTONS = [
         "serviceActivitySequence", "queueSteps", "stepSends", "keepSharedDevicesOn", "startQueue",
         "queueActivitySequences", "activateMacro"]),
     ("input/keypad.cpp", [
-        "POWER_SWITCH_NUMBER", "serviceHardwarePowerHold", "activePhysicalBinding", "serviceKeypad"]),
+        "POWER_SWITCH_NUMBER", "serviceHardwarePowerHold", "activePhysicalBinding", "boundCommand",
+        "startButtonAction", "WaitingPress", "waitingPresses", "actsOnRelease", "serviceWaitingPresses",
+        "releasedInTime", "serviceKeypad"]),
+    ("settings/user_settings.cpp", ["setPressTimes"]),
     ("control/leave_activity.cpp", ["leaveActivity"]),
     ("bluetooth/bluetooth_demand.cpp", [
-        "stepsNeedBluetooth", "bindingsNeedBluetooth", "findActivitiesUsingBluetooth"]),
+        "DeviceTest", "stepsUse", "bindingsUse", "activityUses", "findActivityConnections",
+        "openPageNeedsWifi"]),
     ("infrared/ir_device_files.cpp", ["irFileDeviceLimit"]),
     ("web/command_api.cpp", ["handleDevicePowerApi"]),
     ("model/page_loader.cpp", [
         "leavesActivity", "loadPowerTracking", "LEAVE_COMMAND_ID", "addExtraCommand", "loadExtraDeviceCommands",
         "loadDeviceBindings"]),
     ("model/activity_loader.cpp", ["loadActivityBindings"]),
+]
+
+# The same for display_test.cpp.
+DISPLAY = [
+    ("display/lcd_panel.h", [
+        "DISPLAY_MODULE_ST7789", "ST7789_BUS_HZ", "DISPLAY_DRIVER_LOVYAN", "DISPLAY_DRIVER_ARDUINO",
+        "DISPLAY_DRIVER_ARDUINO_DMA"]),
+    ("display/lcd_panel.cpp", ["effectiveLcdBusHz", "arduinoDmaBusHz"]),
+    ("display/display_drivers.cpp", ["waitForArduinoDma", "drawArduinoBitmap"]),
+    ("display/display_startup.cpp", [
+        "UNFINISHED_STARTS_KEY", "MAX_UNFINISHED_STARTS", "displayDriverFellBack", "saveUnfinishedStarts",
+        "beginDisplayStart", "finishDisplayStart", "keepFallbackDisplayDriver"]),
+]
+
+# The same for battery_test.cpp.
+BATTERY_SAVING = [
+    ("model/runtime_pages.h", ["PageKind", "RuntimePage"]),
+    ("model/tile.h", ["Tile"]),
+    ("network/wifi_profiles.cpp", ["wifiKeepAliveWanted"]),
+    ("power/bluetooth_idle.cpp", ["CONNECTED_TV_HOLD_MS", "connectionsHeldLongEnough"]),
+    ("bluetooth/bluetooth_connection.cpp", [
+        "BLE_PAIRING_MIN_INTERVAL", "BLE_PAIRING_MAX_INTERVAL", "BLE_SEARCH_INTERVAL",
+        "BLE_SLOW_SEARCH_INTERVAL", "BLE_SLOW_SEARCH_AFTER_MS", "bleSearchRestart",
+        "startAdvertisingEvery", "advertiseBluetoothHid", "serviceBluetoothSearch"]),
+    ("integrations/home_assistant.cpp", ["addShownEntity", "collectHomeAssistantEntities"]),
 ]
 
 # Parts of a function whose rest needs the whole remote. Each becomes a function
@@ -124,7 +157,7 @@ def definition(file, name):
         if not re.match(rf"(?!//|/?\*|#)\S.*\b{name}\b(?!\.)", line):
             continue
         last = first
-        while not lines[last].endswith((";", "{", "}")):
+        while not lines[last].split("  //")[0].rstrip().endswith((";", "{", "}")):
             last += 1
         if lines[last].endswith("{"):
             while not lines[last].startswith("}"):
@@ -197,6 +230,8 @@ def main():
         run("buttons_test.cpp", {"structs.inc": take(STRUCTS),
                                  "buttons.inc": "void leaveActivity();\n" + take(BUTTONS) +
                                                 take_parts(BUTTON_PARTS)}),
+        run("display_test.cpp", {"display.inc": take(DISPLAY)}),
+        run("battery_test.cpp", {"battery.inc": take(BATTERY_SAVING)}),
     ]
     return 1 if any(results) else 0
 

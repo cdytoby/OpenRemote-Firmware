@@ -15,5 +15,6 @@ extern unsigned long bleIdleMotionAboveSinceMs;
 
 void enterBleConnectedIdle();
 void leaveBleConnectedIdle();
-void releaseBleActivitySessionForSleep();
+bool connectionsHeldLongEnough(unsigned long now);
+void releaseIdleConnections();
 void enterLowPowerWait();

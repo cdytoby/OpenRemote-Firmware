@@ -41,6 +41,7 @@ extern volatile uint16_t bleConnIntervalUnits;
 
 void refreshBluetoothBondState();
 void advertiseBluetoothHid();
+void serviceBluetoothSearch(unsigned long now);
 void requestBluetoothConnectionProfileMode(BleConnectionProfile profile);
 void requestBluetoothConnectionProfile(bool idle);
 void scheduleBluetoothConnectionProfile(bool idle, uint32_t delayMs);

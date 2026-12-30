@@ -13,6 +13,7 @@
 #include "settings/user_settings.h"
 
 static const uint32_t NTP_SYNC_TIMEOUT_MS = 60000UL;
+static const uint32_t NTP_RETRY_MS = 30UL * 60UL * 1000UL;
 
 /*
   Whether the wall clock holds the real time (5.88). time() >= 1700000000 is
@@ -29,6 +30,8 @@ bool ntpSyncPending = false;
 static bool ntpConfigured = false;
 unsigned long ntpSyncStartedMs = 0;
 static int16_t lastNtpSyncYDay = -1;
+static bool ntpFailed = false;
+static unsigned long ntpFailedMs = 0;
 
 static void setWallClockTrusted(bool trusted, const char *why);
 
@@ -130,6 +133,8 @@ void serviceInternetTime(unsigned long now) {
   if (ntpSyncPending) {
     if ((uint32_t)(now - ntpSyncStartedMs) > NTP_SYNC_TIMEOUT_MS) {
       Serial.println("NTP: sync timed out");
+      ntpFailed = true;
+      ntpFailedMs = now;
       ntpSyncPending = false;
       scheduleNetworkShutdown();
       return;
@@ -145,6 +150,7 @@ void serviceInternetTime(unsigned long now) {
       tm local = {};
       localtime_r(&epoch, &local);
       lastNtpSyncYDay = local.tm_yday;
+      ntpFailed = false;
       ntpSyncPending = false;
       setWallClockTrusted(true, "NTP");
       serviceWallClockSteps();
@@ -160,6 +166,7 @@ void serviceInternetTime(unsigned long now) {
   if (epoch < 1700000000) return;
   tm local = {};
   localtime_r(&epoch, &local);
+  if (ntpFailed && (uint32_t)(now - ntpFailedMs) < NTP_RETRY_MS) return;
   if (local.tm_hour == 3 && local.tm_yday != lastNtpSyncYDay) {
     requestInternetTimeSync();
   }

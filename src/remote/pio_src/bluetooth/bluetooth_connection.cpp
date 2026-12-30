@@ -4,6 +4,7 @@
 #include <BLEDevice.h>
 
 #include "bluetooth/atvv_stream.h"
+#include "bluetooth/bluetooth_demand.h"
 #include "bluetooth/bluetooth_hid.h"
 #include "bluetooth/bluetooth_pairing.h"
 #include "bluetooth/bluetooth_stack.h"
@@ -92,11 +93,64 @@ void refreshBluetoothBondState() {
 #endif
 }
 
+/*
+  Looking for a TV that knows the remote.
+
+  It advertises once a second, and after two minutes only every 10 seconds: the
+  TV is probably off, and this may go on for as long as the activity is open.
+  Bluetooth allows 10.24 seconds at most. Waking the remote starts again from the
+  beginning. Pairing always uses the fast interval; the user is waiting for it.
+
+  Only the loop starts and stops this, so it cannot meet a connection callback
+  halfway.
+*/
+static const uint16_t BLE_PAIRING_MIN_INTERVAL = 160;    // 100 ms, in 0.625 ms units.
+static const uint16_t BLE_PAIRING_MAX_INTERVAL = 320;    // 200 ms.
+static const uint16_t BLE_SEARCH_INTERVAL = 1600;        // 1 second.
+static const uint16_t BLE_SLOW_SEARCH_INTERVAL = 16000;  // 10 seconds.
+static const uint32_t BLE_SLOW_SEARCH_AFTER_MS = 2UL * 60UL * 1000UL;
+static volatile bool bleSearchRestart = false;
+
+static void startAdvertisingEvery(uint16_t minInterval, uint16_t maxInterval) {
+  BLEDevice::stopAdvertising();   // A new interval only counts from a new start.
+  BLEAdvertising *advertising = BLEDevice::getAdvertising();
+  advertising->setMinInterval(minInterval);
+  advertising->setMaxInterval(maxInterval);
+  BLEDevice::startAdvertising();
+}
+
 void advertiseBluetoothHid() {
   if (!bleReady || bleConnected || bleSuspended) return;
-  BLEDevice::startAdvertising();
-  Serial.printf("BLE HID: advertising %s%s\n", BLE_HID_NAME,
-                blePairingMode ? " for pairing" : " for reconnect");
+  if (!blePairingMode) {
+    bleSearchRestart = true;   // serviceBluetoothSearch() does the rest.
+    return;
+  }
+  startAdvertisingEvery(BLE_PAIRING_MIN_INTERVAL, BLE_PAIRING_MAX_INTERVAL);
+  Serial.printf("BLE HID: advertising %s for pairing\n", BLE_HID_NAME);
+}
+
+void serviceBluetoothSearch(unsigned long now) {
+  static bool searching = false;
+  static bool slow = false;
+  static unsigned long startedMs = 0;
+  if (!bleReady || bleConnected || bleSuspended || bleShutdownInProgress ||
+      bleForgetPairingPending || !bleBonded || blePairingMode ||
+      !bluetoothRuntimeRequired()) {
+    searching = false;
+    return;
+  }
+  if (!searching || bleSearchRestart) {
+    bleSearchRestart = false;
+    searching = true;
+    slow = false;
+    startedMs = now;
+    startAdvertisingEvery(BLE_SEARCH_INTERVAL, BLE_SEARCH_INTERVAL);
+    Serial.printf("BLE HID: advertising %s for reconnect\n", BLE_HID_NAME);
+  } else if (!slow && (uint32_t)(now - startedMs) >= BLE_SLOW_SEARCH_AFTER_MS) {
+    slow = true;
+    startAdvertisingEvery(BLE_SLOW_SEARCH_INTERVAL, BLE_SLOW_SEARCH_INTERVAL);
+    Serial.println("BLE HID: TV not found, advertising less often");
+  }
 }
 
 void requestBluetoothConnectionProfileMode(BleConnectionProfile profile) {

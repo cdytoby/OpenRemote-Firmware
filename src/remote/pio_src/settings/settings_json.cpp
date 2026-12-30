@@ -139,11 +139,18 @@ void applySettingsJson(JsonVariantConst settings) {
     pageSwipeMs = constrain((int)(settings["pageSwipeMs"] | (int)pageSwipeMs),
                             (int)PAGE_SWIPE_MS_MIN, (int)PAGE_SWIPE_MS_MAX);
   }
+  setPressTimes(touchMinHoldMs, touchMaxHoldMs,
+                settings["touchMinHoldMs"] | (int)touchMinHoldMs,
+                settings["touchMaxHoldMs"] | (int)touchMaxHoldMs);
+  setPressTimes(buttonMinPressMs, buttonMaxPressMs,
+                settings["buttonMinPressMs"] | (int)buttonMinPressMs,
+                settings["buttonMaxPressMs"] | (int)buttonMaxPressMs);
   displayModuleChoice = constrain(
     (int)(settings["displayModule"] | displayModuleChoice),
     (int)DISPLAY_MODULE_ADAFRUIT, (int)DISPLAY_MODULE_ST7789);
   displayDriverChoice = constrain(
-    (int)(settings["displayDriver"] | displayDriverChoice), 0, 1);
+    (int)(settings["displayDriver"] | displayDriverChoice),
+    (int)DISPLAY_DRIVER_LOVYAN, (int)DISPLAY_DRIVER_ARDUINO_DMA);
   uint32_t restoredBusHz = settings["lcdBusHz"] | lcdFreqHz;
   if (lcdBusFrequencyValid(restoredBusHz)) lcdFreqHz = restoredBusHz;
   lcdBufferMode = constrain((int)(settings["lcdBufferMode"] | lcdBufferMode), 0, 1);

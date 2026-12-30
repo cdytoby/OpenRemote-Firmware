@@ -12,7 +12,7 @@ const source = html.slice(start, end);
 // undefined, as if its element did not exist.
 function settingsSent(page) {
   const scope = new Proxy({
-    document: {getElementById: () => null}, window: {}, mqttFieldValue: () => '', ...page
+    document: {getElementById: () => null}, window: {}, mqttFieldValue: () => '', maxPressTime: () => 0, ...page
   }, {
     has: () => true,
     get: (target, key) => key === Symbol.unscopables ? undefined : key in target ? target[key] : globalThis[key]

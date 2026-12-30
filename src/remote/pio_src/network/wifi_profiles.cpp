@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 
+#include "bluetooth/bluetooth_demand.h"
 #include "settings/settings_cache.h"
 #include "settings/settings_scheduler.h"
 #include "settings/user_settings.h"
@@ -39,9 +40,10 @@ bool hasAnyWifiProfile() {
   return wifiProfileCount > 0;
 }
 
-// "Stay connected" is on and there is a network to stay connected to.
+// "Stay connected" is on and there is a network to stay connected to. Not once
+// the screen has been off long enough for deep sleep.
 bool wifiKeepAliveWanted() {
-  return keepWifiConnected && wifiOn && hasAnyWifiProfile();
+  return !idleConnectionsReleased && keepWifiConnected && wifiOn && hasAnyWifiProfile();
 }
 
 void ensureSelectedWifiProfile() {

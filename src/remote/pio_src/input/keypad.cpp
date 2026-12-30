@@ -16,6 +16,7 @@
 #include "power/bluetooth_idle.h"
 #include "power/display_sleep.h"
 #include "settings/settings_scheduler.h"
+#include "settings/user_settings.h"
 #include "ui/button_test.h"
 #include "ui/navigation.h"
 #include "ui/physical_nav.h"
@@ -76,17 +77,101 @@ static PhysicalBinding *activePhysicalBinding(uint8_t buttonIndex) {
   return &activities[activeActivity].physicalBindings[buttonIndex];
 }
 
+static DeviceCommand *boundCommand(const PhysicalBinding *binding) {
+  if (!binding || binding->deviceIndex >= DEVICE_COUNT ||
+      binding->commandIndex >= devices[binding->deviceIndex].commandCount) return nullptr;
+  return &devices[binding->deviceIndex].commands[binding->commandIndex];
+}
+
+// Does what a button is assigned to. Its release ends it, see serviceKeypad().
+static void startButtonAction(uint8_t buttonIndex, uint8_t key, unsigned long now) {
+  PhysicalBinding *binding = activePhysicalBinding(buttonIndex);
+  DeviceCommand *command = boundCommand(binding);
+  if (heldVoiceSearchCommand && !heldVoiceSearchFromTouch &&
+      heldVoiceSearchPhysicalKey && heldVoiceSearchPhysicalKey != key) {
+    Serial.printf("Voice Search: physical key %u replaced by key %u\n",
+                  heldVoiceSearchPhysicalKey, key);
+    endVoiceSearchHold();
+  }
+  if (binding && binding->leavesActivity) {
+    leaveActivity();
+    return;
+  }
+  if (binding && binding->macroIndex < MACRO_COUNT) {
+    activateMacro(binding->macroIndex);
+    return;
+  }
+  beginHeldIrCommand(command, false);
+  if (heldVoiceSearchCommand == command && !heldVoiceSearchFromTouch) {
+    heldVoiceSearchPhysicalKey = key;
+    physicalVoiceOverlayShowAfterMs = now + 180UL;
+    Serial.printf("Voice Search: physical key %u pressed\n", key);
+  }
+}
+
+// A button that is down but has not done anything yet, because of the minimum
+// or maximum press time.
+struct WaitingPress {
+  bool waiting;
+  uint8_t key;
+  unsigned long readMs;     // when the press was read
+  unsigned long beforeMs;   // the last look at the keypad before that
+};
+static WaitingPress waitingPresses[PHYSICAL_BUTTON_COUNT];
+
+// With a maximum, only the release tells whether the press was too long. Voice
+// search is held for as long as one speaks, so the maximum does not apply.
+static bool actsOnRelease(uint8_t buttonIndex) {
+  return buttonMaxPressMs && !isVoiceSearchCommand(boundCommand(activePhysicalBinding(buttonIndex)));
+}
+
+// Starts the buttons that have been down for long enough. Without a minimum and
+// maximum that is at once.
+static void serviceWaitingPresses(unsigned long now) {
+  for (uint8_t i = 0; i < PHYSICAL_BUTTON_COUNT; i++) {
+    WaitingPress &press = waitingPresses[i];
+    if (!press.waiting) continue;
+    if (physicalSettingsPageActive()) {
+      press.waiting = false;   // opened meanwhile, such as by Stop + Forward
+    } else if (!actsOnRelease(i) && (uint32_t)(now - press.readMs) >= buttonMinPressMs) {
+      press.waiting = false;
+      startButtonAction(i, press.key, now);
+    }
+  }
+}
+
+// Whether a button released before it did anything still counts. The keypad chip
+// does not say when a button went down. If the remote was asleep or busy, the
+// press may be older than its reading, so it gets the benefit of the doubt.
+static bool releasedInTime(uint8_t buttonIndex, unsigned long now) {
+  const WaitingPress &press = waitingPresses[buttonIndex];
+  uint32_t held = now - press.readMs;
+  bool longEnough = (uint32_t)(now - press.beforeMs) >= buttonMinPressMs;
+  bool tooLong = actsOnRelease(buttonIndex) && held > buttonMaxPressMs;
+  if (longEnough && !tooLong) return true;
+  Serial.printf("Button: press of %lu ms ignored, too %s\n",
+                (unsigned long)held, tooLong ? "long" : "short");
+  return false;
+}
+
 void serviceKeypad(unsigned long now) {
   if (!tca8418Ready) return;
+  static unsigned long lastLookMs = 0;
+  unsigned long previousLookMs = lastLookMs;
+  lastLookMs = now;
   bool pollPhysicalVoice = heldVoiceSearchCommand &&
                            !heldVoiceSearchFromTouch &&
                            heldVoiceSearchPhysicalKey;
-  if (digitalRead(PIN_TCA_INT) != LOW && !pollPhysicalVoice) return;
+  if (digitalRead(PIN_TCA_INT) != LOW && !pollPhysicalVoice) {
+    serviceWaitingPresses(now);
+    return;
+  }
   uint8_t eventCount = 0;
   if (!tcaReadRegister(0x03, eventCount)) return;
   eventCount &= 0x0F;
   if (!eventCount) {
     if (digitalRead(PIN_TCA_INT) == LOW) clearTca8418Interrupts();
+    serviceWaitingPresses(now);
     return;
   }
   for (uint8_t i = 0; i < eventCount; i++) {
@@ -186,12 +271,7 @@ void serviceKeypad(unsigned long now) {
       }
     }
 
-    PhysicalBinding *binding = activePhysicalBinding((uint8_t)buttonIndex);
-    DeviceCommand *command = nullptr;
-    if (binding && binding->deviceIndex < DEVICE_COUNT &&
-        binding->commandIndex < devices[binding->deviceIndex].commandCount) {
-      command = &devices[binding->deviceIndex].commands[binding->commandIndex];
-    }
+    WaitingPress &press = waitingPresses[buttonIndex];
     if (pressed) {
       // Every physical button press resets the sleep countdown, not just
       // ones that actually wake an already-sleeping display - previously
@@ -206,36 +286,24 @@ void serviceKeypad(unsigned long now) {
       // just before Settings opened (the combo's own Stop/Forward press,
       // above) still gets a clean release instead of being left "held".
       if (!settingsPageShowing) {
-        if (heldVoiceSearchCommand && !heldVoiceSearchFromTouch &&
-            heldVoiceSearchPhysicalKey && heldVoiceSearchPhysicalKey != key) {
-          Serial.printf("Voice Search: physical key %u replaced by key %u\n",
-                        heldVoiceSearchPhysicalKey, key);
-          endVoiceSearchHold();
-        }
-        if (binding && binding->leavesActivity) {
-          leaveActivity();
-          continue;
-        }
-        if (binding && binding->macroIndex < MACRO_COUNT) {
-          activateMacro(binding->macroIndex);
-          continue;
-        }
-        beginHeldIrCommand(command, false);
-        if (heldVoiceSearchCommand == command && !heldVoiceSearchFromTouch) {
-          heldVoiceSearchPhysicalKey = key;
-          physicalVoiceOverlayShowAfterMs = now + 180UL;
-          Serial.printf("Voice Search: physical key %u pressed\n", key);
-        }
+        press = {true, key, now, previousLookMs};
+        serviceWaitingPresses(now);
       }
     } else {
+      if (press.waiting) {
+        press.waiting = false;
+        if (settingsPageShowing || !releasedInTime((uint8_t)buttonIndex, now)) continue;
+        startButtonAction((uint8_t)buttonIndex, key, now);
+      }
       if (heldVoiceSearchCommand && !heldVoiceSearchFromTouch &&
           heldVoiceSearchPhysicalKey == key) {
         Serial.printf("Voice Search: physical key %u released\n", key);
         endVoiceSearchHold();
       } else {
-        endHeldIrCommand(command);
+        endHeldIrCommand(boundCommand(activePhysicalBinding((uint8_t)buttonIndex)));
       }
     }
   }
+  serviceWaitingPresses(now);
   clearTca8418Interrupts();
 }

@@ -179,7 +179,7 @@ void loadRuntimeModel(JsonDocument &doc, JsonVariantConst settings) {
   loadDevicePages(doc["devicePages"].as<JsonArrayConst>(), smartBindingsApplied);
   applyDeviceDefaults(smartBindingsApplied);
 
-  findActivitiesUsingBluetooth();
+  findActivityConnections();
   applySettingsJson(settings);
   applyWidgetSettingsJson(doc["widgets"], doc["widgetWallpapers"].as<JsonArrayConst>());
   applyRuntimeThemeRowCalibration();

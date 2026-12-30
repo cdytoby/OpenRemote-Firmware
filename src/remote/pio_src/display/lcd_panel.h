@@ -15,6 +15,11 @@ static const uint8_t DISPLAY_MODULE_ST7789 = 2;
 // ceiling applies to the ST7789 alone.
 static const uint32_t ST7789_BUS_HZ = 20000000UL;
 
+// Values of displayDriverChoice and activeDisplayDriver.
+static const uint8_t DISPLAY_DRIVER_LOVYAN = 0;       // LovyanGFX, DMA
+static const uint8_t DISPLAY_DRIVER_ARDUINO = 1;      // Arduino_GFX, no DMA: slow, works on every panel
+static const uint8_t DISPLAY_DRIVER_ARDUINO_DMA = 2;  // Arduino_GFX through the LCD peripheral, DMA
+
 extern uint8_t displayDriverChoice;
 extern uint8_t displayModuleChoice;
 extern uint32_t lcdFreqHz;
@@ -23,6 +28,7 @@ extern uint8_t lcdDriveStrength;
 extern bool lcdControllerReady;
 
 uint32_t effectiveLcdBusHz();
+uint32_t arduinoDmaBusHz();
 bool lcdBusFrequencyValid(uint32_t hz);
 void applyLcdDriveStrength();
 void lcdPowerOn();

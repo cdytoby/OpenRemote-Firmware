@@ -58,8 +58,10 @@ before deep sleep, and reads that copy only when its flash has been erased.
 - **Tap to enter**: an activity starts with a tap instead of a slide
 - **Power button**: assignable like the other buttons, instead of always turning
   everything off and leaving the activity
-- **Stay connected**: an option in *Settings → Wi-Fi* that keeps Wi-Fi on all the
-  time, at the cost of battery life
+- **Stay connected**: an option in *Settings → Wi-Fi* that keeps Wi-Fi on until the
+  remote goes into deep sleep, at the cost of battery life
+- **Minimum and maximum press time**, for the screen and for the physical buttons: ignores
+  presses that are too short, such as ghost touches, or too long. Set them in WebConfig
 - **Wi-Fi symbol** in the status bar while connected
 - **SD card formatting** inside the remote, started from Studio
 
@@ -95,7 +97,7 @@ These work from any page:
 |---|---|
 | Power for 7 seconds | Restarts the remote |
 | Stop + Forward | Opens Settings and turns touch off, to navigate with the buttons. Back leaves it |
-| Red + Blue for 7 seconds | Resets the display settings and restarts, without asking. For a screen you cannot read; nothing else is changed |
+| Red + Blue for 7 seconds | Resets the display settings and restarts, without asking. For a screen you cannot read; nothing else is changed. More in [Display hardware](../../docs/DISPLAY.md#if-the-screen-stays-dark-or-unreadable) |
 
 All three also send the buttons' normal commands, except while Settings is open.
 

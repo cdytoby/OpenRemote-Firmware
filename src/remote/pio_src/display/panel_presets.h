@@ -11,8 +11,7 @@
   they drift: someone fixes a panel's clock in one place and the rescue path
   keeps handing back the old one. They all read this table instead.
 
-  driver is displayDriverChoice: 0 = LovyanGFX (DMA), 1 = Arduino_GFX
-  (synchronous). module is displayModuleChoice (DISPLAY_MODULE_*). driveStrength
+  driver is displayDriverChoice (DISPLAY_DRIVER_*). module is displayModuleChoice (DISPLAY_MODULE_*). driveStrength
   is lcdDriveStrength, where 2 is the pad default shown in the UI as "Default".
 */
 struct DisplayPanelPreset {

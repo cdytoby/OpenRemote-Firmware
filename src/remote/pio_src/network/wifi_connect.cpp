@@ -27,10 +27,10 @@ void serviceWifiSettingsReconnect(unsigned long now) {
     if (!networkStackActive) startNetworkStack();
     else {
       String password = savedWifiPassword(selectedWifiSsid);
-      setWifiSleepForBluetooth();
+      applyWifiPowerSave();
       WiFi.setAutoReconnect(true);
       WiFi.mode(WIFI_STA);
-      WiFi.begin(selectedWifiSsid.c_str(), password.c_str());
+      beginStation(selectedWifiSsid, password);
     }
     wifiConnectPending = true;
     wifiConnectStartedMs = now;

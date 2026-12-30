@@ -22,6 +22,14 @@ static const uint16_t PAGE_SWIPE_MS_MIN = 50;
 static const uint16_t PAGE_SWIPE_MS_MAX = 800;
 static const uint16_t PAGE_SWIPE_MS_DEFAULT = 350;
 
+// Minimum and maximum touch time (screen) and press time (physical buttons) in
+// WebConfig: shorter and longer presses are ignored. A minimum of 0 accepts
+// every press, a maximum of 0 sets no limit.
+static const uint16_t PRESS_MIN_MS_LIMIT = 500;
+static const uint16_t PRESS_MAX_MS_LIMIT = 2000;
+static const uint16_t PRESS_WINDOW_MS = 200;   // the maximum is at least this much longer
+static const uint16_t TOUCH_MAX_HOLD_MS_DEFAULT = 420;
+
 // Replaces the old slideToUnlock lock-screen concept: Motion (default) keeps
 // today's behaviour (motion lights the LCD directly); Button leaves the LCD
 // dark on a motion-only wake - the MCU still comes back out of light sleep
@@ -36,6 +44,12 @@ static const uint8_t WAKE_MODE_BUTTON = 1;
 extern uint8_t menuStyle;
 extern uint8_t pageSwipeStyle;
 extern uint16_t pageSwipeMs;
+extern uint16_t touchMinHoldMs;
+extern uint16_t touchMaxHoldMs;
+extern uint16_t buttonMinPressMs;
+extern uint16_t buttonMaxPressMs;
+// Brings a pair of times into range, wherever it came from.
+void setPressTimes(uint16_t &minimum, uint16_t &maximum, int newMinimum, int newMaximum);
 extern uint8_t buttonIconSize;
 extern uint8_t buttonTextSize;
 extern uint8_t activityIconSize;

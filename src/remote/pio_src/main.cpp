@@ -173,7 +173,8 @@ void setup() {
   }
 
   loadSettings();
-  activeDisplayDriver = displayDriverChoice;
+  if (bootWakeCause == ESP_SLEEP_WAKEUP_UNDEFINED) forgetLastIpAddress();
+  beginDisplayStart();
   loadBatteryHistory();
   if (configureApplicationPowerMode(false)) {
     Serial.println("Power manager: 240 MHz awake; auto light sleep + BLE modem sleep in BLE idle");
@@ -224,6 +225,7 @@ void setup() {
   loadBatteryHistoryFromCard();
   const DisplayConfiguration startedDisplay = currentDisplayConfiguration();
   bool runtimeConfigLoaded = loadRuntimeConfig();
+  keepFallbackDisplayDriver();
   restartIfDisplayChanged(startedDisplay);
   // A paired TV without a device gets one immediately, so that it is visible
   // in WebConfig without first opening a BLE page.
@@ -302,6 +304,7 @@ void setup() {
   // deep sleep - that part is unchanged.
   lv_refr_now(nullptr);
   uint32_t firstFrameMs = millis();
+  finishDisplayStart();
   if (!scheduledNtpWake) lcdBacklight(true);
   Serial.printf("Boot stages (ms from start): panel_black=%lu config=%lu calibrated=%lu "
                 "ui_built=%lu first_frame=%lu\n",
@@ -332,7 +335,12 @@ void setup() {
   }
   if (scheduledNtpWake) {
     lastWakeMs = millis() - (uint32_t)deepSleepMinutes * 60UL * 1000UL;
+    // Only the clock is wanted; back to deep sleep right after it.
+    idleConnectionsReleased = true;
     enterDisplaySleep();
+    displaySleepStartedMs = lastWakeMs ? lastWakeMs : 1;
+  } else if (bootWakeCause == ESP_SLEEP_WAKEUP_EXT1) {
+    connectWifiAfterWake();
   }
   // Matches OMOTE's own "Setup finished in %lu ms." line, at the same point
   // (the very end of setup()), so the two are directly comparable. Note this
@@ -540,6 +548,7 @@ void loop() {
   LOOP_TIMED("serviceButtonTestFeedback", serviceButtonTestFeedback(now));
   LOOP_TIMED("serviceBluetooth", serviceBluetooth(now));
   LOOP_TIMED("serviceBluetoothConnectionProfile", serviceBluetoothConnectionProfile(now));
+  LOOP_TIMED("serviceBluetoothSearch", serviceBluetoothSearch(now));
   LOOP_TIMED("servicePhysicalNavIdleHide", servicePhysicalNavIdleHide(now));
   LOOP_TIMED("serviceFaceDownSleep", serviceFaceDownSleep(now));
   LOOP_TIMED("serviceChargeOverlay", serviceChargeOverlay(millis()));
@@ -560,6 +569,9 @@ void loop() {
   LOOP_TIMED("serviceInternetTime", serviceInternetTime(now));
   LOOP_TIMED("serviceNetworkPower", serviceNetworkPower(now));
   LOOP_TIMED("serviceKeepWifiConnected", serviceKeepWifiConnected(now));
+  LOOP_TIMED("serviceWifiAfterWake", serviceWifiAfterWake(now));
+  serviceStationChannel(now);
+  serviceWifiPowerSave(now);
   LOOP_TIMED("serviceBatteryHistory", serviceBatteryHistory(now));
   LOOP_TIMED("serviceBatteryLog", serviceBatteryLog(now));
   servicePowerHistory(now);

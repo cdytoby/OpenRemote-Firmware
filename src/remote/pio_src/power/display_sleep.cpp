@@ -16,6 +16,7 @@
 #include "input/touch_controller.h"
 #include "model/runtime_pages.h"
 #include "network/network_stack.h"
+#include "network/wifi_keep_alive.h"
 #include "power/battery_log.h"
 #include "power/bluetooth_idle.h"
 #include "sensors/accelerometer.h"
@@ -100,7 +101,7 @@ void enterDisplaySleep() {
   sleepTouchController();
   lv_obj_add_flag(uiRoot, LV_OBJ_FLAG_HIDDEN);
   lv_refr_now(nullptr);
-  if (activeDisplayDriver == 1) agfx->fillScreen(0x0000); else tft.fillScreen(TFT_BLACK);
+  if (activeDisplayDriver != DISPLAY_DRIVER_LOVYAN) agfx->fillScreen(0x0000); else tft.fillScreen(TFT_BLACK);
   setLcdControllerSleeping(true);
   stopIrReceiver();
   digitalWrite(PIN_IR_VCC, LOW);
@@ -120,23 +121,17 @@ void wakeDisplay() {
   pageSnapshotsMarkStale();
   if (displaySleeping) batteryLog("screen-on");
   Serial.println("Movement wake");
-  // Clear this before applyBluetoothState() runs later in this function -
-  // with it still set, bluetoothActivitySessionRequired() would keep
-  // reporting false and the link the user is about to need would not come
-  // back. No-op unless Bluetooth Sleep is on and a session was released.
-  bleActivitySessionReleased = false;
+  // Clear these before applyBluetoothState() runs later in this function -
+  // with either still set, the link the user is about to need would not come
+  // back.
+  idleConnectionsReleased = false;
+  scheduledNtpWake = false;
   // Restore full application speed before touching the LCD bus or beginning
   // an IR command from the physical key that caused this wake.
   leaveBleConnectedIdle();
   restoreBacklightPwmAfterSleep();
   setLcdControllerSleeping(false);
   digitalWrite(PIN_IR_VCC, HIGH);
-  // Only if asked for, and only when there is something to send to.
-  //
-  // Nothing is warmed on wake any more. With the on-demand hold down to two
-  // seconds the link comes up fast enough that readying it early bought almost
-  // nothing, and it powered the radio on every wake for a command that might
-  // never come.
   wakeTouchController(100);
   lv_obj_clear_flag(uiRoot, LV_OBJ_FLAG_HIDDEN);
   displaySleeping = false;
@@ -151,4 +146,5 @@ void wakeDisplay() {
   lv_refr_now(nullptr);
   lcdBacklight(true);
   applyBluetoothState();
+  connectWifiAfterWake();
 }

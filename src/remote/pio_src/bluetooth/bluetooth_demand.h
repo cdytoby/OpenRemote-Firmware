@@ -2,10 +2,11 @@
 
 #include <Arduino.h>
 
-extern bool bleActivitySessionReleased;
+extern bool idleConnectionsReleased;
 extern volatile unsigned long bleKeepAliveUntilMs;
 
-void findActivitiesUsingBluetooth();
+void findActivityConnections();
+bool openPageNeedsWifi();
 bool bluetoothActivitySessionRequired();
 bool connectedIdleRequired();
 bool bluetoothSettingsPageActive();
