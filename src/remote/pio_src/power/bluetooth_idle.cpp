@@ -161,12 +161,15 @@ void leaveBleConnectedIdle() {
 
 /*
   Whether Bluetooth and Wi-Fi have kept the remote out of deep sleep for long
-  enough. The Deep Sleep setting counts from when the screen went off, or from
-  when the TV was last connected.
+  enough. The Deep Sleep setting is the floor: nothing gives way sooner.
 
-  A TV that is still connected gets longer: dropping the link can pause what a
-  Chromecast is playing, so that should not happen in the middle of a film.
-  Settings > Debug "Bluetooth Sleep" gives up that exception.
+  Two holds run up to four hours with the screen off, because dropping the
+  link interrupts something the user is using:
+  - a TV that is still connected, which can pause a Chromecast mid-film;
+  - "Stay connected", which is the user asking for the radio to stay up.
+  A TV that is not connected instead gets the Deep Sleep time to come back,
+  counted from when it was last connected. Settings > Debug "Bluetooth Sleep"
+  gives up every hold.
 */
 static const uint32_t CONNECTED_TV_HOLD_MS = 4UL * 60UL * 60UL * 1000UL;
 
@@ -176,8 +179,12 @@ bool connectionsHeldLongEnough(unsigned long now) {
   const uint32_t deepSleepMs = (uint32_t)deepSleepMinutes * 60UL * 1000UL;
   const uint32_t darkMs = now - displaySleepStartedMs;
   if (!displaySleepStartedMs || darkMs < deepSleepMs) return false;
-  if (!bluetoothActivitySessionRequired() || bluetoothSleepEnabled) return true;
-  if (bleConnected) return darkMs >= CONNECTED_TV_HOLD_MS;
+  if (bluetoothSleepEnabled) return true;
+  if (wifiKeepAliveWanted() ||
+      (bluetoothActivitySessionRequired() && bleConnected)) {
+    return darkMs >= CONNECTED_TV_HOLD_MS;
+  }
+  if (!bluetoothActivitySessionRequired()) return true;
   return (uint32_t)(now - tvLastConnectedMs) >= deepSleepMs;
 }
 

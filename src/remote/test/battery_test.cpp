@@ -90,6 +90,27 @@ void testDeepSleep() {
   check(wifiKeepAliveWanted(), "Stay connected keeps Wi-Fi");
   idleConnectionsReleased = true;
   check(!wifiKeepAliveWanted(), "until the connections are released");
+
+  // "Stay connected" gets the same four-hour hold as a connected TV.
+  idleConnectionsReleased = false;
+  activityNeedsTv = false;
+  unsigned long lit = 50 * HOUR;
+  displaySleepStartedMs = lit;
+  check(!connectionsHeldLongEnough(lit + 10 * MINUTE), "it keeps Wi-Fi past the Deep Sleep time");
+  check(!connectionsHeldLongEnough(lit + 4 * HOUR - 1), "for four hours");
+  check(connectionsHeldLongEnough(lit + 4 * HOUR), "and gives way then");
+  bluetoothSleepEnabled = true;
+  check(connectionsHeldLongEnough(lit + 10 * MINUTE), "Debug Bluetooth Sleep gives up the hold");
+  bluetoothSleepEnabled = false;
+  activityNeedsTv = true;
+  bleConnected = true;
+  connectionsHeldLongEnough(lit + 10 * MINUTE);
+  bleConnected = false;
+  check(!connectionsHeldLongEnough(lit + 20 * MINUTE),
+        "a TV lost just now does not end the Stay connected hold");
+  activityNeedsTv = false;
+  idleConnectionsReleased = true;
+  check(connectionsHeldLongEnough(lit + 10 * MINUTE), "once released, nothing holds any more");
 }
 
 void testSearch() {

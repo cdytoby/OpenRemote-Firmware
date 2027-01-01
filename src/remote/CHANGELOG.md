@@ -2,6 +2,13 @@
 
 Newest first. The version itself is set in `version.ini`.
 
+## 7.5.0 - 2027-01-01
+
+- "Stay connected" keeps Wi-Fi for up to four hours with the screen off, the same hold a
+  connected TV gets, instead of giving way after the Deep Sleep time. The Deep Sleep
+  setting stays the floor for everything else, and Settings > Debug > Bluetooth Sleep
+  still gives up the hold. Wi-Fi connects again when the remote wakes up.
+
 ## 7.4.0 - 2026-12-30
 
 - A minimum touch time against ghost touches: a shorter press on the screen does nothing.
