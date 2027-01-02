@@ -18,7 +18,7 @@
 #include "network/network_stack.h"
 #include "network/wifi_keep_alive.h"
 #include "power/battery_log.h"
-#include "power/bluetooth_idle.h"
+#include "power/idle_power.h"
 #include "sensors/accelerometer.h"
 #include "settings/settings_scheduler.h"
 #include "settings/user_settings.h"

@@ -91,7 +91,8 @@ void testDeepSleep() {
   idleConnectionsReleased = true;
   check(!wifiKeepAliveWanted(), "until the connections are released");
 
-  // "Stay connected" gets the same four-hour hold as a connected TV.
+  // "Stay connected" has its own four-hour hold, like a connected Bluetooth
+  // device does.
   idleConnectionsReleased = false;
   activityNeedsTv = false;
   unsigned long lit = 50 * HOUR;

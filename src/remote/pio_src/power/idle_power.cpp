@@ -1,4 +1,4 @@
-#include "power/bluetooth_idle.h"
+#include "power/idle_power.h"
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -163,29 +163,33 @@ void leaveBleConnectedIdle() {
   Whether Bluetooth and Wi-Fi have kept the remote out of deep sleep for long
   enough. The Deep Sleep setting is the floor: nothing gives way sooner.
 
-  Two holds run up to four hours with the screen off, because dropping the
-  link interrupts something the user is using:
-  - a TV that is still connected, which can pause a Chromecast mid-film;
-  - "Stay connected", which is the user asking for the radio to stay up.
-  A TV that is not connected instead gets the Deep Sleep time to come back,
-  counted from when it was last connected. Settings > Debug "Bluetooth Sleep"
-  gives up every hold.
+  Two holds run with the screen off, because dropping a link interrupts
+  something the user is using. Each has its own value, so either can change
+  on its own:
+  - a connected Bluetooth device, which can pause a Chromecast mid-film;
+  - "Stay connected", which is the user asking for Wi-Fi to stay up.
+  A Bluetooth device that is not connected instead gets the Deep Sleep time
+  to come back, counted from when it was last connected. Settings > Debug
+  "Bluetooth Sleep" gives up every hold.
 */
-static const uint32_t CONNECTED_TV_HOLD_MS = 4UL * 60UL * 60UL * 1000UL;
+// A connected Bluetooth device: dropping the link can pause a Chromecast.
+static const uint32_t CONNECTED_BLE_HOLD_MS = 4UL * 60UL * 60UL * 1000UL;
+// "Stay connected": the user asked for the Wi-Fi to stay up.
+static const uint32_t WIFI_KEEP_ALIVE_HOLD_MS = 4UL * 60UL * 60UL * 1000UL;
 
 bool connectionsHeldLongEnough(unsigned long now) {
-  static unsigned long tvLastConnectedMs = 0;
-  if (bleConnected) tvLastConnectedMs = now;
+  static unsigned long bleLastConnectedMs = 0;
+  if (bleConnected) bleLastConnectedMs = now;
   const uint32_t deepSleepMs = (uint32_t)deepSleepMinutes * 60UL * 1000UL;
   const uint32_t darkMs = now - displaySleepStartedMs;
   if (!displaySleepStartedMs || darkMs < deepSleepMs) return false;
   if (bluetoothSleepEnabled) return true;
-  if (wifiKeepAliveWanted() ||
-      (bluetoothActivitySessionRequired() && bleConnected)) {
-    return darkMs >= CONNECTED_TV_HOLD_MS;
+  if (wifiKeepAliveWanted()) return darkMs >= WIFI_KEEP_ALIVE_HOLD_MS;
+  if (bluetoothActivitySessionRequired() && bleConnected) {
+    return darkMs >= CONNECTED_BLE_HOLD_MS;
   }
   if (!bluetoothActivitySessionRequired()) return true;
-  return (uint32_t)(now - tvLastConnectedMs) >= deepSleepMs;
+  return (uint32_t)(now - bleLastConnectedMs) >= deepSleepMs;
 }
 
 // Lets go of Bluetooth and "Stay connected" so that the remote can sleep

@@ -13,7 +13,7 @@
 #include "model/device.h"
 #include "model/physical_binding.h"
 #include "model/runtime_storage.h"
-#include "power/bluetooth_idle.h"
+#include "power/idle_power.h"
 #include "power/display_sleep.h"
 #include "settings/settings_scheduler.h"
 #include "settings/user_settings.h"

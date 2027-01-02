@@ -9,7 +9,7 @@
 #include "power/battery_gauge.h"
 #include "power/battery_log.h"
 #include "power/battery_statistics.h"
-#include "power/bluetooth_idle.h"
+#include "power/idle_power.h"
 #include "power/charging_state.h"
 #include "power/display_sleep.h"
 #include "power/power_profiling.h"

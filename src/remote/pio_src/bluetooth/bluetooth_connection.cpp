@@ -8,7 +8,7 @@
 #include "bluetooth/bluetooth_hid.h"
 #include "bluetooth/bluetooth_pairing.h"
 #include "bluetooth/bluetooth_stack.h"
-#include "power/bluetooth_idle.h"
+#include "power/idle_power.h"
 
 static const uint16_t BLE_CONN_ACTIVE_MIN_INTERVAL = 12;  // 15 ms.
 static const uint16_t BLE_CONN_ACTIVE_MAX_INTERVAL = 24;  // 30 ms.

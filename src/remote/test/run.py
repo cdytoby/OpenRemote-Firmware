@@ -122,7 +122,7 @@ BATTERY_SAVING = [
     ("model/runtime_pages.h", ["PageKind", "RuntimePage"]),
     ("model/tile.h", ["Tile"]),
     ("network/wifi_profiles.cpp", ["wifiKeepAliveWanted"]),
-    ("power/bluetooth_idle.cpp", ["CONNECTED_TV_HOLD_MS", "connectionsHeldLongEnough"]),
+    ("power/idle_power.cpp", ["CONNECTED_BLE_HOLD_MS", "WIFI_KEEP_ALIVE_HOLD_MS", "connectionsHeldLongEnough"]),
     ("bluetooth/bluetooth_connection.cpp", [
         "BLE_PAIRING_MIN_INTERVAL", "BLE_PAIRING_MAX_INTERVAL", "BLE_SEARCH_INTERVAL",
         "BLE_SLOW_SEARCH_INTERVAL", "BLE_SLOW_SEARCH_AFTER_MS", "bleSearchRestart",

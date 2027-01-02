@@ -24,7 +24,7 @@
 #include "network/wifi_profiles.h"
 #include "power/battery_history.h"
 #include "power/battery_log.h"
-#include "power/bluetooth_idle.h"
+#include "power/idle_power.h"
 #include "sensors/accelerometer.h"
 #include "settings/settings_scheduler.h"
 #include "settings/user_settings.h"

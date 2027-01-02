@@ -11,7 +11,7 @@
 #include "input/keypad.h"
 #include "integrations/network_commands.h"
 #include "network/network_stack.h"
-#include "power/bluetooth_idle.h"
+#include "power/idle_power.h"
 #include "power/deep_sleep.h"
 #include "power/display_sleep.h"
 #include "power/power_mode.h"
@@ -22,7 +22,8 @@
 
 void serviceDisplayAsleep(unsigned long now) {
   // Pairing and an in-flight voice capture are real work and are left alone.
-  // Called every time, because it also notes when the TV was last connected.
+  // Called every time, because it also notes when the Bluetooth device was
+  // last connected.
   bool heldLongEnough = connectionsHeldLongEnough(now);
   if (heldLongEnough && connectedIdleRequired() && !blePairingMode &&
       !atvvAudioStarted && !webConfigQrPageActive() && !webConfigTransferBusy() &&

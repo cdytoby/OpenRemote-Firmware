@@ -14,7 +14,7 @@
 #include "network/setup_access_point.h"
 #include "network/wifi_profiles.h"
 #include "network/wifi_scan.h"
-#include "power/bluetooth_idle.h"
+#include "power/idle_power.h"
 #include "settings/user_settings.h"
 #include "ui/settings/settings_navigation.h"
 #include "weather/weather_service.h"

@@ -4,7 +4,7 @@
 #include <Wire.h>
 
 #include "hardware/i2c_bus.h"
-#include "power/bluetooth_idle.h"
+#include "power/idle_power.h"
 
 static bool tcaWriteRegister(uint8_t reg, uint8_t value) {
   Wire.beginTransmission(ADDR_TCA8418);
